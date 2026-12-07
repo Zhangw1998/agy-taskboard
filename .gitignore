@@ -1,0 +1,19 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Dependencies & runtime artifacts
+node_modules/
+*.log
+*.db
+*.db-wal
+*.db-shm
+external-secrets.json
+
+# Worktrees & local overrides
+.worktrees/
+rules/AGENTS.local.md

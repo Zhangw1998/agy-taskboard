@@ -1,0 +1,9 @@
+{
+  "display_name": "Taskboard Dispatcher",
+  "description": "后台消费看板派单与留言唤醒队列，并按定时规则触发任务",
+  "command": "node",
+  "args": [
+    "../../scripts/sidecar-dispatcher.mjs"
+  ],
+  "restart_policy": "always"
+}

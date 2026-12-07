@@ -1,0 +1,23 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "taskboard",
+  "displayName": "Taskboard",
+  "version": "0.9.1",
+  "description": "Spec-anchored native task board for Antigravity with per-model reasoning effort controls, drag-and-drop Kanban, visual dependencies, Markdown preview, live sync, and Git worktree isolation.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "zhangwww"
+  },
+  "license": "Apache-2.0",
+  "suggestedPrompts": [
+    "打开 Taskboard 查看当前项目的任务",
+    "/task 为当前项目新建一张功能开发任务并先确认方案",
+    "/spec 梳理当前项目代码结构并生成或更新 AGENTS.md"
+  ],
+  "keywords": [
+    "taskboard",
+    "spec",
+    "kanban",
+    "worktree"
+  ]
+}
