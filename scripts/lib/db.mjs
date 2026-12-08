@@ -120,9 +120,12 @@ export class BoardError extends Error {
 
 export const DEFAULT_PREFERENCES = {
   theme: 'auto', // 'auto' | 'light' | 'dark'
+  defaultLayout: 'overview', // 'overview' | 'kanban' | 'list'
   compactMode: false,
   autoRefreshBoard: true,
   expandUiArtifactsByDefault: false,
+  showModelOnCards: true,
+  sortBy: 'priority_updated', // 'priority_updated' | 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'id_asc' | 'id_desc' | 'status_asc'
   doneColumnLimit: 50,
   collapseBacklog: false,
   collapseDone: false,
@@ -385,6 +388,7 @@ CREATE TABLE IF NOT EXISTS task_templates (
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   workspace_path TEXT NOT NULL,
+  module TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   prompt TEXT NOT NULL DEFAULT '',
@@ -587,6 +591,54 @@ function migrateLegacyRandomTaskIds(db) {
   } catch {}
 }
 
+export function normalizeModuleName(raw) {
+  const clean = String(raw || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .replace(/^[:/\s-]+|[:/\s-]+$/g, '')
+    .replace(/\s+/g, '-')
+    .slice(0, 24);
+  if (!clean) return '';
+  return /^[A-Za-z0-9._-]+$/.test(clean) ? clean.toLowerCase() : clean;
+}
+
+const IGNORED_SPEC_MODULE_STEMS = new Set(['agents', 'readme', 'index', 'overview', 'rollout-plan', 'template']);
+
+export function inferTaskModule(taskId = '', specPath = '') {
+  const idStr = String(taskId || '').trim();
+  const idMatch = idStr.match(/^[A-Z0-9]+-([A-Z][A-Z0-9_]{1,15})-\d+$/i);
+  if (idMatch) {
+    return normalizeModuleName(idMatch[1]);
+  }
+  const normalizedSpec = String(specPath || '').replace(/\\/g, '/').trim();
+  if (
+    normalizedSpec &&
+    normalizedSpec.includes('/') &&
+    !normalizedSpec.includes('/00-global/') &&
+    !normalizedSpec.startsWith('00-global/')
+  ) {
+    const stem = path.basename(normalizedSpec, path.extname(normalizedSpec)).toLowerCase();
+    if (stem && !stem.startsWith('_') && !IGNORED_SPEC_MODULE_STEMS.has(stem)) {
+      return normalizeModuleName(stem);
+    }
+  }
+  return '';
+}
+
+function backfillTaskModules(db) {
+  try {
+    const rows = db.prepare("SELECT id, spec_path FROM tasks WHERE COALESCE(module, '') = ''").all();
+    if (rows.length === 0) return;
+    const upd = db.prepare('UPDATE tasks SET module = ? WHERE id = ?');
+    for (const row of rows) {
+      const mod = inferTaskModule(row.id, row.spec_path);
+      if (mod) {
+        upd.run(mod, row.id);
+      }
+    }
+  } catch {}
+}
+
 function ensureColumn(db, tableName, colName, colDef) {
   try {
     const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
@@ -602,6 +654,7 @@ function ensureMigrationsAndSeeds(db) {
   ensureColumn(db, 'task_templates', 'model_name', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'task_templates', 'reasoning_effort', "TEXT NOT NULL DEFAULT 'auto'");
   ensureColumn(db, 'task_templates', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'tasks', 'module', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'tasks', 'spec_path', 'TEXT');
   ensureColumn(db, 'tasks', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'lessons_note', 'TEXT');
@@ -614,6 +667,7 @@ function ensureMigrationsAndSeeds(db) {
   ensureColumn(db, 'executions', 'model_name', "TEXT NOT NULL DEFAULT ''");
 
   migrateLegacyRandomTaskIds(db);
+  backfillTaskModules(db);
 
   try {
     db.prepare("DELETE FROM task_templates WHERE id = 'tpl-tapd-triage' AND builtin = 1").run();

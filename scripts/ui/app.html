@@ -188,13 +188,14 @@
     }
 
     .topbar {
-      height: 46px;
       min-height: 46px;
+      height: auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 0 14px;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 6px 14px;
       border-bottom: 1px solid var(--ag-border-primary);
       background: var(--ag-bg-primary);
       user-select: none;
@@ -209,7 +210,12 @@
     }
 
     .topbar-left {
-      flex: 1;
+      flex: 1 1 540px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-right {
+      flex-shrink: 0;
     }
 
     .brand {
@@ -1149,6 +1155,130 @@
       color: var(--ag-text-primary);
     }
 
+    /* Summary-First Git Diff File Accordion */
+    .diff-summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-secondary);
+      font-size: 12.5px;
+    }
+
+    .diff-summary-counts {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .diff-stat-add { color: var(--ag-success-fg, #34d399); font-weight: 600; }
+    .diff-stat-del { color: var(--ag-danger-fg, #f87171); font-weight: 600; }
+
+    .diff-file-list {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--ag-border-secondary);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--ag-bg-primary);
+    }
+
+    .diff-file-item + .diff-file-item {
+      border-top: 1px solid var(--ag-border-secondary);
+    }
+
+    .diff-file-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border: none;
+      background: transparent;
+      color: var(--ag-text-primary);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .diff-file-row:hover {
+      background: var(--ag-bg-hover);
+    }
+
+    .diff-file-row-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .diff-file-status {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .diff-status-A { background: rgba(52, 211, 153, 0.16); color: var(--ag-success-fg, #34d399); }
+    .diff-status-D { background: rgba(248, 113, 113, 0.16); color: var(--ag-danger-fg, #f87171); }
+    .diff-status-R { background: rgba(96, 165, 250, 0.16); color: var(--ag-info-fg, #60a5fa); }
+    .diff-status-M { background: rgba(251, 191, 36, 0.15); color: var(--ag-warn-fg, #fbbf24); }
+
+    .diff-file-path {
+      font-family: var(--ag-font-mono);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .diff-file-dir { color: var(--ag-text-tertiary); }
+    .diff-file-base { color: var(--ag-text-primary); font-weight: 600; }
+
+    .diff-file-row-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      font-family: var(--ag-font-mono);
+      font-size: 11.5px;
+    }
+
+    .diff-file-patch {
+      margin: 0;
+      padding: 10px 12px;
+      border-top: 1px solid var(--ag-border-secondary);
+      background: var(--ag-bg-secondary);
+      font-family: var(--ag-font-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      overflow-x: auto;
+      max-height: 360px;
+      overflow-y: auto;
+      white-space: pre;
+    }
+
+    .diff-line-add { display: block; background: rgba(52, 211, 153, 0.12); color: var(--ag-success-fg, #34d399); }
+    .diff-line-del { display: block; background: rgba(248, 113, 113, 0.12); color: var(--ag-danger-fg, #f87171); }
+    .diff-line-hunk { display: block; color: var(--ag-info-fg, #60a5fa); opacity: 0.9; }
+    .diff-line-ctx { display: block; color: var(--ag-text-secondary); }
+
     .lightbox-modal {
       width: min(1360px, 96vw);
       height: min(92vh, 940px);
@@ -1333,18 +1463,308 @@
       border-radius: 5px;
     }
 
+    .module-pill {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.13);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.26);
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+
+    /* =========================================================================
+       Overview Dashboard View
+       ========================================================================= */
+    .overview-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 22px 36px;
+      background: var(--ag-bg-primary);
+    }
+
+    .overview-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .ov-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+
+    .ov-kpi-card {
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 10px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 0.14s ease, transform 0.14s ease;
+    }
+
+    .ov-kpi-card:hover {
+      border-color: var(--ag-border-strong);
+      transform: translateY(-1px);
+    }
+
+    .ov-kpi-label {
+      font-size: 12px;
+      color: var(--ag-text-tertiary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .ov-kpi-value {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--ag-text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-kpi-sub {
+      font-size: 12px;
+      color: var(--ag-text-secondary);
+    }
+
+    .ov-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .ov-section-title {
+      font-size: 14.5px;
+      font-weight: 650;
+      color: var(--ag-text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ov-module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .ov-module-card {
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 11px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .ov-module-card:hover {
+      border-color: var(--ag-accent);
+      transform: translateY(-1px);
+    }
+
+    .ov-module-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ov-module-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 650;
+      color: var(--ag-text-primary);
+      min-width: 0;
+    }
+
+    .ov-module-pct {
+      font-size: 12.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ag-text-secondary);
+      flex-shrink: 0;
+    }
+
+    .ov-module-pct.is-done {
+      color: var(--ag-success-fg);
+    }
+
+    .ov-seg-bar {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--ag-bg-primary);
+      border: 1px solid var(--ag-border-secondary);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .ov-seg-done { background: var(--ag-success-fg, #34d399); }
+    .ov-seg-review { background: var(--ag-purple-fg, #a78bfa); }
+    .ov-seg-progress { background: var(--ag-info-fg, #60a5fa); }
+    .ov-seg-plan { background: var(--ag-warn-fg, #fbbf24); }
+    .ov-seg-todo { background: rgba(148, 163, 184, 0.35); }
+
+    .ov-module-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-size: 12px;
+      color: var(--ag-text-secondary);
+    }
+
+    .ov-stat-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .ov-module-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--ag-border-secondary);
+      font-size: 11.5px;
+      color: var(--ag-text-tertiary);
+    }
+
+    .ov-bottom-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 14px;
+    }
+
+    @media (max-width: 960px) {
+      .ov-bottom-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .ov-panel {
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 11px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ov-panel-head {
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--ag-border-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ag-text-primary);
+    }
+
+    .ov-panel-body {
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .ov-task-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .ov-task-row:hover {
+      background: var(--ag-bg-hover);
+    }
+
+    .ov-task-row-main {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ov-task-row-title {
+      font-size: 13px;
+      color: var(--ag-text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ov-tag-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .ov-tag-row:hover {
+      background: var(--ag-bg-hover);
+    }
+
+    .ov-tag-bar-wrap {
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--ag-bg-primary);
+      overflow: hidden;
+    }
+
+    .ov-tag-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-accent);
+    }
+
     /* =========================================================================
        List View
        ========================================================================= */
     .list-container {
       flex: 1;
       overflow: auto;
-      padding: 14px;
+      padding: 0 16px 24px;
+      background: var(--ag-bg-primary);
     }
 
     .ag-table {
       width: 100%;
-      border-collapse: collapse;
+      min-width: 840px;
+      border-collapse: separate;
+      border-spacing: 0;
       font-size: 13px;
     }
 
@@ -1352,24 +1772,73 @@
       text-align: left;
       font-size: 12px;
       font-weight: 600;
-      color: var(--ag-text-tertiary);
-      padding: 9px 12px;
+      color: var(--ag-text-secondary);
+      height: 38px;
+      padding: 0 12px;
+      white-space: nowrap;
       border-bottom: 1px solid var(--ag-border-primary);
       position: sticky;
       top: 0;
-      background: var(--ag-bg-primary);
-      z-index: 1;
+      background: var(--ag-bg-secondary);
+      z-index: 2;
+    }
+
+    .ag-table th.th-sortable {
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.12s ease, background-color 0.12s ease;
+    }
+
+    .ag-table th.th-sortable:hover {
+      color: var(--ag-text-primary);
+      background: var(--ag-bg-hover);
+    }
+
+    .ag-table th.th-sorted {
+      color: var(--ag-text-primary);
+    }
+
+    .th-sort-arrow {
+      display: inline-block;
+      margin-left: 4px;
+      font-size: 11px;
+      color: var(--ag-accent);
     }
 
     .ag-table td {
-      padding: 10px 12px;
+      padding: 11px 12px;
       border-bottom: 1px solid var(--ag-border-secondary);
-      vertical-align: middle;
+      vertical-align: top;
     }
 
-    .ag-table tr:hover td {
+    .ag-table td.cell-nowrap {
+      white-space: nowrap;
+    }
+
+    .ag-table tbody tr:hover td {
       background: var(--ag-bg-secondary);
       cursor: pointer;
+    }
+
+    .list-title-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 240px;
+    }
+
+    .list-title-text {
+      font-weight: 550;
+      color: var(--ag-text-primary);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .list-title-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
     }
 
     /* =========================================================================
@@ -2538,8 +3007,21 @@
           <option value="normal">普通</option>
           <option value="low">低优</option>
         </select>
+        <select id="moduleFilterSelect" class="ag-select" style="max-width:136px;" title="按功能模块筛选">
+          <option value="">全部模块</option>
+        </select>
         <select id="tagFilterSelect" class="ag-select" style="max-width:126px;" title="按领域/层级标签筛选">
           <option value="">全部标签</option>
+        </select>
+        <select id="sortSelect" class="ag-select" style="max-width:146px;" title="按时间、优先级或编号排序">
+          <option value="priority_updated">排序：优先级 + 更新</option>
+          <option value="updated_desc">最近更新优先</option>
+          <option value="updated_asc">最早更新优先</option>
+          <option value="created_desc">最近创建优先</option>
+          <option value="created_asc">最早创建优先</option>
+          <option value="id_asc">编号正序 (A→Z)</option>
+          <option value="id_desc">编号倒序 (Z→A)</option>
+          <option value="status_asc">按工作流状态</option>
         </select>
         <button id="humanFilterBtn" type="button" class="chip-toggle" title="只看需要人工协助处理的任务">
           需人工协助
@@ -2562,7 +3044,8 @@
           批量选择
         </button>
         <div class="segmented" id="layoutSegmented">
-          <button type="button" data-layout="kanban" class="active">看板</button>
+          <button type="button" data-layout="overview" class="active">总览</button>
+          <button type="button" data-layout="kanban">看板</button>
           <button type="button" data-layout="list">列表</button>
         </div>
         <button id="refreshBtn" type="button" class="btn btn-icon" title="实时同步已开启（点击立即刷新）">
@@ -2606,7 +3089,8 @@
 
     <!-- Main Body -->
     <main class="workspace-body">
-      <div id="kanbanView" class="board-scroll"></div>
+      <div id="overviewView" class="overview-container hidden"></div>
+      <div id="kanbanView" class="board-scroll hidden"></div>
       <div id="listView" class="list-container hidden"></div>
       <div id="settingsView" class="settings-layout hidden">
         <nav class="settings-nav" id="settingsNav">
@@ -2780,12 +3264,14 @@
 
       const state = {
         view: 'board',
-        layout: 'kanban',
+        layout: 'overview',
         settingsTab: 'templates',
         selectedProject: '__ALL__',
         searchQuery: '',
         priorityFilter: '',
+        moduleFilter: '',
         tagFilter: '',
+        sortBy: 'priority_updated',
         humanOnly: false,
         batchMode: false,
         projects: [],
@@ -2798,8 +3284,12 @@
         templates: [],
         preferences: {
           theme: 'auto',
+          defaultLayout: 'overview',
           compactMode: false,
           autoRefreshBoard: true,
+          expandUiArtifactsByDefault: false,
+          showModelOnCards: true,
+          sortBy: 'priority_updated',
           doneColumnLimit: 50,
           collapseBacklog: false,
           collapseDone: false,
@@ -2825,6 +3315,7 @@
         dataDir: '',
         lastDigest: '',
         lastProjectOptionsSig: '',
+        lastModuleFilterSig: '',
         lastTagFilterSig: '',
         pollInFlight: false,
         dragTaskId: null,
@@ -2837,6 +3328,9 @@
         detailDirty: false,
         specRawMode: false,
         diffCache: null,
+        diffShowAllFiles: false,
+        diffShowRawPatch: false,
+        diffExpandedFiles: new Set(),
         specCache: null,
         artifactPreviews: {},
         artifactsLoadedForTaskId: '',
@@ -3447,14 +3941,87 @@
         } catch {}
       }
 
+      const PRIORITY_RANK = { urgent: 0, normal: 1, low: 2 };
+      const STATUS_RANK = Object.fromEntries(COLUMNS.map((c, idx) => [c.key, idx]));
+
+      function compareTaskIdsNatural(aId, bId) {
+        return String(aId || '').localeCompare(String(bId || ''), undefined, { numeric: true, sensitivity: 'base' });
+      }
+
+      function sortTasksList(list, mode) {
+        const sortMode = mode || 'priority_updated';
+        return [...list].sort((a, b) => {
+          const aUpd = Number(a.updatedAt || 0);
+          const bUpd = Number(b.updatedAt || 0);
+          const aCre = Number(a.createdAt || aUpd || 0);
+          const bCre = Number(b.createdAt || bUpd || 0);
+          const aPrio = PRIORITY_RANK[a.priority] ?? 1;
+          const bPrio = PRIORITY_RANK[b.priority] ?? 1;
+          if (sortMode === 'updated_desc') return bUpd - aUpd || compareTaskIdsNatural(a.id, b.id);
+          if (sortMode === 'updated_asc') return aUpd - bUpd || compareTaskIdsNatural(a.id, b.id);
+          if (sortMode === 'created_desc') return bCre - aCre || compareTaskIdsNatural(b.id, a.id);
+          if (sortMode === 'created_asc') return aCre - bCre || compareTaskIdsNatural(a.id, b.id);
+          if (sortMode === 'id_asc') return compareTaskIdsNatural(a.id, b.id);
+          if (sortMode === 'id_desc') return compareTaskIdsNatural(b.id, a.id);
+          if (sortMode === 'status_asc') {
+            return (STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99) || aPrio - bPrio || bUpd - aUpd;
+          }
+          // Default: priority_updated
+          return aPrio - bPrio || bUpd - aUpd || compareTaskIdsNatural(a.id, b.id);
+        });
+      }
+
+      async function setBoardSortBy(nextMode) {
+        const mode = String(nextMode || 'priority_updated');
+        state.sortBy = mode;
+        state.preferences = { ...state.preferences, sortBy: mode };
+        renderBoardOrSettings(false);
+        try {
+          await callUiAction('save_preferences', { sortBy: mode });
+        } catch {}
+      }
+
+      function getProjectScopedTasks() {
+        return state.tasks.filter((t) => {
+          if (state.selectedProject !== '__ALL__' && t.workspacePath !== state.selectedProject) {
+            return false;
+          }
+          return true;
+        });
+      }
+
+      function getKnownModulesForWorkspace(workspacePath = '') {
+        const seen = new Set();
+        const list = [];
+        for (const t of state.tasks || []) {
+          if (workspacePath && workspacePath !== '__ALL__' && t.workspacePath !== workspacePath) continue;
+          const m = String(t.module || '').trim();
+          if (!m) continue;
+          const k = m.toLowerCase();
+          if (!seen.has(k)) {
+            seen.add(k);
+            list.push(m);
+          }
+        }
+        return list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+      }
+
       function getFilteredTasks() {
         const q = state.searchQuery.trim().toLowerCase();
-        return state.tasks.filter((t) => {
+        const filtered = state.tasks.filter((t) => {
           if (state.selectedProject !== '__ALL__' && t.workspacePath !== state.selectedProject) {
             return false;
           }
           if (state.priorityFilter && t.priority !== state.priorityFilter) {
             return false;
+          }
+          if (state.moduleFilter) {
+            const modVal = String(t.module || '').trim();
+            if (state.moduleFilter === '__UNASSIGNED__') {
+              if (modVal) return false;
+            } else if (modVal.toLowerCase() !== state.moduleFilter.toLowerCase()) {
+              return false;
+            }
           }
           if (state.tagFilter) {
             const targetKey = state.tagFilter.toLowerCase();
@@ -3464,11 +4031,12 @@
             return false;
           }
           if (q) {
-            const hay = `${t.id} ${t.title} ${(t.tags || []).join(' ')} ${t.projectName} ${t.modelDisplay || ''} ${t.specPath || ''} ${t.externalKey || ''}`.toLowerCase();
+            const hay = `${t.id} ${t.module || ''} ${t.title} ${(t.tags || []).join(' ')} ${t.projectName} ${t.modelDisplay || ''} ${t.specPath || ''} ${t.externalKey || ''}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
         });
+        return sortTasksList(filtered, state.sortBy);
       }
 
       /* =====================================================================
@@ -3519,6 +4087,42 @@
           prioSel.value = state.priorityFilter;
         }
 
+        const modSel = document.getElementById('moduleFilterSelect');
+        if (modSel) {
+          const scopedTasks = getProjectScopedTasks();
+          const modCounts = new Map();
+          let unassignedCnt = 0;
+          for (const t of scopedTasks) {
+            const m = String(t.module || '').trim();
+            if (!m) {
+              unassignedCnt += 1;
+            } else {
+              const k = m.toLowerCase();
+              const prev = modCounts.get(k);
+              modCounts.set(k, { name: prev?.name || m, count: (prev?.count || 0) + 1 });
+            }
+          }
+          const modEntries = [...modCounts.values()].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+          );
+          const modSig = `${state.selectedProject}|${state.moduleFilter}|${unassignedCnt}|${modEntries.map((x) => `${x.name}:${x.count}`).join(',')}`;
+          if (modSig !== state.lastModuleFilterSig && document.activeElement !== modSel) {
+            state.lastModuleFilterSig = modSig;
+            let opts = `<option value="">全部模块 (${scopedTasks.length})</option>`;
+            opts += modEntries
+              .map(
+                (m) =>
+                  `<option value="${esc(m.name)}" ${state.moduleFilter.toLowerCase() === m.name.toLowerCase() ? 'selected' : ''}>${esc(m.name)} (${m.count})</option>`
+              )
+              .join('');
+            if (unassignedCnt > 0) {
+              opts += `<option value="__UNASSIGNED__" ${state.moduleFilter === '__UNASSIGNED__' ? 'selected' : ''}>未分组 (${unassignedCnt})</option>`;
+            }
+            modSel.innerHTML = opts;
+            modSel.value = state.moduleFilter;
+          }
+        }
+
         const tagSel = document.getElementById('tagFilterSelect');
         if (tagSel) {
           const allTagNames = [];
@@ -3549,6 +4153,11 @@
                 .join('');
             tagSel.value = state.tagFilter;
           }
+        }
+
+        const sortSel = document.getElementById('sortSelect');
+        if (sortSel && document.activeElement !== sortSel) {
+          sortSel.value = state.sortBy || 'priority_updated';
         }
 
         document.getElementById('humanFilterBtn').classList.toggle('active-warn', state.humanOnly);
@@ -3602,12 +4211,14 @@
       function renderBoardOrSettings(preserveScroll = false) {
         const savedScroll = preserveScroll ? captureBoardScrollPositions() : null;
         renderHeader();
+        const overviewEl = document.getElementById('overviewView');
         const kanbanEl = document.getElementById('kanbanView');
         const listEl = document.getElementById('listView');
         const settingsEl = document.getElementById('settingsView');
         const collapsedStripEl = document.getElementById('collapsedStrip');
 
         if (state.view === 'settings') {
+          overviewEl.classList.add('hidden');
           kanbanEl.classList.add('hidden');
           listEl.classList.add('hidden');
           collapsedStripEl.classList.add('hidden');
@@ -3621,12 +4232,20 @@
         settingsEl.classList.add('hidden');
         const filtered = getFilteredTasks();
 
-        if (state.layout === 'list') {
+        if (state.layout === 'overview') {
+          kanbanEl.classList.add('hidden');
+          listEl.classList.add('hidden');
+          collapsedStripEl.classList.add('hidden');
+          overviewEl.classList.remove('hidden');
+          renderOverviewView(filtered);
+        } else if (state.layout === 'list') {
+          overviewEl.classList.add('hidden');
           kanbanEl.classList.add('hidden');
           collapsedStripEl.classList.add('hidden');
           listEl.classList.remove('hidden');
           renderListView(filtered);
         } else {
+          overviewEl.classList.add('hidden');
           listEl.classList.add('hidden');
           kanbanEl.classList.remove('hidden');
           renderKanbanView(filtered);
@@ -3635,6 +4254,277 @@
         if (savedScroll) {
           restoreBoardScrollPositions(savedScroll);
         }
+      }
+
+      /* =====================================================================
+         Overview Dashboard View (Global KPIs + Module Progress Cards)
+         ===================================================================== */
+      function renderOverviewView(tasks) {
+        const container = document.getElementById('overviewView');
+        const total = tasks.length;
+        const doneCount = tasks.filter((t) => t.status === 'done').length;
+        const reviewCount = tasks.filter((t) => t.status === 'in_review').length;
+        const inProgressCount = tasks.filter((t) => t.status === 'in_progress').length;
+        const planReviewCount = tasks.filter((t) => t.status === 'plan_review').length;
+        const todoCount = tasks.filter((t) => t.status === 'todo' || t.status === 'backlog').length;
+        const attentionCount = tasks.filter(
+          (t) => t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)
+        ).length;
+        const donePct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+        // Group tasks by module
+        const modMap = new Map();
+        for (const t of tasks) {
+          const rawMod = String(t.module || '').trim();
+          const key = rawMod ? rawMod.toLowerCase() : '__UNASSIGNED__';
+          let bucket = modMap.get(key);
+          if (!bucket) {
+            bucket = {
+              key,
+              label: rawMod || '未分组',
+              filterValue: rawMod || '__UNASSIGNED__',
+              total: 0,
+              done: 0,
+              inReview: 0,
+              inProgress: 0,
+              planReview: 0,
+              todo: 0,
+              attention: 0,
+              lastUpdatedAt: 0,
+            };
+            modMap.set(key, bucket);
+          }
+          bucket.total += 1;
+          if (t.status === 'done') bucket.done += 1;
+          else if (t.status === 'in_review') bucket.inReview += 1;
+          else if (t.status === 'in_progress') bucket.inProgress += 1;
+          else if (t.status === 'plan_review') bucket.planReview += 1;
+          else bucket.todo += 1;
+          if (t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)) bucket.attention += 1;
+          if (Number(t.updatedAt || 0) > bucket.lastUpdatedAt) bucket.lastUpdatedAt = Number(t.updatedAt || 0);
+        }
+
+        const modules = [...modMap.values()].sort((a, b) => {
+          if (a.key === '__UNASSIGNED__') return 1;
+          if (b.key === '__UNASSIGNED__') return -1;
+          const aPending = a.total - a.done;
+          const bPending = b.total - b.done;
+          if ((aPending > 0) !== (bPending > 0)) return aPending > 0 ? -1 : 1;
+          return b.total - a.total || a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
+        });
+
+        // Priority attention queue (waitingHuman -> plan_review -> in_review -> in_progress)
+        const attentionScore = (t) => {
+          if (t.waitingHuman) return 0;
+          if (t.status === 'plan_review') return 1;
+          if (t.status === 'in_review') return 2;
+          if (t.status === 'in_progress') return 3;
+          return 9;
+        };
+        const focusTasks = tasks
+          .filter((t) => t.status !== 'done' && (t.waitingHuman || t.status === 'plan_review' || t.status === 'in_review' || t.status === 'in_progress'))
+          .sort((a, b) => attentionScore(a) - attentionScore(b) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
+          .slice(0, 12);
+
+        // Domain tag distribution
+        const tagStats = new Map();
+        for (const t of tasks) {
+          for (const tag of t.tags || []) {
+            const k = tag.toLowerCase();
+            const prev = tagStats.get(k) || { name: tag, total: 0, done: 0 };
+            prev.total += 1;
+            if (t.status === 'done') prev.done += 1;
+            tagStats.set(k, prev);
+          }
+        }
+        const tagList = [...tagStats.values()].sort((a, b) => b.total - a.total).slice(0, 8);
+
+        // Recent updates
+        const recentTasks = [...tasks]
+          .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
+          .slice(0, 6);
+
+        const activeFilterBanner = state.moduleFilter || state.tagFilter || state.priorityFilter || state.searchQuery.trim() || state.humanOnly
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:8px;background:var(--ag-bg-secondary);border:1px solid var(--ag-border-secondary);font-size:12.5px;color:var(--ag-text-secondary);">
+               <span>当前总览已应用筛选条件（共命中 ${total} 张任务）</span>
+               <button type="button" class="btn btn-xs btn-outline" data-ov-clear-filters="1">清除筛选</button>
+             </div>`
+          : '';
+
+        container.innerHTML = `
+          <div class="overview-inner">
+            ${activeFilterBanner}
+
+            <!-- KPI Strip -->
+            <div class="ov-kpi-grid">
+              <div class="ov-kpi-card" data-ov-jump-layout="kanban">
+                <div class="ov-kpi-label"><span>总体完成进度</span><span class="mono-id">${donePct}%</span></div>
+                <div class="ov-kpi-value">${doneCount} <span style="font-size:14px;font-weight:500;color:var(--ag-text-tertiary);">/ ${total}</span></div>
+                <div class="ov-seg-bar">
+                  ${total > 0 ? `<div class="ov-seg-done" style="width:${(doneCount / total) * 100}%"></div><div class="ov-seg-review" style="width:${(reviewCount / total) * 100}%"></div><div class="ov-seg-progress" style="width:${(inProgressCount / total) * 100}%"></div><div class="ov-seg-plan" style="width:${(planReviewCount / total) * 100}%"></div>` : ''}
+                </div>
+              </div>
+              <div class="ov-kpi-card" data-ov-jump-layout="list" data-ov-sort="status_asc">
+                <div class="ov-kpi-label"><span>待验收</span><span class="status-dot dot-in_review"></span></div>
+                <div class="ov-kpi-value" style="color:var(--ag-purple-fg, #a78bfa);">${reviewCount}</div>
+                <div class="ov-kpi-sub">${reviewCount > 0 ? '点击进入列表查看待验收任务' : '暂无待验收任务'}</div>
+              </div>
+              <div class="ov-kpi-card" data-ov-jump-layout="kanban">
+                <div class="ov-kpi-label"><span>进行中</span><span class="status-dot dot-in_progress"></span></div>
+                <div class="ov-kpi-value" style="color:var(--ag-info-fg, #60a5fa);">${inProgressCount}</div>
+                <div class="ov-kpi-sub">待确认方案 ${planReviewCount} · 待处理 ${todoCount}</div>
+              </div>
+              <div class="ov-kpi-card" data-ov-jump-human="1">
+                <div class="ov-kpi-label"><span>需人工协助 / 阻塞</span><span class="status-dot dot-plan_review"></span></div>
+                <div class="ov-kpi-value" style="color:${attentionCount > 0 ? 'var(--ag-warn-fg, #fbbf24)' : 'var(--ag-text-primary)'};">${attentionCount}</div>
+                <div class="ov-kpi-sub">${attentionCount > 0 ? '点击快速筛选需人工介入项' : '当前无阻塞或挂起任务'}</div>
+              </div>
+            </div>
+
+            <!-- Module Progress Cards -->
+            <div>
+              <div class="ov-section-head">
+                <div class="ov-section-title">
+                  <span>模块总览</span>
+                  <span class="col-count">${modules.length} 个模块</span>
+                </div>
+                <span style="font-size:12px;color:var(--ag-text-tertiary);">点击模块卡片直接进入该模块的看板或列表视图</span>
+              </div>
+              ${
+                modules.length === 0
+                  ? `<div class="col-empty" style="padding:36px 0;">当前筛选条件下暂无模块数据</div>`
+                  : `<div class="ov-module-grid">
+                      ${modules
+                        .map((m) => {
+                          const pct = m.total > 0 ? Math.round((m.done / m.total) * 100) : 0;
+                          const allDone = m.total > 0 && m.done === m.total;
+                          return `
+                            <div class="ov-module-card" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="kanban">
+                              <div class="ov-module-top">
+                                <div class="ov-module-name">
+                                  <span class="module-pill" style="font-size:12px;padding:2px 9px;">${esc(m.label)}</span>
+                                  <span style="font-size:12.5px;font-weight:500;color:var(--ag-text-tertiary);">${m.done}/${m.total}</span>
+                                </div>
+                                <span class="ov-module-pct ${allDone ? 'is-done' : ''}">${allDone ? '✓ 100%' : `${pct}%`}</span>
+                              </div>
+                              <div class="ov-seg-bar" title="已完成 ${m.done} · 待验收 ${m.inReview} · 进行中 ${m.inProgress} · 待确认方案 ${m.planReview} · 待处理 ${m.todo}">
+                                <div class="ov-seg-done" style="width:${(m.done / m.total) * 100}%"></div>
+                                <div class="ov-seg-review" style="width:${(m.inReview / m.total) * 100}%"></div>
+                                <div class="ov-seg-progress" style="width:${(m.inProgress / m.total) * 100}%"></div>
+                                <div class="ov-seg-plan" style="width:${(m.planReview / m.total) * 100}%"></div>
+                                <div class="ov-seg-todo" style="width:${(m.todo / m.total) * 100}%"></div>
+                              </div>
+                              <div class="ov-module-stats">
+                                ${m.done > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-done"></span>完成 ${m.done}</span>` : ''}
+                                ${m.inReview > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-in_review"></span>待验收 ${m.inReview}</span>` : ''}
+                                ${m.inProgress > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-in_progress"></span>进行中 ${m.inProgress}</span>` : ''}
+                                ${m.planReview > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-plan_review"></span>待方案 ${m.planReview}</span>` : ''}
+                                ${m.todo > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-todo"></span>待处理 ${m.todo}</span>` : ''}
+                                ${m.attention > 0 ? `<span class="tag tag-warn" style="padding:0 6px;">需关注 ${m.attention}</span>` : ''}
+                              </div>
+                              <div class="ov-module-foot">
+                                <span>更新于 ${fmtTime(m.lastUpdatedAt)}</span>
+                                <div style="display:flex;gap:6px;">
+                                  <button type="button" class="btn btn-xs btn-outline" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="kanban">看板</button>
+                                  <button type="button" class="btn btn-xs btn-outline" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="list">列表</button>
+                                </div>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>`
+              }
+            </div>
+
+            <!-- Bottom Focus Panels -->
+            <div class="ov-bottom-grid">
+              <div class="ov-panel">
+                <div class="ov-panel-head">
+                  <span>待我关注（待验收 / 待确认方案 / 需协助）</span>
+                  <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">点击直接打开验收</span>
+                </div>
+                <div class="ov-panel-body">
+                  ${
+                    focusTasks.length === 0
+                      ? `<div style="padding:20px 10px;font-size:13px;color:var(--ag-text-tertiary);text-align:center;">太棒了，当前没有待验收或挂起任务</div>`
+                      : focusTasks
+                          .map((t) => {
+                            const openTab = t.status === 'in_review' ? 'diff' : t.status === 'plan_review' ? 'plan' : 'overview';
+                            return `
+                              <div class="ov-task-row" data-open-task="${esc(t.id)}" data-open-tab="${openTab}">
+                                <div class="ov-task-row-main">
+                                  <span class="issue-key" style="flex-shrink:0;">${esc(t.id)}</span>
+                                  ${t.module ? `<span class="module-pill">${esc(t.module)}</span>` : ''}
+                                  <span class="ov-task-row-title" title="${esc(t.title)}">${esc(t.title)}</span>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                                  ${t.waitingHuman ? `<span class="tag tag-warn">需协助</span>` : ''}
+                                  ${renderStatusPillHtml(t.status)}
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join('')
+                  }
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:14px;">
+                <div class="ov-panel">
+                  <div class="ov-panel-head">
+                    <span>领域标签分布</span>
+                    <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">点击按标签筛选</span>
+                  </div>
+                  <div class="ov-panel-body">
+                    ${
+                      tagList.length === 0
+                        ? `<div style="padding:14px 10px;font-size:12.5px;color:var(--ag-text-tertiary);">暂无标签数据</div>`
+                        : tagList
+                            .map((tg) => {
+                              const pct = tg.total > 0 ? Math.round((tg.done / tg.total) * 100) : 0;
+                              const color = getTagColorKey(tg.name);
+                              return `
+                                <div class="ov-tag-row" data-ov-filter-tag="${esc(tg.name)}">
+                                  <span class="dtag dtag-${esc(color)}" style="min-width:78px;justify-content:center;"><span class="dtag-dot"></span><span>${esc(tg.name)}</span></span>
+                                  <div class="ov-tag-bar-wrap"><div class="ov-tag-bar-fill" style="width:${pct}%;"></div></div>
+                                  <span class="mono-id" style="font-size:12px;color:var(--ag-text-secondary);min-width:54px;text-align:right;">${tg.done}/${tg.total}</span>
+                                </div>
+                              `;
+                            })
+                            .join('')
+                    }
+                  </div>
+                </div>
+
+                <div class="ov-panel">
+                  <div class="ov-panel-head">
+                    <span>最近更新动态</span>
+                  </div>
+                  <div class="ov-panel-body">
+                    ${
+                      recentTasks.length === 0
+                        ? `<div style="padding:14px 10px;font-size:12.5px;color:var(--ag-text-tertiary);">暂无任务</div>`
+                        : recentTasks
+                            .map(
+                              (t) => `
+                            <div class="ov-task-row" data-open-task="${esc(t.id)}" data-open-tab="overview">
+                              <div class="ov-task-row-main">
+                                <span class="issue-key" style="flex-shrink:0;">${esc(t.id)}</span>
+                                <span class="ov-task-row-title" title="${esc(t.title)}">${esc(t.title)}</span>
+                              </div>
+                              <span style="font-size:11.5px;color:var(--ag-text-tertiary);flex-shrink:0;">${fmtTime(t.updatedAt)}</span>
+                            </div>
+                          `
+                            )
+                            .join('')
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
       }
 
       /* =====================================================================
@@ -3750,6 +4640,17 @@
         }
 
         const specShort = t.specPath ? t.specPath.split('/').pop() : '';
+        const showModelPill = state.preferences?.showModelOnCards !== false;
+        const metaParts = [
+          showModelPill ? renderModelPillHtml(t) : '',
+          t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : '',
+          t.track === 'slow' ? `<span class="tag tag-info">${t.planApproved ? '方案已确认' : '先确认方案'}</span>` : '',
+          specShort ? `<span class="tag tag-mono" title="关联规范：${esc(t.specPath)}">${esc(specShort)}</span>` : '',
+          t.checklistTotal > 0 ? `<span class="tag">清单 ${esc(t.checklistSummary)}</span>` : '',
+          t.cronExpr ? `<span class="tag" title="定时规则：${esc(t.cronExpr)}">定时</span>` : '',
+          t.waitingHuman ? `<span class="tag tag-warn">需人工协助</span>` : '',
+          !t.dependenciesMet ? `<span class="tag tag-warn">前置未完 (${t.blockedBy.length})</span>` : '',
+        ].filter(Boolean);
 
         return `
           <article class="task-card ${isSelected ? 'selected' : ''} ${justSynced ? 'just-synced' : ''}" draggable="true" data-card-id="${esc(t.id)}">
@@ -3757,22 +4658,14 @@
               <div class="card-top-left">
                 ${state.batchMode ? `<input type="checkbox" data-select-id="${esc(t.id)}" ${isSelected ? 'checked' : ''} />` : ''}
                 <span class="issue-key">${esc(t.id)}</span>
+                ${t.module ? `<span class="module-pill" title="所属模块：${esc(t.module)}">${esc(t.module)}</span>` : ''}
                 ${showProj ? `<span class="proj-pill">${esc(t.projectName)}</span>` : ''}
               </div>
               ${prioText ? `<span class="prio-badge ${prioClass}">${prioText}</span>` : ''}
             </div>
             <div class="card-title">${esc(t.title)}</div>
             ${t.tags && t.tags.length > 0 ? `<div class="card-tags">${renderDomainTagsHtml(t.tags, { maxVisible: 3 })}</div>` : ''}
-            <div class="card-meta">
-              ${renderModelPillHtml(t)}
-              ${t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : ''}
-              ${t.track === 'slow' ? `<span class="tag tag-info">${t.planApproved ? '方案已确认' : '先确认方案'}</span>` : ''}
-              ${specShort ? `<span class="tag tag-mono" title="关联规范：${esc(t.specPath)}">${esc(specShort)}</span>` : ''}
-              ${t.checklistTotal > 0 ? `<span class="tag">清单 ${esc(t.checklistSummary)}</span>` : ''}
-              ${t.cronExpr ? `<span class="tag" title="定时规则：${esc(t.cronExpr)}">定时</span>` : ''}
-              ${t.waitingHuman ? `<span class="tag tag-warn">需人工协助</span>` : ''}
-              ${!t.dependenciesMet ? `<span class="tag tag-warn">前置未完 (${t.blockedBy.length})</span>` : ''}
-            </div>
+            ${metaParts.length > 0 ? `<div class="card-meta">${metaParts.join('')}</div>` : ''}
             ${quickBtn ? `<div class="card-actions">${quickBtn}</div>` : ''}
           </article>
         `;
@@ -3784,50 +4677,68 @@
           container.innerHTML = `<div class="col-empty" style="padding:48px 0;">当前筛选条件下暂无任务</div>`;
           return;
         }
+        const showModelCol = state.preferences?.showModelOnCards !== false;
+        const sortBy = state.sortBy || 'priority_updated';
+        const sortHeaderHtml = (colKey, label, widthStyle = '') => {
+          const isAsc = sortBy === `${colKey}_asc`;
+          const isDesc = sortBy === `${colKey}_desc` || (colKey === 'updated' && sortBy === 'priority_updated');
+          const arrow = isAsc ? '↑' : isDesc ? '↓' : '';
+          const activeCls = isAsc || isDesc ? 'th-sorted' : '';
+          return `<th class="th-sortable ${activeCls}" data-sort-col="${colKey}"${widthStyle ? ` style="${widthStyle}"` : ''} title="点击按${label}切换排序">${label}${arrow ? `<span class="th-sort-arrow">${arrow}</span>` : ''}</th>`;
+        };
         container.innerHTML = `
           <table class="ag-table">
             <thead>
               <tr>
                 ${state.batchMode ? '<th style="width:36px;"></th>' : ''}
-                <th style="width:94px;">编号</th>
-                <th>标题</th>
-                <th style="width:116px;">项目</th>
-                <th style="width:170px;">模型 · 思考强度</th>
-                <th style="width:104px;">关联规范</th>
-                <th style="width:104px;">状态</th>
-                <th style="width:96px;">执行方式</th>
-                <th style="width:68px;">清单</th>
-                <th style="width:104px;">更新时间</th>
+                ${sortHeaderHtml('id', '编号', 'width:118px;')}
+                <th>标题与标签</th>
+                <th style="width:104px;">项目</th>
+                ${showModelCol ? '<th style="width:156px;">模型 · 思考强度</th>' : ''}
+                <th style="width:112px;">关联规范</th>
+                ${sortHeaderHtml('status', '状态', 'width:106px;')}
+                <th style="width:70px;">清单</th>
+                ${sortHeaderHtml('created', '创建时间', 'width:104px;')}
+                ${sortHeaderHtml('updated', '更新时间', 'width:104px;')}
               </tr>
             </thead>
             <tbody>
               ${tasks
-                .map(
-                  (t) => `
+                .map((t) => {
+                  const badgeParts = [
+                    t.module ? `<span class="module-pill" title="所属模块：${esc(t.module)}">${esc(t.module)}</span>` : '',
+                    t.priority === 'urgent' ? `<span class="prio-badge prio-urgent">紧急</span>` : '',
+                    t.priority === 'low' ? `<span class="prio-badge prio-low">低优</span>` : '',
+                    t.tags && t.tags.length > 0 ? renderDomainTagsHtml(t.tags, { maxVisible: 4 }) : '',
+                    t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : '',
+                    t.waitingHuman ? `<span class="tag tag-warn">需人工协助</span>` : '',
+                    !t.dependenciesMet ? `<span class="tag tag-warn">前置未完 (${t.blockedBy.length})</span>` : '',
+                  ].filter(Boolean);
+                  const specShort = t.specPath ? t.specPath.split('/').pop() : '';
+                  return `
                 <tr data-card-id="${esc(t.id)}">
                   ${
                     state.batchMode
                       ? `<td><input type="checkbox" data-select-id="${esc(t.id)}" ${state.selectedIds.has(t.id) ? 'checked' : ''} /></td>`
                       : ''
                   }
-                  <td class="issue-key">${esc(t.id)}</td>
-                  <td style="font-weight:500;">
-                    ${t.priority === 'urgent' ? `<span class="prio-badge prio-urgent" style="margin-right:6px;">紧急</span>` : ''}
-                    ${esc(t.title)}
-                    ${t.tags && t.tags.length > 0 ? `<span style="display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;">${renderDomainTagsHtml(t.tags, { maxVisible: 3 })}</span>` : ''}
-                    ${t.status === 'done' ? renderCompletedSourceBadgeHtml(t, true) : ''}
-                    ${t.waitingHuman ? `<span class="tag tag-warn" style="margin-left:6px;">需人工协助</span>` : ''}
+                  <td class="issue-key cell-nowrap">${esc(t.id)}</td>
+                  <td>
+                    <div class="list-title-cell">
+                      <div class="list-title-text">${esc(t.title)}</div>
+                      ${badgeParts.length > 0 ? `<div class="list-title-badges">${badgeParts.join('')}</div>` : ''}
+                    </div>
                   </td>
-                  <td><span class="proj-pill">${esc(t.projectName)}</span></td>
-                  <td>${renderModelPillHtml(t)}</td>
-                  <td class="mono-id">${t.specPath ? esc(t.specPath) : '—'}</td>
-                  <td>${renderStatusPillHtml(t.status)}</td>
-                  <td style="color:var(--ag-text-secondary);font-size:13px;">${t.track === 'slow' ? '先确认方案' : '直接执行'}</td>
-                  <td class="mono-id">${t.checklistTotal > 0 ? esc(t.checklistSummary) : '—'}</td>
-                  <td style="color:var(--ag-text-tertiary);font-size:12.5px;">${fmtTime(t.updatedAt)}</td>
+                  <td class="cell-nowrap"><span class="proj-pill">${esc(t.projectName)}</span></td>
+                  ${showModelCol ? `<td class="cell-nowrap">${renderModelPillHtml(t)}</td>` : ''}
+                  <td class="mono-id cell-nowrap" title="${esc(t.specPath || '')}">${specShort ? esc(specShort) : '—'}</td>
+                  <td class="cell-nowrap">${renderStatusPillHtml(t.status)}</td>
+                  <td class="mono-id cell-nowrap">${t.checklistTotal > 0 ? esc(t.checklistSummary) : '—'}</td>
+                  <td class="cell-nowrap" style="color:var(--ag-text-tertiary);font-size:12.5px;">${fmtTime(t.createdAt || t.updatedAt)}</td>
+                  <td class="cell-nowrap" style="color:var(--ag-text-tertiary);font-size:12.5px;">${fmtTime(t.updatedAt)}</td>
                 </tr>
-              `
-                )
+              `;
+                })
                 .join('')}
             </tbody>
           </table>
@@ -3847,6 +4758,7 @@
 
         state.composer = {
           workspacePath: defaultWs,
+          module: state.moduleFilter && state.moduleFilter !== '__UNASSIGNED__' ? state.moduleFilter : '',
           templateId: '',
           appliedPrefix: '',
           title: '',
@@ -3938,6 +4850,8 @@
         if (!c) return;
         const tEl = document.getElementById('composerTitleInput');
         if (tEl) c.title = tEl.value;
+        const mEl = document.getElementById('composerModuleInput');
+        if (mEl) c.module = mEl.value;
         const edEl = document.getElementById('composerMainTextarea');
         if (edEl) {
           if (c.editorMode === 'prompt') {
@@ -4093,6 +5007,24 @@
                     </select>
                   </div>
                   <div class="prop-row">
+                    <span class="prop-row-label">所属模块</span>
+                    <input
+                      id="composerModuleInput"
+                      type="text"
+                      list="composerModuleDatalist"
+                      class="ag-input"
+                      style="flex:1;min-width:0;height:33px;padding:0 9px;font-size:13px;"
+                      maxlength="24"
+                      placeholder="如 auth / call（可留空）"
+                      value="${esc(c.module || '')}"
+                    />
+                    <datalist id="composerModuleDatalist">
+                      ${getKnownModulesForWorkspace(c.workspacePath)
+                        .map((m) => `<option value="${esc(m)}"></option>`)
+                        .join('')}
+                    </datalist>
+                  </div>
+                  <div class="prop-row">
                     <span class="prop-row-label">优先级</span>
                     <select id="composerPrioSelect" class="ag-select">
                       <option value="normal" ${c.priority === 'normal' ? 'selected' : ''}>普通</option>
@@ -4233,6 +5165,7 @@
         try {
           const res = await callUiAction('create_task', {
             workspacePath: c.workspacePath,
+            module: c.module ? c.module.trim() : undefined,
             templateId: c.templateId || undefined,
             title,
             tags: c.tags || [],
@@ -4284,6 +5217,9 @@
           state.detailDirty = false;
           state.specRawMode = false;
           state.diffCache = null;
+          state.diffShowAllFiles = false;
+          state.diffShowRawPatch = false;
+          state.diffExpandedFiles = new Set();
           state.specCache = null;
           state.artifactPreviews = {};
           state.artifactsLoadedForTaskId = '';
@@ -4510,9 +5446,91 @@
         return `${(n / (1024 * 1024)).toFixed(1)} MB`;
       }
 
+      function parseUnifiedDiffSummary(diffText) {
+        const raw = String(diffText || '');
+        if (!raw.trim()) return { files: [], totalAdd: 0, totalDel: 0 };
+        const files = [];
+        const lines = raw.split('\n');
+        let current = null;
+
+        const flush = () => {
+          if (!current) return;
+          current.patch = current.patchLines.join('\n').trimEnd();
+          delete current.patchLines;
+          files.push(current);
+          current = null;
+        };
+
+        for (const line of lines) {
+          if (line.startsWith('diff --git ')) {
+            flush();
+            const m = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+            const filePath = m ? m[2] : line.slice(11).trim();
+            current = {
+              path: filePath,
+              status: 'M',
+              additions: 0,
+              deletions: 0,
+              binary: false,
+              patchLines: [],
+            };
+            continue;
+          }
+          if (!current) continue;
+          if (line.startsWith('new file mode')) {
+            current.status = 'A';
+          } else if (line.startsWith('deleted file mode')) {
+            current.status = 'D';
+          } else if (line.startsWith('rename from ') || line.startsWith('rename to ')) {
+            current.status = 'R';
+          } else if (line.startsWith('Binary files ')) {
+            current.binary = true;
+            current.patchLines.push(line);
+          } else if (
+            line.startsWith('@@ ') ||
+            line.startsWith('+') ||
+            line.startsWith('-') ||
+            line.startsWith(' ')
+          ) {
+            if (line.startsWith('+++ ') || line.startsWith('--- ')) continue;
+            if (line.startsWith('+')) current.additions += 1;
+            else if (line.startsWith('-')) current.deletions += 1;
+            current.patchLines.push(line);
+          }
+        }
+        flush();
+
+        let totalAdd = 0;
+        let totalDel = 0;
+        for (const f of files) {
+          totalAdd += f.additions;
+          totalDel += f.deletions;
+        }
+        return { files, totalAdd, totalDel };
+      }
+
+      function renderColorizedPatchHtml(patchText) {
+        const lines = String(patchText || '').split('\n').slice(0, 400);
+        const body = lines
+          .map((line) => {
+            if (line.startsWith('@@ ')) return `<span class="diff-line-hunk">${esc(line)}</span>`;
+            if (line.startsWith('+')) return `<span class="diff-line-add">${esc(line)}</span>`;
+            if (line.startsWith('-')) return `<span class="diff-line-del">${esc(line)}</span>`;
+            return `<span class="diff-line-ctx">${esc(line)}</span>`;
+          })
+          .join('');
+        const clipped = String(patchText || '').split('\n').length > 400
+          ? `<span class="diff-line-hunk">… 该文件差异较长，仅预览前 400 行，可点击右上角「展开完整 Patch」查看全部</span>`
+          : '';
+        return `${body}${clipped}`;
+      }
+
       async function loadTaskDiff(taskId) {
         try {
           state.diffCache = await callUiAction('read_diff', { taskId });
+          state.diffShowAllFiles = false;
+          state.diffShowRawPatch = false;
+          state.diffExpandedFiles = new Set();
           renderDetailModal(true);
         } catch (err) {
           state.diffCache = { diff: '', note: err.message };
@@ -4550,6 +5568,8 @@
         if (!t) return;
         const titleEl = document.getElementById('editTitle');
         if (titleEl) t.title = titleEl.value;
+        const modEl = document.getElementById('editModuleInput');
+        if (modEl) t.module = modEl.value.trim();
         const descEl = document.getElementById('editDesc');
         if (descEl) t.description = descEl.value;
         const promptEl = document.getElementById('editPrompt');
@@ -4595,6 +5615,7 @@
 
         const res = await callUiAction('update_task', {
           taskId: t.id,
+          module: t.module !== undefined ? t.module : undefined,
           title: t.title,
           tags: t.tags || [],
           status: t.status,
@@ -4879,6 +5900,26 @@
                         <option value="normal" ${t.priority === 'normal' ? 'selected' : ''}>普通</option>
                         <option value="low" ${t.priority === 'low' ? 'selected' : ''}>低优</option>
                       </select>
+                    </div>
+                  </div>
+                  <div class="prop-list" style="margin-top:8px;">
+                    <div class="prop-row">
+                      <span class="prop-row-label">所属模块</span>
+                      <input
+                        id="editModuleInput"
+                        type="text"
+                        list="detailModuleDatalist"
+                        class="ag-input"
+                        style="flex:1;min-width:0;height:33px;padding:0 9px;font-size:13px;"
+                        maxlength="24"
+                        placeholder="如 auth / call（可留空）"
+                        value="${esc(t.module || '')}"
+                      />
+                      <datalist id="detailModuleDatalist">
+                        ${getKnownModulesForWorkspace(t.workspacePath)
+                          .map((m) => `<option value="${esc(m)}"></option>`)
+                          .join('')}
+                      </datalist>
                     </div>
                   </div>
                 </div>
@@ -5208,18 +6249,109 @@
                   : ''
               }
               ${artifactsSectionHtml}
+              ${(() => {
+                const dc = state.diffCache;
+                const parsedDiff = dc?.diff ? parseUnifiedDiffSummary(dc.diff) : { files: [], totalAdd: 0, totalDel: 0 };
+                const files = parsedDiff.files;
+                const visibleFiles = state.diffShowAllFiles ? files : files.slice(0, 12);
+                const hiddenFileCount = Math.max(0, files.length - visibleFiles.length);
+                const hasRawDiff = Boolean(dc?.diff);
+                const sourceBadge =
+                  dc?.source === 'archived_snapshot' || dc?.archived
+                    ? `<span class="tag tag-success" style="margin-left:4px;">已归档快照</span>`
+                    : dc?.source === 'live_worktree' || dc?.source === 'live_branch'
+                      ? `<span class="tag tag-info" style="margin-left:4px;">实时分支</span>`
+                      : dc?.source === 'commit_grep' || dc?.source === 'recorded_commits'
+                        ? `<span class="tag tag-purple" style="margin-left:4px;">主干提交回溯</span>`
+                        : '';
+
+                const filesHtml =
+                  files.length > 0
+                    ? `<div class="diff-summary-bar">
+                         <div class="diff-summary-counts">
+                           <span>变更摘要：共 <strong>${files.length}</strong> 个文件</span>
+                           <span class="diff-stat-add">+${parsedDiff.totalAdd}</span>
+                           <span class="diff-stat-del">-${parsedDiff.totalDel}</span>
+                         </div>
+                         <span style="font-size:11.5px;color:var(--ag-text-tertiary);">点击任意文件按需展开该文件 Diff</span>
+                       </div>
+                       <div class="diff-file-list">
+                         ${visibleFiles
+                           .map((f) => {
+                             const slashIdx = f.path.lastIndexOf('/');
+                             const dirPart = slashIdx >= 0 ? f.path.slice(0, slashIdx + 1) : '';
+                             const basePart = slashIdx >= 0 ? f.path.slice(slashIdx + 1) : f.path;
+                             const isOpen = state.diffExpandedFiles?.has(f.path);
+                             return `
+                               <div class="diff-file-item">
+                                 <button type="button" class="diff-file-row" data-diff-file-toggle="${esc(f.path)}">
+                                   <span class="diff-file-row-left">
+                                     <span class="diff-file-status diff-status-${esc(f.status)}">${esc(f.status)}</span>
+                                     <span class="diff-file-path" title="${esc(f.path)}"><span class="diff-file-dir">${esc(dirPart)}</span><span class="diff-file-base">${esc(basePart)}</span></span>
+                                   </span>
+                                   <span class="diff-file-row-right">
+                                     ${f.binary ? `<span style="color:var(--ag-text-tertiary);">Binary</span>` : `${f.additions > 0 ? `<span class="diff-stat-add">+${f.additions}</span>` : ''}${f.deletions > 0 ? `<span class="diff-stat-del">-${f.deletions}</span>` : ''}`}
+                                     <span style="color:var(--ag-text-tertiary);">${isOpen ? '▾' : '▸'}</span>
+                                   </span>
+                                 </button>
+                                 ${isOpen ? `<div class="diff-file-patch">${f.patch ? renderColorizedPatchHtml(f.patch) : '<span class="diff-line-ctx">（无文本行差异）</span>'}</div>` : ''}
+                               </div>
+                             `;
+                           })
+                           .join('')}
+                       </div>
+                       ${
+                         hiddenFileCount > 0
+                           ? `<div style="display:flex;justify-content:center;">
+                                <button type="button" class="btn btn-xs btn-outline" id="btnDiffShowAllFiles">展开剩余 ${hiddenFileCount} 个文件（共 ${files.length} 个）</button>
+                              </div>`
+                           : ''
+                       }`
+                    : dc
+                      ? `<div class="pre-block">${esc(dc.diffStat || dc.note || '当前无代码差异。')}</div>`
+                      : `<div class="pre-block">正在加载代码变更…</div>`;
+
+                return `
               <div class="section-card">
                 <div class="section-card-head">
                   <div class="section-card-title">
                     <span class="section-accent-bar accent-blue"></span>
                     <span>分支代码差异 (Git Diff)</span>
+                    ${sourceBadge}
+                    ${dc?.truncated ? `<span class="tag tag-warn">已截断（128KB）</span>` : ''}
                   </div>
-                  <button type="button" class="btn btn-xs btn-outline" id="btnReloadDiff">刷新 Diff</button>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    ${hasRawDiff ? `<button type="button" class="btn btn-xs btn-outline" id="btnToggleRawPatch">${state.diffShowRawPatch ? '收起完整 Patch' : '展开完整 Patch'}</button>` : ''}
+                    <button type="button" class="btn btn-xs btn-outline" id="btnReloadDiff">刷新 Diff</button>
+                  </div>
                 </div>
-                <div class="section-card-body">
-                  <div class="pre-block">${esc(state.diffCache ? state.diffCache.diff || state.diffCache.note || '当前无代码差异。' : '正在加载代码变更…')}</div>
+                <div class="section-card-body" style="display:flex;flex-direction:column;gap:10px;">
+                  ${
+                    dc?.commits && dc.commits.length > 0
+                      ? `<div style="display:flex;flex-direction:column;gap:4px;padding:8px 11px;border-radius:8px;background:var(--ag-bg-secondary);border:1px solid var(--ag-border-secondary);">
+                           <div style="font-size:11.5px;font-weight:600;color:var(--ag-text-tertiary);">关联提交 (${dc.commits.length})</div>
+                           ${dc.commits
+                             .map(
+                               (c) => `
+                             <div style="display:flex;align-items:baseline;gap:8px;font-size:12.5px;min-width:0;">
+                               <span class="mono-id" style="color:var(--ag-accent);flex-shrink:0;">${esc(String(c.sha || '').slice(0, 8))}</span>
+                               <span style="color:var(--ag-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(c.subject || '')}">${esc(c.subject || '(无提交说明)')}</span>
+                             </div>
+                           `
+                             )
+                             .join('')}
+                         </div>`
+                      : ''
+                  }
+                  ${filesHtml}
+                  ${
+                    state.diffShowRawPatch && hasRawDiff
+                      ? `<div class="pre-block" style="max-height:460px;">${esc(dc.diff)}</div>`
+                      : ''
+                  }
                 </div>
-              </div>
+              </div>`;
+              })()}
               ${
                 (t.executions || []).length > 0
                   ? `<div class="section-card">
@@ -5306,6 +6438,7 @@
             <div class="detail-hero-top">
               <div class="detail-hero-badges">
                 <span class="hero-issue-key" data-copy-text="${esc(t.id)}" data-copy-label="任务编号" title="点击复制任务编号">${esc(t.id)}</span>
+                ${t.module ? `<span class="module-pill" style="font-size:12px;padding:2px 9px;">${esc(t.module)}</span>` : ''}
                 <span class="proj-pill" style="font-size:12.5px;">${esc(t.projectName)}</span>
                 ${renderStatusPillHtml(t.status)}
                 ${prioBadgeHtml}
@@ -5827,6 +6960,17 @@
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
+                    <strong>默认打开视图</strong>
+                    <span>每次启动 Taskboard 时默认进入的视图页面（顶部栏仍可随时切换）</span>
+                  </div>
+                  <select class="ag-select" data-pref-select="defaultLayout" style="height:34px;">
+                    <option value="overview" ${(p.defaultLayout || 'overview') === 'overview' ? 'selected' : ''}>总览（模块与全局进度）</option>
+                    <option value="kanban" ${p.defaultLayout === 'kanban' ? 'selected' : ''}>看板（状态分列）</option>
+                    <option value="list" ${p.defaultLayout === 'list' ? 'selected' : ''}>列表（表格明细）</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
                     <strong>界面主题</strong>
                     <span>默认与 Antigravity 当前外观保持一致</span>
                   </div>
@@ -5853,6 +6997,16 @@
                   </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="expandUiArtifactsByDefault" ${p.expandUiArtifactsByDefault ? 'checked' : ''} />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>在任务卡片上显示模型标签</strong>
+                    <span>关闭后，看板卡片与列表视图将隐藏模型与思考强度标签，界面更简洁（详情页仍可随时配置）</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" data-pref-toggle="showModelOnCards" ${p.showModelOnCards !== false ? 'checked' : ''} />
                     <span class="slider"></span>
                   </label>
                 </div>
@@ -6037,6 +7191,10 @@
           state.templates = data.templates || [];
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
+          state.layout = ['overview', 'kanban', 'list'].includes(state.preferences.defaultLayout)
+            ? state.preferences.defaultLayout
+            : 'overview';
+          state.sortBy = state.preferences.sortBy || 'priority_updated';
           if (state.projects.length === 1) {
             state.selectedProject = state.projects[0].path;
           }
@@ -6224,9 +7382,18 @@
         renderBoardOrSettings(false);
       });
 
+      document.getElementById('moduleFilterSelect').addEventListener('change', (e) => {
+        state.moduleFilter = e.target.value;
+        renderBoardOrSettings(false);
+      });
+
       document.getElementById('tagFilterSelect').addEventListener('change', (e) => {
         state.tagFilter = e.target.value;
         renderBoardOrSettings(false);
+      });
+
+      document.getElementById('sortSelect').addEventListener('change', (e) => {
+        setBoardSortBy(e.target.value);
       });
 
       document.getElementById('humanFilterBtn').addEventListener('click', () => {
@@ -6300,6 +7467,72 @@
       });
 
       document.querySelector('.workspace-body').addEventListener('click', async (e) => {
+        const ovClear = e.target.closest('[data-ov-clear-filters]');
+        if (ovClear) {
+          state.moduleFilter = '';
+          state.tagFilter = '';
+          state.priorityFilter = '';
+          state.searchQuery = '';
+          state.humanOnly = false;
+          const sInp = document.getElementById('searchInput');
+          if (sInp) sInp.value = '';
+          renderBoardOrSettings(false);
+          return;
+        }
+
+        const ovDrill = e.target.closest('[data-ov-drill-module]');
+        if (ovDrill) {
+          e.stopPropagation();
+          state.moduleFilter = ovDrill.dataset.ovDrillModule || '';
+          state.layout = ovDrill.dataset.ovTarget || 'kanban';
+          renderBoardOrSettings(false);
+          return;
+        }
+
+        const ovTag = e.target.closest('[data-ov-filter-tag]');
+        if (ovTag) {
+          state.tagFilter = ovTag.dataset.ovFilterTag || '';
+          state.layout = 'list';
+          renderBoardOrSettings(false);
+          return;
+        }
+
+        const ovHuman = e.target.closest('[data-ov-jump-human]');
+        if (ovHuman) {
+          state.humanOnly = true;
+          state.layout = 'kanban';
+          renderBoardOrSettings(false);
+          return;
+        }
+
+        const ovJump = e.target.closest('[data-ov-jump-layout]');
+        if (ovJump) {
+          state.layout = ovJump.dataset.ovJumpLayout || 'kanban';
+          if (ovJump.dataset.ovSort) {
+            setBoardSortBy(ovJump.dataset.ovSort);
+          } else {
+            renderBoardOrSettings(false);
+          }
+          return;
+        }
+
+        const sortTh = e.target.closest('th[data-sort-col]');
+        if (sortTh) {
+          const col = sortTh.dataset.sortCol;
+          let nextSort = state.sortBy;
+          if (col === 'status') {
+            nextSort = state.sortBy === 'status_asc' ? 'priority_updated' : 'status_asc';
+          } else if (col === 'id') {
+            nextSort = state.sortBy === 'id_asc' ? 'id_desc' : 'id_asc';
+          } else if (col === 'created') {
+            nextSort = state.sortBy === 'created_desc' ? 'created_asc' : 'created_desc';
+          } else if (col === 'updated') {
+            nextSort = state.sortBy === 'updated_desc' ? 'updated_asc' : 'updated_desc';
+          }
+          setBoardSortBy(nextSort);
+          return;
+        }
+
         const colCollapse = e.target.closest('[data-col-toggle]');
         if (colCollapse) {
           e.stopPropagation();
@@ -6895,6 +8128,7 @@
         if (!state.activeTask) return;
         if (
           e.target.id === 'editTitle' ||
+          e.target.id === 'editModuleInput' ||
           e.target.id === 'editDesc' ||
           e.target.id === 'editPrompt' ||
           e.target.id === 'editBranchName'
@@ -7370,6 +8604,20 @@
             }
           } else if (e.target.id === 'btnReloadDiff') {
             loadTaskDiff(taskId);
+          } else if (e.target.id === 'btnToggleRawPatch') {
+            state.diffShowRawPatch = !state.diffShowRawPatch;
+            renderDetailModal(true);
+          } else if (e.target.id === 'btnDiffShowAllFiles') {
+            state.diffShowAllFiles = true;
+            renderDetailModal(true);
+          } else if (e.target.closest('[data-diff-file-toggle]')) {
+            const fp = e.target.closest('[data-diff-file-toggle]').dataset.diffFileToggle;
+            if (fp) {
+              if (!state.diffExpandedFiles) state.diffExpandedFiles = new Set();
+              if (state.diffExpandedFiles.has(fp)) state.diffExpandedFiles.delete(fp);
+              else state.diffExpandedFiles.add(fp);
+              renderDetailModal(true);
+            }
           } else if (e.target.id === 'btnAddCommentOnly' || e.target.id === 'btnAddCommentWake') {
             const body = document.getElementById('newCommentInput').value.trim();
             if (!body) return showToast('请输入留言内容');

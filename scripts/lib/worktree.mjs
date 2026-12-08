@@ -253,68 +253,8 @@ function filterNestedMirrorNoise(statusLines, currentRelPath, allRepos) {
   });
 }
 
-export function collectWorktreeEvidence(mirrorMap) {
-  if (!mirrorMap || !Array.isArray(mirrorMap.repos) || mirrorMap.repos.length === 0) {
-    return [];
-  }
-
-  return mirrorMap.repos.map((entry) => {
-    const repoCwd = fs.existsSync(entry.worktreePath) ? entry.worktreePath : entry.sourceRepoPath;
-    const logRange = `${entry.baseCommit}..${entry.branchName}`;
-    const logRes = runGit(['log', '--oneline', logRange], repoCwd);
-    const commits =
-      logRes.ok && logRes.stdout
-        ? logRes.stdout
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => {
-              const spaceIdx = line.indexOf(' ');
-              return spaceIdx > 0
-                ? { sha: line.slice(0, spaceIdx), subject: line.slice(spaceIdx + 1) }
-                : { sha: line, subject: '' };
-            })
-        : [];
-
-    const statRes = runGit(['diff', '--stat', `${entry.baseCommit}...${entry.branchName}`], repoCwd);
-    let dirtyFiles = [];
-    if (fs.existsSync(entry.worktreePath)) {
-      const statusRes = runGit(['status', '--porcelain', '-uall'], entry.worktreePath);
-      if (statusRes.ok && statusRes.stdout) {
-        dirtyFiles = filterNestedMirrorNoise(
-          statusRes.stdout.split('\n'),
-          entry.relPath,
-          mirrorMap.repos
-        );
-      }
-    }
-
-    return {
-      relPath: entry.relPath,
-      branchName: entry.branchName,
-      commits,
-      diffStat: statRes.ok ? statRes.stdout : '',
-      dirtyFiles,
-    };
-  });
-}
-
-export function getRepoDiff(mirrorMap, options = {}) {
-  const targetRel = options.repoRelPath || '.';
-  const entry = mirrorMap.repos.find((r) => r.relPath === targetRel) || mirrorMap.repos[0];
-  if (!entry) {
-    return { diff: '', truncated: false, repoRelPath: targetRel };
-  }
-
-  const wtExists = fs.existsSync(entry.worktreePath);
-  const cwd = wtExists ? entry.worktreePath : entry.sourceRepoPath;
-  const gitArgs = options.commitSha
-    ? ['show', '--patch', '--stat', options.commitSha]
-    : wtExists
-      ? ['diff', entry.baseCommit]
-      : ['diff', `${entry.baseCommit}...${entry.branchName}`];
-
-  const res = runGit(gitArgs, cwd);
-  const raw = res.ok ? res.stdout : res.stderr;
+function truncateDiffText(rawText) {
+  const raw = String(rawText || '');
   const lines = raw.split('\n');
   let truncated = false;
   let sliced = lines;
@@ -327,7 +267,290 @@ export function getRepoDiff(mirrorMap, options = {}) {
     joined = Buffer.from(joined, 'utf8').subarray(0, DIFF_MAX_BYTES).toString('utf8');
     truncated = true;
   }
-  return { diff: joined, truncated, repoRelPath: entry.relPath };
+  return { diff: joined, truncated };
+}
+
+export function gitRefExists(repoCwd, ref) {
+  if (!repoCwd || !ref || !fs.existsSync(repoCwd)) return false;
+  return runGit(['rev-parse', '--verify', '--quiet', String(ref)], repoCwd).ok;
+}
+
+function parseCommitLogOutput(stdout) {
+  if (!stdout) return [];
+  return stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const sep = line.indexOf('\x1f');
+      if (sep > 0) {
+        return { sha: line.slice(0, sep).trim(), subject: line.slice(sep + 1).trim() };
+      }
+      const sp = line.indexOf(' ');
+      return sp > 0
+        ? { sha: line.slice(0, sp).trim(), subject: line.slice(sp + 1).trim() }
+        : { sha: line.trim(), subject: '' };
+    })
+    .filter((c) => c.sha);
+}
+
+export function findCommitsByTaskId(repoCwd, taskId) {
+  if (!repoCwd || !taskId || !fs.existsSync(repoCwd)) return [];
+  const bracketToken = `[${String(taskId).trim()}]`;
+  const res = runGit(
+    ['log', '--fixed-strings', `--grep=${bracketToken}`, '--reverse', '--format=%H%x1f%s', '-n', '20'],
+    repoCwd
+  );
+  if (!res.ok || !res.stdout) return [];
+  return parseCommitLogOutput(res.stdout);
+}
+
+export function buildPatchForCommits(repoCwd, commits) {
+  const valid = (Array.isArray(commits) ? commits : []).filter((c) => c?.sha && gitRefExists(repoCwd, c.sha));
+  if (valid.length === 0) {
+    return { diff: '', truncated: false, diffStat: '', commits: [] };
+  }
+  const shas = valid.map((c) => c.sha);
+  const showRes = runGit(['show', '--patch', '--stat', ...shas], repoCwd);
+  const statRes = runGit(['show', '--stat', '--format=', ...shas], repoCwd);
+  const { diff, truncated } = truncateDiffText(showRes.ok ? showRes.stdout : '');
+  const diffStat = statRes.ok ? statRes.stdout.trim() : '';
+  return {
+    diff,
+    truncated,
+    diffStat,
+    commits: valid.map((c) => ({ sha: c.sha.slice(0, 12), fullSha: c.sha, subject: c.subject || '' })),
+  };
+}
+
+export function collectWorktreeEvidence(mirrorMap, options = {}) {
+  const taskId = String(options.taskId || '').trim();
+  const workspacePath = options.workspacePath ? path.resolve(String(options.workspacePath)) : '';
+  const repos =
+    mirrorMap && Array.isArray(mirrorMap.repos) && mirrorMap.repos.length > 0
+      ? mirrorMap.repos
+      : workspacePath && fs.existsSync(workspacePath) && runGit(['rev-parse', '--is-inside-work-tree'], workspacePath).ok
+        ? [{ relPath: '.', sourceRepoPath: workspacePath, worktreePath: '', branchName: '', baseCommit: '' }]
+        : [];
+
+  if (repos.length === 0) return [];
+
+  return repos.map((entry) => {
+    const wtExists = Boolean(entry.worktreePath && fs.existsSync(entry.worktreePath));
+    const repoCwd = wtExists ? entry.worktreePath : entry.sourceRepoPath;
+    const branchAlive = Boolean(entry.branchName && gitRefExists(repoCwd, entry.branchName));
+    const baseAlive = Boolean(entry.baseCommit && gitRefExists(repoCwd, entry.baseCommit));
+
+    let commits = [];
+    let diffStat = '';
+    if (branchAlive && baseAlive) {
+      const logRes = runGit(['log', '--reverse', '--format=%H%x1f%s', `${entry.baseCommit}..${entry.branchName}`], repoCwd);
+      commits = logRes.ok ? parseCommitLogOutput(logRes.stdout) : [];
+      const statRes = runGit(['diff', '--stat', `${entry.baseCommit}...${entry.branchName}`], repoCwd);
+      diffStat = statRes.ok ? statRes.stdout : '';
+    } else if (taskId) {
+      const matched = findCommitsByTaskId(entry.sourceRepoPath, taskId);
+      if (matched.length > 0) {
+        const built = buildPatchForCommits(entry.sourceRepoPath, matched);
+        commits = built.commits;
+        diffStat = built.diffStat;
+      }
+    }
+
+    let dirtyFiles = [];
+    if (wtExists) {
+      const statusRes = runGit(['status', '--porcelain', '-uall'], entry.worktreePath);
+      if (statusRes.ok && statusRes.stdout) {
+        dirtyFiles = filterNestedMirrorNoise(
+          statusRes.stdout.split('\n'),
+          entry.relPath,
+          repos
+        );
+      }
+    }
+
+    return {
+      relPath: entry.relPath,
+      branchName: entry.branchName || '',
+      commits: commits.map((c) => ({ sha: c.sha.slice(0, 12), fullSha: c.fullSha || c.sha, subject: c.subject || '' })),
+      diffStat,
+      dirtyFiles,
+    };
+  });
+}
+
+export function getRepoDiff(mirrorMap, options = {}) {
+  const targetRel = options.repoRelPath || '.';
+  const taskId = String(options.taskId || '').trim();
+  const fallbackWs = options.workspacePath ? path.resolve(String(options.workspacePath)) : '';
+  const recordedCommits = Array.isArray(options.recordedCommits) ? options.recordedCommits : [];
+
+  let entry =
+    mirrorMap && Array.isArray(mirrorMap.repos) && mirrorMap.repos.length > 0
+      ? mirrorMap.repos.find((r) => r.relPath === targetRel) || mirrorMap.repos[0]
+      : null;
+
+  if (!entry && fallbackWs && fs.existsSync(fallbackWs)) {
+    entry = {
+      relPath: targetRel,
+      sourceRepoPath: fallbackWs,
+      worktreePath: '',
+      branchName: '',
+      baseCommit: '',
+    };
+  }
+
+  if (!entry) {
+    return {
+      diff: '',
+      truncated: false,
+      repoRelPath: targetRel,
+      commits: [],
+      diffStat: '',
+      source: 'none',
+      note: '该任务尚未关联可用的 Git 仓库目录。',
+    };
+  }
+
+  const wtExists = Boolean(entry.worktreePath && fs.existsSync(entry.worktreePath));
+  const sourceExists = Boolean(entry.sourceRepoPath && fs.existsSync(entry.sourceRepoPath));
+  const cwd = wtExists ? entry.worktreePath : entry.sourceRepoPath;
+
+  if (!cwd || !fs.existsSync(cwd)) {
+    return {
+      diff: '',
+      truncated: false,
+      repoRelPath: entry.relPath,
+      commits: [],
+      diffStat: '',
+      source: 'none',
+      note: '原仓库目录不存在，无法读取实时 Git 差异。',
+    };
+  }
+
+  // 0. 指定单条 commitSha 查看
+  if (options.commitSha) {
+    if (gitRefExists(cwd, options.commitSha)) {
+      const res = runGit(['show', '--patch', '--stat', String(options.commitSha)], cwd);
+      const { diff, truncated } = truncateDiffText(res.ok ? res.stdout : '');
+      return {
+        diff,
+        truncated,
+        repoRelPath: entry.relPath,
+        commits: [{ sha: String(options.commitSha).slice(0, 12), fullSha: String(options.commitSha), subject: '' }],
+        diffStat: '',
+        source: 'commit_sha',
+        note: '',
+      };
+    }
+    return {
+      diff: '',
+      truncated: false,
+      repoRelPath: entry.relPath,
+      commits: [],
+      diffStat: '',
+      source: 'none',
+      note: `提交 ${options.commitSha} 在当前仓库中已不存在。`,
+    };
+  }
+
+  // 1. 活 Worktree 目录仍在：优先实时对比（含未提交改动）
+  if (wtExists && entry.baseCommit && gitRefExists(entry.worktreePath, entry.baseCommit)) {
+    const res = runGit(['diff', entry.baseCommit], entry.worktreePath);
+    const statRes = runGit(['diff', '--stat', entry.baseCommit], entry.worktreePath);
+    const logRes = runGit(['log', '--reverse', '--format=%H%x1f%s', `${entry.baseCommit}..HEAD`], entry.worktreePath);
+    const { diff, truncated } = truncateDiffText(res.ok ? res.stdout : '');
+    const commits = logRes.ok
+      ? parseCommitLogOutput(logRes.stdout).map((c) => ({ sha: c.sha.slice(0, 12), fullSha: c.sha, subject: c.subject }))
+      : [];
+    return {
+      diff,
+      truncated,
+      repoRelPath: entry.relPath,
+      commits,
+      diffStat: statRes.ok ? statRes.stdout : '',
+      source: 'live_worktree',
+      note: diff ? '' : '当前 Worktree 相对基线尚无代码差异。',
+    };
+  }
+
+  // 2. 临时分支仍存在：实时读取 baseCommit...branchName
+  if (
+    sourceExists &&
+    entry.branchName &&
+    entry.baseCommit &&
+    gitRefExists(entry.sourceRepoPath, entry.branchName) &&
+    gitRefExists(entry.sourceRepoPath, entry.baseCommit)
+  ) {
+    const res = runGit(['diff', `${entry.baseCommit}...${entry.branchName}`], entry.sourceRepoPath);
+    const statRes = runGit(['diff', '--stat', `${entry.baseCommit}...${entry.branchName}`], entry.sourceRepoPath);
+    const logRes = runGit(
+      ['log', '--reverse', '--format=%H%x1f%s', `${entry.baseCommit}..${entry.branchName}`],
+      entry.sourceRepoPath
+    );
+    const { diff, truncated } = truncateDiffText(res.ok ? res.stdout : '');
+    const commits = logRes.ok
+      ? parseCommitLogOutput(logRes.stdout).map((c) => ({ sha: c.sha.slice(0, 12), fullSha: c.sha, subject: c.subject }))
+      : [];
+    return {
+      diff,
+      truncated,
+      repoRelPath: entry.relPath,
+      commits,
+      diffStat: statRes.ok ? statRes.stdout : '',
+      source: 'live_branch',
+      note: diff ? '' : '当前分支相对基线尚无代码差异。',
+    };
+  }
+
+  // 3. 分支已清理：优先按执行记录保存过的 commit SHA 还原
+  if (sourceExists && recordedCommits.length > 0) {
+    const built = buildPatchForCommits(
+      entry.sourceRepoPath,
+      recordedCommits.map((c) => ({ sha: c.fullSha || c.sha, subject: c.subject || '' }))
+    );
+    if (built.commits.length > 0 && built.diff) {
+      return {
+        diff: built.diff,
+        truncated: built.truncated,
+        repoRelPath: entry.relPath,
+        commits: built.commits,
+        diffStat: built.diffStat,
+        source: 'recorded_commits',
+        note: `原临时分支已清理，以下为已记录的 ${built.commits.length} 条提交代码差异。`,
+      };
+    }
+  }
+
+  // 4. 自动按 [任务ID] 在当前仓库历史中检索已合入主干的提交
+  if (sourceExists && taskId) {
+    const matched = findCommitsByTaskId(entry.sourceRepoPath, taskId);
+    if (matched.length > 0) {
+      const built = buildPatchForCommits(entry.sourceRepoPath, matched);
+      if (built.diff) {
+        return {
+          diff: built.diff,
+          truncated: built.truncated,
+          repoRelPath: entry.relPath,
+          commits: built.commits,
+          diffStat: built.diffStat,
+          source: 'commit_grep',
+          note: `原临时分支已合入主干，已自动匹配并归档 [${taskId}] 的 ${built.commits.length} 条提交差异。`,
+        };
+      }
+    }
+  }
+
+  return {
+    diff: '',
+    truncated: false,
+    repoRelPath: entry.relPath,
+    commits: [],
+    diffStat: '',
+    source: 'none',
+    note: entry.branchName
+      ? `原临时分支（${entry.branchName}）已合并并清理，且当前仓库历史中未匹配到 [${taskId || '该任务'}] 的提交记录。`
+      : '当前仓库历史中未找到匹配该任务的提交记录。',
+  };
 }
 
 export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
@@ -361,9 +584,36 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
   const mergedRepos = [];
   const skippedRepos = [];
   const conflicts = [];
+  const capturedSnapshots = [];
 
   if (doMerge) {
     for (const entry of mirrorMap.repos) {
+      const branchAlive = Boolean(entry.branchName && gitRefExists(entry.sourceRepoPath, entry.branchName));
+      const wtExists = Boolean(entry.worktreePath && fs.existsSync(entry.worktreePath));
+
+      // 若临时分支与 Worktree 目录均已被提前合入并清理，则幂等放行（并顺手补采主干提交快照）
+      if (!branchAlive && !wtExists) {
+        if (options.taskId) {
+          const matched = findCommitsByTaskId(entry.sourceRepoPath, options.taskId);
+          if (matched.length > 0) {
+            const built = buildPatchForCommits(entry.sourceRepoPath, matched);
+            if (built.diff) {
+              capturedSnapshots.push({
+                relPath: entry.relPath,
+                branchName: entry.branchName,
+                commits: built.commits,
+                diffStat: built.diffStat,
+                diff: built.diff,
+                truncated: built.truncated,
+                source: 'commit_grep',
+              });
+            }
+          }
+        }
+        skippedRepos.push(entry.relPath);
+        continue;
+      }
+
       const mainStatus = runGit(['status', '--porcelain'], entry.sourceRepoPath);
       const mainDirty = filterNestedMirrorNoise(
         mainStatus.stdout ? mainStatus.stdout.split('\n') : [],
@@ -423,12 +673,31 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
         });
       } else {
         mergedRepos.push(entry.relPath);
+        if (targetHead) {
+          const postLog = runGit(
+            ['log', '--reverse', '--format=%H%x1f%s', `${targetHead}..HEAD`],
+            entry.sourceRepoPath
+          );
+          const mergedCommits = postLog.ok ? parseCommitLogOutput(postLog.stdout) : [];
+          if (mergedCommits.length > 0) {
+            const built = buildPatchForCommits(entry.sourceRepoPath, mergedCommits);
+            capturedSnapshots.push({
+              relPath: entry.relPath,
+              branchName: entry.branchName,
+              commits: built.commits,
+              diffStat: built.diffStat,
+              diff: built.diff,
+              truncated: built.truncated,
+              source: 'merged_branch',
+            });
+          }
+        }
       }
     }
   }
 
   if (conflicts.length > 0) {
-    return { mergedRepos, skippedRepos, conflicts, cleanedUp: false };
+    return { mergedRepos, skippedRepos, conflicts, capturedSnapshots, cleanedUp: false };
   }
 
   let cleanedUp = false;
@@ -456,7 +725,7 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
     cleanedUp = true;
   }
 
-  return { mergedRepos, skippedRepos, conflicts, cleanedUp };
+  return { mergedRepos, skippedRepos, conflicts, capturedSnapshots, cleanedUp };
 }
 
 export function isPathInsideDir(targetFilePath, rootWorktreeDir) {

@@ -94,6 +94,7 @@ export const TOOL_DEFINITIONS = [
           enum: ['backlog', 'plan_review', 'todo', 'in_progress', 'in_review', 'done', 'archived'],
         },
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
+        module: { type: 'string', description: '可选：按所属模块筛选（如 auth / billing / core；传 __UNASSIGNED__ 查看未分组任务）' },
         tag: { type: 'string', description: '可选：按领域/层级标签筛选（如 UI / 业务逻辑 / 数据/接口）' },
         waitingForHumanOnly: { type: 'boolean' },
         query: { type: 'string' },
@@ -183,6 +184,7 @@ export const TOOL_DEFINITIONS = [
       required: ['taskId'],
       properties: {
         taskId: { type: 'string' },
+        module: { type: 'string', description: '可选：更新任务所属模块标识（如 auth / billing / core，传空字符串可清空）' },
         title: { type: 'string' },
         tags: {
           type: 'array',
@@ -451,8 +453,9 @@ export function handleToolCall(name, args = {}) {
       const lines = items.map((t) => {
         const modeText = t.track === 'slow' ? '先确认方案' : '直接执行';
         const specTag = t.specPath ? ` | Spec:${t.specPath}` : '';
+        const modPart = t.module ? ` [模块:${t.module}]` : '';
         const tagsPart = t.tags && t.tags.length > 0 ? ` [${t.tags.join(', ')}]` : '';
-        return `- [${t.id}] [${t.projectName}]${tagsPart} (${t.status} | ${modeText} | 模型:${t.modelDisplay} | ${t.priority} | 清单 ${t.checklistSummary}${specTag}${t.waitingHuman ? ' | 需人工协助' : ''}${!t.dependenciesMet ? ' | 前置未完' : ''}) ${t.title}`;
+        return `- [${t.id}] [${t.projectName}]${modPart}${tagsPart} (${t.status} | ${modeText} | 模型:${t.modelDisplay} | ${t.priority} | 清单 ${t.checklistSummary}${specTag}${t.waitingHuman ? ' | 需人工协助' : ''}${!t.dependenciesMet ? ' | 前置未完' : ''}) ${t.title}`;
       });
       return textResult(lines.join('\n'));
     }
@@ -466,17 +469,19 @@ export function handleToolCall(name, args = {}) {
       const created = createTask(db, args);
       const modeLabel = created.track === 'slow' ? '先生成修改方案再改代码' : '直接开始执行';
       const specInfo = created.specPath ? `\n- 关联规范：${created.specPath}` : '';
+      const modInfo = created.module ? `\n- 所属模块：${created.module}` : '';
       const tagInfo = created.tags?.length ? `\n- 任务标签：${created.tags.join(' / ')}` : '';
       return textResult(
-        `已创建任务 ${created.id}：「${created.title}」\n- 所属项目：${created.projectName} (${created.workspacePath})${tagInfo}${specInfo}\n- 执行方式：${modeLabel} · 模型：${created.modelDisplay} · 当前状态：${created.status}`
+        `已创建任务 ${created.id}：「${created.title}」\n- 所属项目：${created.projectName} (${created.workspacePath})${modInfo}${tagInfo}${specInfo}\n- 执行方式：${modeLabel} · 模型：${created.modelDisplay} · 当前状态：${created.status}`
       );
     }
 
     case 'taskboard_update': {
       const updated = updateTask(db, { ...args, actor: 'agent' });
+      const modText = updated.module ? `，模块：${updated.module}` : '';
       const tagText = updated.tags?.length ? `，标签：${updated.tags.join('/')}` : '';
       return textResult(
-        `已更新任务 ${updated.id}（状态：${updated.status}，模型：${updated.modelDisplay}${tagText}，版本：v${updated.version}）。`
+        `已更新任务 ${updated.id}（状态：${updated.status}，模型：${updated.modelDisplay}${modText}${tagText}，版本：v${updated.version}）。`
       );
     }
 
@@ -546,7 +551,7 @@ export function handleToolCall(name, args = {}) {
     }
 
     case 'taskboard_complete': {
-      const res = agentCompleteTask(db, args);
+      const res = agentCompleteTask(db, args, { assetsDir: ASSETS_DIR });
       const sourceLabel = res.completedSource === 'agent_auto' ? '自动验收' : 'Agent 代为确认';
       const extraParts = [];
       if (res.mergeOutcome?.mergedRepos?.length) {
@@ -678,7 +683,7 @@ export function handleToolCall(name, args = {}) {
         case 'approve_plan':
           return textResult(JSON.stringify(uiApprovePlan(db, p)));
         case 'complete_task':
-          return textResult(JSON.stringify(uiCompleteTask(db, p)));
+          return textResult(JSON.stringify(uiCompleteTask(db, p, { assetsDir: ASSETS_DIR })));
         case 'reject_review':
           return textResult(JSON.stringify(uiRejectWithFeedback(db, p)));
         case 'dispatch_now': {
@@ -699,7 +704,7 @@ export function handleToolCall(name, args = {}) {
         case 'batch_op':
           return textResult(JSON.stringify(uiBatchOperate(db, p)));
         case 'read_diff':
-          return textResult(JSON.stringify(readTaskDiff(db, p)));
+          return textResult(JSON.stringify(readTaskDiff(db, p, { assetsDir: ASSETS_DIR })));
         case 'read_artifacts':
           return textResult(JSON.stringify(readReportArtifactsPreview(db, p, { assetsDir: ASSETS_DIR })));
         case 'read_spec':

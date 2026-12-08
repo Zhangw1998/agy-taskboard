@@ -6,6 +6,8 @@ import {
   BoardError,
   DEFAULT_PREFERENCES,
   DEFAULT_TAG_CATALOG,
+  inferTaskModule,
+  normalizeModuleName,
   TAG_COLOR_KEYS,
   withTransaction,
   wouldCreateCycle,
@@ -37,6 +39,7 @@ import {
   deriveBranchName,
   ensureWorktreeIsolation,
   getRepoDiff,
+  gitRefExists,
   mergeAndCleanupWorktree,
   runGit,
 } from './worktree.mjs';
@@ -47,6 +50,17 @@ const VALID_MODEL_TIERS = new Set(['inherit', 'pro', 'flash']);
 const VALID_ISOLATION = new Set(['worktree', 'direct']);
 const VALID_CRON_POLICIES = new Set(['spawn_next', 'reset_todo']);
 const VALID_AGENT_COMPLETE_POLICIES = new Set(['ui_only', 'chat_confirmed', 'auto_on_pass']);
+const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list']);
+const VALID_SORT_MODES = new Set([
+  'priority_updated',
+  'updated_desc',
+  'updated_asc',
+  'created_desc',
+  'created_asc',
+  'id_asc',
+  'id_desc',
+  'status_asc',
+]);
 const VALID_COMPLETED_SOURCES = new Set(['ui', 'agent_confirmed', 'agent_auto']);
 const VALID_STATUSES = new Set([
   'backlog',
@@ -488,6 +502,111 @@ function inferImageArtifactCategory(label = '', rawPath = '', explicitCategory =
   return 'device';
 }
 
+function archiveDiffPatch(db, patchText, sourceLabel, assetsDir) {
+  const text = String(patchText || '');
+  if (!text.trim() || !assetsDir) return '';
+  const resolvedAssetsDir = path.resolve(String(assetsDir));
+  try {
+    fs.mkdirSync(resolvedAssetsDir, { recursive: true });
+    const buf = Buffer.from(text, 'utf8');
+    const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+    const dest = path.join(resolvedAssetsDir, `${sha256}.patch`);
+    if (!fs.existsSync(dest)) {
+      fs.writeFileSync(dest, buf);
+    }
+    db.prepare(
+      `INSERT INTO attachments (sha256, ext, mime_type, byte_size, source_url, created_at)
+       VALUES (?, '.patch', 'text/x-diff', ?, ?, ?)
+       ON CONFLICT(sha256) DO NOTHING`
+    ).run(sha256, buf.length, String(sourceLabel || 'git-diff'), Date.now());
+    return sha256;
+  } catch {
+    return '';
+  }
+}
+
+function readArchivedDiffPatch(patchAssetId, assetsDir) {
+  const sha = String(patchAssetId || '').trim();
+  if (!sha || !/^[a-f0-9]{64}$/i.test(sha) || !assetsDir) return '';
+  const filePath = path.join(path.resolve(String(assetsDir)), `${sha}.patch`);
+  if (!fs.existsSync(filePath)) return '';
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function persistDiffSnapshotsToLatestExecution(db, taskId, snapshots, assetsDir) {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return [];
+  const now = Date.now();
+  const persisted = snapshots.map((snap) => {
+    const patchAssetId = snap.patchAssetId || archiveDiffPatch(db, snap.diff || '', `${taskId}:${snap.relPath || '.'}`, assetsDir);
+    return {
+      relPath: snap.relPath || '.',
+      branchName: snap.branchName || '',
+      commits: Array.isArray(snap.commits) ? snap.commits : [],
+      diffStat: String(snap.diffStat || ''),
+      dirtyFiles: Array.isArray(snap.dirtyFiles) ? snap.dirtyFiles : [],
+      patchAssetId,
+      truncated: Boolean(snap.truncated),
+      source: snap.source || 'archived_snapshot',
+      recordedAt: now,
+    };
+  });
+
+  const latestExec = db
+    .prepare('SELECT id, git_stats_json FROM executions WHERE task_id = ? ORDER BY started_at DESC LIMIT 1')
+    .get(taskId);
+  if (!latestExec) return persisted;
+
+  let existingList = [];
+  try {
+    const parsed = latestExec.git_stats_json ? JSON.parse(String(latestExec.git_stats_json)) : [];
+    if (Array.isArray(parsed)) existingList = parsed;
+  } catch {}
+
+  const byRel = new Map(existingList.map((e) => [e?.relPath || '.', e]));
+  for (const p of persisted) {
+    const prev = byRel.get(p.relPath) || {};
+    byRel.set(p.relPath, {
+      ...prev,
+      ...p,
+      commits: p.commits.length > 0 ? p.commits : prev.commits || [],
+      diffStat: p.diffStat || prev.diffStat || '',
+      patchAssetId: p.patchAssetId || prev.patchAssetId || '',
+    });
+  }
+  const mergedList = [...byRel.values()];
+  db.prepare('UPDATE executions SET git_stats_json = ? WHERE id = ?').run(JSON.stringify(mergedList), latestExec.id);
+  return mergedList;
+}
+
+function enrichGitEvidenceWithPatches(db, taskId, workspacePath, mirrorMap, gitEvidence, assetsDir) {
+  if (!Array.isArray(gitEvidence) || gitEvidence.length === 0) return [];
+  const now = Date.now();
+  return gitEvidence.map((entry) => {
+    const diffRes = getRepoDiff(mirrorMap, {
+      repoRelPath: entry.relPath,
+      taskId,
+      workspacePath,
+      recordedCommits: entry.commits,
+    });
+    const patchAssetId = diffRes.diff
+      ? archiveDiffPatch(db, diffRes.diff, `${taskId}:${entry.relPath || '.'}`, assetsDir)
+      : '';
+    return {
+      ...entry,
+      commits: diffRes.commits?.length ? diffRes.commits : entry.commits || [],
+      diffStat: diffRes.diffStat || entry.diffStat || '',
+      patchAssetId,
+      truncated: Boolean(diffRes.truncated),
+      source: diffRes.source || 'live_worktree',
+      recordedAt: patchAssetId ? now : undefined,
+    };
+  });
+}
+
 function archiveReportArtifacts(db, rawArtifacts, workspacePath, worktreeMap, assetsDir) {
   if (!Array.isArray(rawArtifacts) || rawArtifacts.length === 0) return [];
   const resolvedAssetsDir = assetsDir ? path.resolve(String(assetsDir)) : '';
@@ -831,6 +950,17 @@ export function savePreferences(db, patch = {}) {
   }
   merged.allowAgentMergeWorktree = Boolean(merged.allowAgentMergeWorktree);
   merged.expandUiArtifactsByDefault = Boolean(merged.expandUiArtifactsByDefault);
+  merged.showModelOnCards = merged.showModelOnCards !== false;
+  if (!VALID_LAYOUTS.has(merged.defaultLayout)) {
+    merged.defaultLayout = VALID_LAYOUTS.has(current.defaultLayout)
+      ? current.defaultLayout
+      : DEFAULT_PREFERENCES.defaultLayout;
+  }
+  if (!VALID_SORT_MODES.has(merged.sortBy)) {
+    merged.sortBy = VALID_SORT_MODES.has(current.sortBy)
+      ? current.sortBy
+      : DEFAULT_PREFERENCES.sortBy;
+  }
   merged.uiVerificationPrompt = String(merged.uiVerificationPrompt ?? '').trim();
   delete merged.tapdAutoSyncMinutes;
   delete merged.tapdAutoTriage;
@@ -1002,19 +1132,24 @@ export function createTask(db, input) {
   const now = Date.now();
 
   const moduleKey = deriveModuleIssueKey(input.module ?? input.moduleKey ?? '', specPath || '');
+  const moduleName =
+    normalizeModuleName(input.module ?? input.moduleKey ?? '') ||
+    normalizeModuleName(moduleKey) ||
+    inferTaskModule('', specPath || '');
 
   return withTransaction(db, () => {
     const taskId = allocateNextTaskId(db, workspacePath, matchedProj?.name || '', moduleKey);
 
     db.prepare(
       `INSERT INTO tasks (
-        id, workspace_path, title, description, prompt, spec_path, track, model_tier, model_name, reasoning_effort, status, priority,
+        id, workspace_path, module, title, description, prompt, spec_path, track, model_tier, model_name, reasoning_effort, status, priority,
         isolation_mode, branch_name, dod_json, tags_json, target_conversation_id, cron_expr, cron_policy,
         external_source_id, external_key, remote_status, version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
     ).run(
       taskId,
       workspacePath,
+      moduleName,
       title,
       input.description !== undefined ? String(input.description) : String(tpl?.description || ''),
       input.prompt !== undefined ? String(input.prompt) : String(tpl?.prompt || ''),
@@ -1080,8 +1215,17 @@ export function listTasks(db, filter = {}) {
   }
   if (filter.query && String(filter.query).trim()) {
     const q = `%${String(filter.query).trim()}%`;
-    clauses.push('(id LIKE ? OR title LIKE ? OR external_key LIKE ? OR description LIKE ? OR tags_json LIKE ?)');
-    params.push(q, q, q, q, q);
+    clauses.push('(id LIKE ? OR module LIKE ? OR title LIKE ? OR external_key LIKE ? OR description LIKE ? OR tags_json LIKE ?)');
+    params.push(q, q, q, q, q, q);
+  }
+  if (filter.module !== undefined && String(filter.module).trim()) {
+    const rawMod = String(filter.module).trim();
+    if (rawMod === '__UNASSIGNED__') {
+      clauses.push("COALESCE(module, '') = ''");
+    } else {
+      clauses.push("LOWER(COALESCE(module, '')) = LOWER(?)");
+      params.push(normalizeModuleName(rawMod));
+    }
   }
 
   const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -1127,6 +1271,7 @@ export function listTasks(db, filter = {}) {
         id: row.id,
         workspacePath: row.workspace_path,
         projectName: path.basename(String(row.workspace_path)) || row.workspace_path,
+        module: String(row.module || ''),
         title: row.title,
         tags,
         specPath: row.spec_path || null,
@@ -1164,6 +1309,7 @@ export function listTasks(db, filter = {}) {
         blockedBy: depCheck.blockers,
         allDependencies: depCheck.allDeps,
         version: row.version,
+        createdAt: row.created_at,
         updatedAt: row.updated_at,
       };
     });
@@ -1229,6 +1375,7 @@ export function getTaskDetail(db, taskId) {
     id: row.id,
     workspacePath: row.workspace_path,
     projectName: path.basename(String(row.workspace_path)) || row.workspace_path,
+    module: String(row.module || ''),
     title: row.title,
     tags: parseTagsJson(row.tags_json),
     description: row.description,
@@ -1287,6 +1434,10 @@ export function updateTask(db, input) {
 
     const title = input.title !== undefined ? String(input.title).trim() : String(row.title);
     if (!title) throw new BoardError('INVALID_INPUT', '任务标题不能为空。');
+    const moduleName =
+      input.module !== undefined
+        ? normalizeModuleName(input.module)
+        : String(row.module || '');
 
     const description =
       input.description !== undefined ? String(input.description) : String(row.description);
@@ -1419,7 +1570,7 @@ export function updateTask(db, input) {
 
     db.prepare(
       `UPDATE tasks
-       SET title = ?, description = ?, prompt = ?, spec_path = ?, lessons_note = ?,
+       SET title = ?, module = ?, description = ?, prompt = ?, spec_path = ?, lessons_note = ?,
            priority = ?, track = ?, model_tier = ?, model_name = ?, reasoning_effort = ?,
            isolation_mode = ?, branch_name = ?, target_conversation_id = ?, active_conversation_id = ?,
            waiting_human = ?, waiting_reason = ?,
@@ -1429,6 +1580,7 @@ export function updateTask(db, input) {
        WHERE id = ?`
     ).run(
       title,
+      moduleName,
       description,
       prompt,
       specPath,
@@ -1838,7 +1990,18 @@ export function submitExecutionReport(db, input, options = {}) {
     }
 
     const mirrorMap = row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null;
-    const gitEvidence = collectWorktreeEvidence(mirrorMap);
+    const rawGitEvidence = collectWorktreeEvidence(mirrorMap, {
+      taskId,
+      workspacePath: String(row.workspace_path || ''),
+    });
+    const gitEvidence = enrichGitEvidenceWithPatches(
+      db,
+      taskId,
+      String(row.workspace_path || ''),
+      mirrorMap,
+      rawGitEvidence,
+      options.assetsDir
+    );
     const lessonsLearned = input.lessonsLearned ? String(input.lessonsLearned).trim() : '';
     const archivedArtifacts = archiveReportArtifacts(
       db,
@@ -2037,7 +2200,7 @@ export function uiApprovePlan(db, input) {
   });
 }
 
-export function uiCompleteTask(db, input) {
+export function uiCompleteTask(db, input, options = {}) {
   const taskId = String(input.taskId || '').trim();
   return withTransaction(db, () => {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
@@ -2071,6 +2234,10 @@ export function uiCompleteTask(db, input) {
           `合并存在冲突或主目录有未提交修改，任务保持待验收状态：${mergeOutcome.conflicts.map((c) => `${c.repo}: ${c.reason}`).join('; ')}`,
           { conflicts: mergeOutcome.conflicts }
         );
+      }
+
+      if (mergeOutcome.capturedSnapshots?.length > 0) {
+        persistDiffSnapshotsToLatestExecution(db, taskId, mergeOutcome.capturedSnapshots, options.assetsDir);
       }
     }
 
@@ -2200,7 +2367,7 @@ export function agentApprovePlan(db, input) {
   });
 }
 
-export function agentCompleteTask(db, input) {
+export function agentCompleteTask(db, input, options = {}) {
   const prefs = getPreferences(db);
   const policy = VALID_AGENT_COMPLETE_POLICIES.has(prefs.agentCompletePolicy)
     ? prefs.agentCompletePolicy
@@ -2336,6 +2503,9 @@ export function agentCompleteTask(db, input) {
     assertVersion(Number(freshRow.version), input.ifVersion, taskId);
 
     let specSyncOutcome = null;
+    if (mergeOutcome?.capturedSnapshots?.length > 0) {
+      persistDiffSnapshotsToLatestExecution(db, taskId, mergeOutcome.capturedSnapshots, options.assetsDir);
+    }
     const lessonToSave = String(input.lessonText ?? freshRow.lessons_note ?? '').trim();
     if (input.appendLessonToAgents && lessonToSave) {
       specSyncOutcome = appendLessonToAgentsMd(String(freshRow.workspace_path), lessonToSave, taskId);
@@ -2658,11 +2828,12 @@ export function importFullBackup(db, payload, options = {}) {
     }
     const upsertTask = db.prepare(
       `INSERT INTO tasks (
-        id, workspace_path, title, description, prompt, spec_path, lessons_note, track, model_tier, model_name, reasoning_effort, status, priority,
+        id, workspace_path, module, title, description, prompt, spec_path, lessons_note, track, model_tier, model_name, reasoning_effort, status, priority,
         isolation_mode, branch_name, worktree_map_json, plan_markdown, plan_approved,
         dod_json, tags_json, waiting_human, waiting_reason, completed_source, completed_note, completed_at, cron_expr, cron_policy, version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        module = excluded.module,
         title = excluded.title,
         description = excluded.description,
         prompt = excluded.prompt,
@@ -2683,9 +2854,11 @@ export function importFullBackup(db, payload, options = {}) {
     for (const t of payload.tasks) {
       if (!t?.id || !t?.workspace_path || !t?.title) continue;
       const completedSource = VALID_COMPLETED_SOURCES.has(t.completed_source) ? t.completed_source : null;
+      const mod = normalizeModuleName(t.module || '') || inferTaskModule(t.id, t.spec_path);
       upsertTask.run(
         t.id,
         t.workspace_path,
+        mod,
         t.title,
         t.description || '',
         t.prompt || '',
@@ -2807,18 +2980,140 @@ export function enqueueTaskDispatch(
   };
 }
 
-export function readTaskDiff(db, input) {
-  const row = db.prepare('SELECT id, worktree_map_json FROM tasks WHERE id = ?').get(input.taskId);
+export function readTaskDiff(db, input, options = {}) {
+  const row = db
+    .prepare('SELECT id, workspace_path, worktree_map_json FROM tasks WHERE id = ?')
+    .get(input.taskId);
   if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${input.taskId}`);
-  if (!row.worktree_map_json) {
-    return { diff: '', truncated: false, repoRelPath: '.', repos: [], note: '该任务尚未生成分支变更记录。' };
+
+  const mirrorMap = row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null;
+  const targetRel = input.repoRelPath || '.';
+  const repos =
+    mirrorMap && Array.isArray(mirrorMap.repos) && mirrorMap.repos.length > 0
+      ? mirrorMap.repos.map((r) => r.relPath)
+      : ['.'];
+
+  const latestExec = db
+    .prepare('SELECT id, git_stats_json FROM executions WHERE task_id = ? ORDER BY started_at DESC LIMIT 1')
+    .get(row.id);
+  let gitStatsList = [];
+  try {
+    const parsed = latestExec?.git_stats_json ? JSON.parse(String(latestExec.git_stats_json)) : [];
+    if (Array.isArray(parsed)) gitStatsList = parsed;
+  } catch {}
+  const recordedEntry = gitStatsList.find((e) => (e?.relPath || '.') === targetRel) || gitStatsList[0] || null;
+
+  // 若活 Worktree 或活分支仍在，优先实时读取最新 Diff（开发过程中可随时刷新）
+  const repoEntry =
+    mirrorMap && Array.isArray(mirrorMap.repos) && mirrorMap.repos.length > 0
+      ? mirrorMap.repos.find((r) => r.relPath === targetRel) || mirrorMap.repos[0]
+      : null;
+  const hasLiveWorktree = Boolean(repoEntry?.worktreePath && fs.existsSync(repoEntry.worktreePath));
+  const hasLiveBranch = Boolean(
+    repoEntry?.sourceRepoPath &&
+      repoEntry?.branchName &&
+      gitRefExists(repoEntry.sourceRepoPath, repoEntry.branchName)
+  );
+
+  // 分支已清理且无指定单 commit 查看时，直接秒读已归档的 .patch 快照
+  if (!input.commitSha && !hasLiveWorktree && !hasLiveBranch && recordedEntry?.patchAssetId && options.assetsDir) {
+    const archivedDiff = readArchivedDiffPatch(recordedEntry.patchAssetId, options.assetsDir);
+    if (archivedDiff) {
+      return {
+        diff: archivedDiff,
+        truncated: Boolean(recordedEntry.truncated),
+        repoRelPath: recordedEntry.relPath || targetRel,
+        repos,
+        commits: Array.isArray(recordedEntry.commits) ? recordedEntry.commits : [],
+        diffStat: String(recordedEntry.diffStat || ''),
+        source: 'archived_snapshot',
+        archived: true,
+        recordedAt: recordedEntry.recordedAt || null,
+        note: '已从本地变更快照读取（原临时分支已合入或清理后仍永久可查）。',
+      };
+    }
   }
-  const mirrorMap = JSON.parse(String(row.worktree_map_json));
-  const diffRes = getRepoDiff(mirrorMap, { repoRelPath: input.repoRelPath, commitSha: input.commitSha });
+
+  const diffRes = getRepoDiff(mirrorMap, {
+    repoRelPath: targetRel,
+    commitSha: input.commitSha,
+    taskId: String(row.id),
+    workspacePath: String(row.workspace_path || ''),
+    recordedCommits: recordedEntry?.commits || [],
+  });
+
+  // 懒回填：命中已合入主干的提交且尚无归档时，自动落盘 .patch 快照到最新执行记录
+  let archived = Boolean(recordedEntry?.patchAssetId);
+  if (
+    !input.commitSha &&
+    diffRes.diff &&
+    options.assetsDir &&
+    (diffRes.source === 'commit_grep' || diffRes.source === 'recorded_commits' || !recordedEntry?.patchAssetId)
+  ) {
+    const saved = persistDiffSnapshotsToLatestExecution(
+      db,
+      String(row.id),
+      [
+        {
+          relPath: diffRes.repoRelPath || targetRel,
+          branchName: repoEntry?.branchName || recordedEntry?.branchName || '',
+          commits: diffRes.commits || [],
+          diffStat: diffRes.diffStat || '',
+          diff: diffRes.diff,
+          truncated: diffRes.truncated,
+          source: diffRes.source,
+        },
+      ],
+      options.assetsDir
+    );
+    if (saved.some((s) => s.patchAssetId)) {
+      archived = true;
+    }
+  }
+
   return {
     ...diffRes,
-    repos: Array.isArray(mirrorMap.repos) ? mirrorMap.repos.map((r) => r.relPath) : [],
+    repos,
+    archived,
+    recordedAt: recordedEntry?.recordedAt || (archived ? Date.now() : null),
   };
+}
+
+export function backfillArchivedDiffSnapshots(db, options = {}) {
+  const assetsDir = options.assetsDir;
+  if (!assetsDir) return { total: 0, archived: 0, skipped: 0, missing: 0 };
+  const rows = db
+    .prepare("SELECT id, workspace_path, worktree_map_json FROM tasks WHERE status IN ('in_review', 'done') ORDER BY updated_at DESC")
+    .all();
+  let archived = 0;
+  let skipped = 0;
+  let missing = 0;
+
+  for (const row of rows) {
+    const latestExec = db
+      .prepare('SELECT id, git_stats_json FROM executions WHERE task_id = ? ORDER BY started_at DESC LIMIT 1')
+      .get(row.id);
+    if (!latestExec) {
+      skipped += 1;
+      continue;
+    }
+    let existingList = [];
+    try {
+      const parsed = latestExec.git_stats_json ? JSON.parse(String(latestExec.git_stats_json)) : [];
+      if (Array.isArray(parsed)) existingList = parsed;
+    } catch {}
+    if (existingList.some((e) => e?.patchAssetId && readArchivedDiffPatch(e.patchAssetId, assetsDir))) {
+      skipped += 1;
+      continue;
+    }
+    const res = readTaskDiff(db, { taskId: row.id }, { assetsDir });
+    if (res.diff && res.archived) {
+      archived += 1;
+    } else {
+      missing += 1;
+    }
+  }
+  return { total: rows.length, archived, skipped, missing };
 }
 
 export function readWorkspaceSpec(input) {
