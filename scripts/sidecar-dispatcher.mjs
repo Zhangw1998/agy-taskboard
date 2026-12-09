@@ -134,7 +134,7 @@ export function evaluateCronSchedules(db, nowDate = new Date()) {
     .prepare(
       `SELECT id, title, cron_expr, last_cron_minute
        FROM tasks
-       WHERE status = 'todo' AND cron_expr IS NOT NULL AND cron_expr != ''`
+       WHERE status = 'pending' AND cron_expr IS NOT NULL AND cron_expr != ''`
     )
     .all();
 

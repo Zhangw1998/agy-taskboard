@@ -3,11 +3,9 @@ export type TaskTrack = 'fast' | 'slow';
 export type ModelTier = 'inherit' | 'pro' | 'flash';
 
 export type TaskStatus =
-  | 'backlog'
-  | 'plan_review'
-  | 'todo'
+  | 'pending'
   | 'in_progress'
-  | 'in_review'
+  | 'review'
   | 'done'
   | 'archived';
 

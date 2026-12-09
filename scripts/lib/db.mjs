@@ -118,6 +118,23 @@ export class BoardError extends Error {
   }
 }
 
+export const TASK_STATUS_ALIASES = Object.freeze({
+  pending: 'pending',
+  todo: 'pending',
+  backlog: 'pending',
+  in_progress: 'in_progress',
+  review: 'review',
+  in_review: 'review',
+  plan_review: 'review',
+  done: 'done',
+  archived: 'archived',
+});
+
+export function normalizeTaskStatus(raw, fallback = '') {
+  const key = String(raw || '').trim().toLowerCase();
+  return TASK_STATUS_ALIASES[key] || fallback;
+}
+
 export const DEFAULT_PREFERENCES = {
   theme: 'auto', // 'auto' | 'light' | 'dark'
   defaultLayout: 'overview', // 'overview' | 'kanban' | 'list'
@@ -127,7 +144,6 @@ export const DEFAULT_PREFERENCES = {
   showModelOnCards: true,
   sortBy: 'priority_updated', // 'priority_updated' | 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'id_asc' | 'id_desc' | 'status_asc'
   doneColumnLimit: 50,
-  collapseBacklog: false,
   collapseDone: false,
   collapsedColumns: [],
   defaultWorkspace: '',
@@ -398,8 +414,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   model_tier TEXT NOT NULL DEFAULT 'inherit' CHECK (model_tier IN ('inherit', 'pro', 'flash')),
   model_name TEXT NOT NULL DEFAULT '',
   reasoning_effort TEXT NOT NULL DEFAULT 'auto',
-  status TEXT NOT NULL DEFAULT 'todo' CHECK (
-    status IN ('backlog', 'plan_review', 'todo', 'in_progress', 'in_review', 'done', 'archived')
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (
+    status IN ('pending', 'in_progress', 'review', 'done', 'archived')
   ),
   priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent', 'normal', 'low')),
   isolation_mode TEXT NOT NULL DEFAULT 'worktree' CHECK (isolation_mode IN ('worktree', 'direct')),
@@ -648,7 +664,218 @@ function ensureColumn(db, tableName, colName, colDef) {
   } catch {}
 }
 
-function ensureMigrationsAndSeeds(db) {
+const FOUR_COL_TASKS_COLUMNS = [
+  'id',
+  'workspace_path',
+  'module',
+  'title',
+  'description',
+  'prompt',
+  'spec_path',
+  'lessons_note',
+  'track',
+  'model_tier',
+  'model_name',
+  'reasoning_effort',
+  'status',
+  'priority',
+  'isolation_mode',
+  'branch_name',
+  'worktree_map_json',
+  'plan_markdown',
+  'plan_approved',
+  'dod_json',
+  'tags_json',
+  'waiting_human',
+  'waiting_reason',
+  'active_conversation_id',
+  'target_conversation_id',
+  'cron_expr',
+  'cron_policy',
+  'last_cron_minute',
+  'external_source_id',
+  'external_key',
+  'remote_status',
+  'completed_source',
+  'completed_note',
+  'completed_at',
+  'version',
+  'created_at',
+  'updated_at',
+];
+
+function migrateTaskStatusToFourColumns(db, dbPath) {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+    .get();
+  const tableSql = String(tableRow?.sql || '');
+  const needsTableRebuild =
+    tableSql.includes("'backlog'") ||
+    tableSql.includes("'plan_review'") ||
+    tableSql.includes("'in_review'") ||
+    tableSql.includes("'todo'");
+
+  if (needsTableRebuild) {
+    if (dbPath && fs.existsSync(dbPath)) {
+      if (NativeDatabaseSync) {
+        try {
+          db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+        } catch {}
+      }
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = `${dbPath}.bak.4col_${ts}`;
+      fs.copyFileSync(dbPath, backupPath);
+    }
+
+    const colList = FOUR_COL_TASKS_COLUMNS.join(', ');
+    const selectList = FOUR_COL_TASKS_COLUMNS.map((col) =>
+      col === 'status'
+        ? `CASE status
+             WHEN 'backlog' THEN 'pending'
+             WHEN 'todo' THEN 'pending'
+             WHEN 'plan_review' THEN 'review'
+             WHEN 'in_review' THEN 'review'
+             WHEN 'pending' THEN 'pending'
+             WHEN 'in_progress' THEN 'in_progress'
+             WHEN 'review' THEN 'review'
+             WHEN 'done' THEN 'done'
+             WHEN 'archived' THEN 'archived'
+             ELSE 'pending'
+           END`
+        : col
+    ).join(', ');
+
+    const rebuildSql = `
+CREATE TABLE tasks_4col_new (
+  id TEXT PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  module TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  spec_path TEXT,
+  lessons_note TEXT,
+  track TEXT NOT NULL DEFAULT 'fast' CHECK (track IN ('fast', 'slow')),
+  model_tier TEXT NOT NULL DEFAULT 'inherit' CHECK (model_tier IN ('inherit', 'pro', 'flash')),
+  model_name TEXT NOT NULL DEFAULT '',
+  reasoning_effort TEXT NOT NULL DEFAULT 'auto',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (
+    status IN ('pending', 'in_progress', 'review', 'done', 'archived')
+  ),
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent', 'normal', 'low')),
+  isolation_mode TEXT NOT NULL DEFAULT 'worktree' CHECK (isolation_mode IN ('worktree', 'direct')),
+  branch_name TEXT,
+  worktree_map_json TEXT,
+  plan_markdown TEXT,
+  plan_approved INTEGER NOT NULL DEFAULT 0,
+  dod_json TEXT NOT NULL DEFAULT '[]',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  waiting_human INTEGER,
+  waiting_reason TEXT,
+  active_conversation_id TEXT,
+  target_conversation_id TEXT,
+  cron_expr TEXT,
+  cron_policy TEXT NOT NULL DEFAULT 'spawn_next' CHECK (cron_policy IN ('spawn_next', 'reset_todo')),
+  last_cron_minute INTEGER,
+  external_source_id TEXT,
+  external_key TEXT,
+  remote_status TEXT,
+  completed_source TEXT,
+  completed_note TEXT,
+  completed_at INTEGER,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+INSERT INTO tasks_4col_new (${colList})
+SELECT ${selectList} FROM tasks;
+
+DROP TABLE tasks;
+ALTER TABLE tasks_4col_new RENAME TO tasks;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_external
+  ON tasks(external_source_id, external_key)
+  WHERE external_source_id IS NOT NULL AND external_key IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_tasks_board
+  ON tasks(workspace_path, status, priority, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_active_conv
+  ON tasks(active_conversation_id)
+  WHERE active_conversation_id IS NOT NULL;
+`;
+
+    if (NativeDatabaseSync) {
+      db.exec('PRAGMA foreign_keys = OFF');
+      try {
+        db.exec(`BEGIN IMMEDIATE;\n${rebuildSql}\nCOMMIT;`);
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {}
+        throw err;
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON');
+      }
+      const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+      if (fkViolations.length > 0) {
+        throw new BoardError('MIGRATION_FK_ERROR', '4 列状态迁移后外键校验失败', { fkViolations });
+      }
+    } else {
+      execFileSync('sqlite3', ['-bail', db.dbPath], {
+        input: `PRAGMA foreign_keys = OFF;\nBEGIN IMMEDIATE;\n${rebuildSql}\nCOMMIT;\nPRAGMA foreign_keys = ON;\n`,
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
+  }
+
+  // Normalize saved preferences collapsedColumns / collapseBacklog
+  try {
+    const prefRow = db.prepare("SELECT value_json FROM board_settings WHERE key = 'preferences'").get();
+    if (prefRow?.value_json) {
+      const parsed = JSON.parse(String(prefRow.value_json));
+      if (parsed && typeof parsed === 'object') {
+        let changed = false;
+        if ('collapseBacklog' in parsed) {
+          delete parsed.collapseBacklog;
+          changed = true;
+        }
+        if (Array.isArray(parsed.collapsedColumns)) {
+          const validBoardCols = new Set(['pending', 'in_progress', 'review', 'done']);
+          const nextCols = [];
+          for (const rawCol of parsed.collapsedColumns) {
+            if (rawCol === 'backlog' || rawCol === 'plan_review') {
+              changed = true;
+              continue;
+            }
+            const mapped = normalizeTaskStatus(rawCol, '');
+            if (mapped && validBoardCols.has(mapped)) {
+              if (mapped !== rawCol) changed = true;
+              if (!nextCols.includes(mapped)) nextCols.push(mapped);
+            } else {
+              changed = true;
+            }
+          }
+          if (changed || nextCols.length !== parsed.collapsedColumns.length) {
+            parsed.collapsedColumns = nextCols;
+            changed = true;
+          }
+        }
+        if (changed) {
+          db.prepare('UPDATE board_settings SET value_json = ?, updated_at = ? WHERE key = ?').run(
+            JSON.stringify(parsed),
+            Date.now(),
+            'preferences'
+          );
+        }
+      }
+    }
+  } catch {}
+}
+
+function ensureMigrationsAndSeeds(db, dbPath) {
   ensureColumn(db, 'task_templates', 'summary', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'task_templates', 'model_tier', "TEXT NOT NULL DEFAULT 'inherit'");
   ensureColumn(db, 'task_templates', 'model_name', "TEXT NOT NULL DEFAULT ''");
@@ -666,6 +893,7 @@ function ensureMigrationsAndSeeds(db) {
   ensureColumn(db, 'tasks', 'completed_at', 'INTEGER');
   ensureColumn(db, 'executions', 'model_name', "TEXT NOT NULL DEFAULT ''");
 
+  migrateTaskStatusToFourColumns(db, dbPath);
   migrateLegacyRandomTaskIds(db);
   backfillTaskModules(db);
 
@@ -727,7 +955,7 @@ export function openBoardDb(dataDir) {
   const dbPath = path.join(dataDir, 'taskboard.db');
   const db = NativeDatabaseSync ? new NativeDatabaseSync(dbPath) : new SqliteCliFallback(dbPath);
   db.exec(SCHEMA_SQL);
-  ensureMigrationsAndSeeds(db);
+  ensureMigrationsAndSeeds(db, dbPath);
   return { db, dbPath, assetsDir };
 }
 

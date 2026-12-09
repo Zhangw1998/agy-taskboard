@@ -605,11 +605,10 @@
       flex-shrink: 0;
     }
 
-    .dot-backlog { background: var(--ag-text-tertiary); }
-    .dot-plan_review { background: var(--ag-warning-fg); }
-    .dot-todo { background: var(--ag-text-secondary); }
+    .dot-pending { background: var(--ag-text-secondary); }
     .dot-in_progress { background: var(--ag-info-fg); }
-    .dot-in_review { background: var(--ag-purple-fg); }
+    .dot-review { background: var(--ag-purple-fg); }
+    .dot-plan_pending { background: var(--ag-warning-fg); }
     .dot-done { background: var(--ag-success-fg); }
 
     .col-count {
@@ -784,7 +783,7 @@
       background: var(--ag-bg-tertiary);
       color: var(--ag-text-primary);
     }
-    .status-pill-plan_review {
+    .status-pill-plan_pending {
       background: var(--ag-warning-bg);
       color: var(--ag-warning-fg);
       border-color: rgba(251, 191, 36, 0.28);
@@ -794,7 +793,7 @@
       color: var(--ag-info-fg);
       border-color: rgba(96, 165, 250, 0.28);
     }
-    .status-pill-in_review {
+    .status-pill-review {
       background: var(--ag-purple-bg);
       color: var(--ag-purple-fg);
       border-color: rgba(192, 132, 252, 0.28);
@@ -1623,8 +1622,7 @@
     .ov-seg-done { background: var(--ag-success-fg, #34d399); }
     .ov-seg-review { background: var(--ag-purple-fg, #a78bfa); }
     .ov-seg-progress { background: var(--ag-info-fg, #60a5fa); }
-    .ov-seg-plan { background: var(--ag-warn-fg, #fbbf24); }
-    .ov-seg-todo { background: rgba(148, 163, 184, 0.35); }
+    .ov-seg-pending { background: rgba(148, 163, 184, 0.35); }
 
     .ov-module-stats {
       display: flex;
@@ -2747,7 +2745,10 @@
 
     .md-view h1,
     .md-view h2,
-    .md-view h3 {
+    .md-view h3,
+    .md-view h4,
+    .md-view h5,
+    .md-view h6 {
       font-weight: 650;
       margin: 16px 0 8px;
       color: var(--ag-text-primary);
@@ -2755,56 +2756,315 @@
     }
     .md-view h1:first-child,
     .md-view h2:first-child,
-    .md-view h3:first-child {
+    .md-view h3:first-child,
+    .md-view h4:first-child,
+    .md-view h5:first-child,
+    .md-view h6:first-child {
       margin-top: 0;
     }
-    .md-view h1 { font-size: 18px; }
-    .md-view h2 { font-size: 16px; }
+    .md-view h1 { font-size: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--ag-border-secondary); }
+    .md-view h2 { font-size: 16px; padding-bottom: 4px; border-bottom: 1px solid var(--ag-border-secondary); }
     .md-view h3 { font-size: 14.5px; }
+    .md-view h4 { font-size: 13.8px; color: var(--ag-text-primary); }
+    .md-view h5 { font-size: 13px; color: var(--ag-text-secondary); }
+    .md-view h6 { font-size: 12.5px; color: var(--ag-text-tertiary); }
     .md-view p { margin: 8px 0; }
     .md-view p:first-child { margin-top: 0; }
     .md-view p:last-child { margin-bottom: 0; }
+    .md-view hr {
+      border: none;
+      border-top: 1px solid var(--ag-border-primary);
+      margin: 16px 0;
+    }
     .md-view ul,
     .md-view ol {
       margin: 8px 0;
       padding-left: 22px;
     }
+    .md-view ul ul,
+    .md-view ul ol,
+    .md-view ol ul,
+    .md-view ol ol {
+      margin: 4px 0;
+    }
     .md-view li {
-      margin: 6px 0;
+      margin: 5px 0;
+    }
+    .md-view li > p {
+      margin: 3px 0;
+    }
+    .md-view ul.md-task-list {
+      list-style: none;
+      padding-left: 4px;
+    }
+    .md-view li.md-task-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .md-view li.md-task-item > p {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
+    }
+    .md-view .md-checkbox {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      margin-top: 5px;
+      border-radius: 4px;
+      border: 1.5px solid var(--ag-border-strong);
+      background: var(--tb-control-bg);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1;
+      flex-shrink: 0;
+      color: transparent;
+    }
+    .md-view .md-checkbox.is-checked {
+      background: var(--ag-success-fg, #34d399);
+      border-color: var(--ag-success-fg, #34d399);
+      color: #0b1116;
+    }
+    .md-view li.md-task-done {
+      color: var(--ag-text-tertiary);
     }
     .md-view strong {
       font-weight: 650;
       color: var(--ag-text-primary);
     }
+    .md-view em {
+      font-style: italic;
+    }
+    .md-view s,
+    .md-view del {
+      color: var(--ag-text-tertiary);
+      text-decoration: line-through;
+    }
+    .md-view a {
+      color: var(--ag-info-fg);
+      text-decoration: none;
+      border-bottom: 1px solid rgba(96, 165, 250, 0.35);
+    }
+    .md-view a:hover {
+      border-bottom-color: var(--ag-info-fg);
+    }
+    .md-view img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      border: 1px solid var(--ag-border-primary);
+      margin: 6px 0;
+    }
     .md-view code {
       font-family: var(--ag-font-mono);
-      font-size: 13px;
+      font-size: 12.8px;
       background: var(--tb-code-bg);
       border: 1px solid var(--ag-border-secondary);
       padding: 1.5px 6px;
       border-radius: 5px;
       color: var(--ag-info-fg);
     }
+    .md-view .md-code-block {
+      margin: 10px 0;
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--ag-bg-editor);
+    }
+    .md-view .md-code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px 5px 12px;
+      background: var(--ag-bg-secondary);
+      border-bottom: 1px solid var(--ag-border-secondary);
+      font-size: 11.5px;
+      color: var(--ag-text-tertiary);
+    }
+    .md-view .md-code-lang {
+      font-family: var(--ag-font-mono);
+      text-transform: lowercase;
+      letter-spacing: 0.02em;
+      font-weight: 600;
+      color: var(--ag-text-secondary);
+    }
+    .md-view .md-code-copy-btn {
+      appearance: none;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--tb-control-bg);
+      color: var(--ag-text-secondary);
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      line-height: 1.4;
+      transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .md-view .md-code-copy-btn:hover {
+      background: var(--ag-bg-hover);
+      color: var(--ag-text-primary);
+      border-color: var(--ag-border-strong);
+    }
     .md-view pre {
       background: var(--ag-bg-editor);
       border: 1px solid var(--ag-border-primary);
       border-radius: 8px;
-      padding: 14px 16px;
+      padding: 13px 15px;
       margin: 10px 0;
       overflow-x: auto;
+      line-height: 1.58;
+    }
+    .md-view .md-code-block pre {
+      border: none;
+      border-radius: 0;
+      margin: 0;
     }
     .md-view pre code {
       background: transparent;
       border: none;
       padding: 0;
       color: var(--ag-text-primary);
-      font-size: 13px;
+      font-size: 12.8px;
+      white-space: pre;
+    }
+    .md-view .md-diff-line {
+      display: block;
+      margin: 0 -15px;
+      padding: 0 15px;
+    }
+    .md-view .md-diff-add {
+      background: rgba(52, 211, 153, 0.13);
+      color: var(--ag-success-fg, #4ade80);
+    }
+    .md-view .md-diff-del {
+      background: rgba(248, 113, 113, 0.13);
+      color: var(--ag-danger-fg, #f87171);
+    }
+    .md-view .md-diff-hunk {
+      background: rgba(96, 165, 250, 0.11);
+      color: var(--ag-info-fg, #60a5fa);
+    }
+    .md-view .md-diff-meta {
+      color: var(--ag-text-tertiary);
     }
     .md-view blockquote {
       border-left: 3.5px solid var(--ag-border-strong);
-      padding-left: 13px;
+      padding: 4px 0 4px 13px;
       color: var(--ag-text-secondary);
       margin: 10px 0;
+    }
+    .md-view blockquote > p {
+      margin: 4px 0;
+    }
+    .md-view blockquote > p:first-child { margin-top: 0; }
+    .md-view blockquote > p:last-child { margin-bottom: 0; }
+    .md-view .md-alert {
+      margin: 12px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--ag-border-primary);
+      border-left-width: 3.5px;
+      background: var(--ag-bg-secondary);
+    }
+    .md-view .md-alert-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 650;
+      margin-bottom: 5px;
+    }
+    .md-view .md-alert-note {
+      border-left-color: var(--ag-info-fg, #60a5fa);
+      background: rgba(96, 165, 250, 0.08);
+    }
+    .md-view .md-alert-note .md-alert-title { color: var(--ag-info-fg, #60a5fa); }
+    .md-view .md-alert-tip {
+      border-left-color: var(--ag-success-fg, #34d399);
+      background: rgba(52, 211, 153, 0.08);
+    }
+    .md-view .md-alert-tip .md-alert-title { color: var(--ag-success-fg, #34d399); }
+    .md-view .md-alert-important {
+      border-left-color: var(--ag-purple-fg, #a78bfa);
+      background: rgba(167, 139, 250, 0.08);
+    }
+    .md-view .md-alert-important .md-alert-title { color: var(--ag-purple-fg, #a78bfa); }
+    .md-view .md-alert-warning {
+      border-left-color: var(--ag-warning-fg, #fbbf24);
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .md-view .md-alert-warning .md-alert-title { color: var(--ag-warning-fg, #fbbf24); }
+    .md-view .md-alert-caution {
+      border-left-color: var(--ag-danger-fg, #f87171);
+      background: rgba(248, 113, 113, 0.08);
+    }
+    .md-view .md-alert-caution .md-alert-title { color: var(--ag-danger-fg, #f87171); }
+    .md-view .md-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 12px 0;
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 8px;
+    }
+    .md-view table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.2px;
+      line-height: 1.56;
+    }
+    .md-view thead th {
+      background: var(--ag-bg-secondary);
+      color: var(--ag-text-primary);
+      font-weight: 650;
+      text-align: left;
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--ag-border-primary);
+      white-space: nowrap;
+    }
+    .md-view tbody td {
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--ag-border-secondary);
+      vertical-align: top;
+      color: var(--ag-text-primary);
+    }
+    .md-view tbody tr:last-child td {
+      border-bottom: none;
+    }
+    .md-view tbody tr:nth-child(even) {
+      background: rgba(148, 163, 184, 0.04);
+    }
+    .md-view tbody tr:hover {
+      background: var(--ag-bg-hover);
+    }
+    .md-view th + th,
+    .md-view td + td {
+      border-left: 1px solid var(--ag-border-secondary);
+    }
+    .md-view .md-task-ref {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--ag-font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0 6px;
+      margin: 0 1px;
+      border-radius: 5px;
+      border: 1px solid rgba(96, 165, 250, 0.32);
+      background: rgba(96, 165, 250, 0.12);
+      color: var(--ag-info-fg);
+      cursor: pointer;
+      line-height: 1.55;
+      vertical-align: baseline;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .md-view .md-task-ref:hover {
+      background: rgba(96, 165, 250, 0.22);
+      border-color: var(--ag-info-fg);
     }
 
     /* Dependencies & Spacious Checklist Rows */
@@ -2979,6 +3239,7 @@
       display: none !important;
     }
   </style>
+  <!--TB_MD_VENDOR_AND_CSS-->
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -3080,7 +3341,8 @@
         <button type="button" class="btn btn-xs" id="clearBatchBtn">退出批量选择</button>
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
-        <button type="button" class="btn btn-outline btn-xs" data-batch="move_todo">移入待处理</button>
+        <button type="button" class="btn btn-primary btn-xs" data-batch="complete_merge">批量验收合并</button>
+        <button type="button" class="btn btn-outline btn-xs" data-batch="move_pending">移入待处理</button>
         <button type="button" class="btn btn-outline btn-xs" data-batch="urgent">设为紧急</button>
         <button type="button" class="btn btn-outline btn-xs" data-batch="archive">归档</button>
         <button type="button" class="btn btn-danger btn-xs" data-batch="delete">删除</button>
@@ -3201,20 +3463,16 @@
   <script>
     (() => {
       const COLUMNS = [
-        { key: 'backlog', label: '待整理', dot: 'dot-backlog' },
-        { key: 'plan_review', label: '待确认方案', dot: 'dot-plan_review' },
-        { key: 'todo', label: '待处理', dot: 'dot-todo' },
+        { key: 'pending', label: '待处理', dot: 'dot-pending' },
         { key: 'in_progress', label: '进行中', dot: 'dot-in_progress' },
-        { key: 'in_review', label: '待验收', dot: 'dot-in_review' },
+        { key: 'review', label: '待确认', dot: 'dot-review' },
         { key: 'done', label: '已完成', dot: 'dot-done' },
       ];
 
       const STATUS_LABELS = {
-        backlog: '待整理',
-        plan_review: '待确认方案',
-        todo: '待处理',
+        pending: '待处理',
         in_progress: '进行中',
-        in_review: '待验收',
+        review: '待确认',
         done: '已完成',
         archived: '已归档',
       };
@@ -3291,7 +3549,6 @@
           showModelOnCards: true,
           sortBy: 'priority_updated',
           doneColumnLimit: 50,
-          collapseBacklog: false,
           collapseDone: false,
           collapsedColumns: [],
           defaultTrack: 'fast',
@@ -3322,6 +3579,8 @@
         justSyncedIds: new Set(),
         selectedIds: new Set(),
         activeTask: null,
+        detailReqSeq: 0,
+        pointerPressed: false,
         detailTab: 'overview',
         detailDescPreview: true,
         detailPromptEditing: false,
@@ -3642,98 +3901,325 @@
         return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       }
 
-      function formatInlineMd(escapedLine) {
-        return escapedLine
-          .replace(/`([^`]+)`/g, '<code>$1</code>')
-          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      }
+      /* =====================================================================
+         Full GFM Markdown Engine (markdown-it + Built-in & External Extensions)
+         ===================================================================== */
+      const TaskboardMarkdown = (() => {
+        const customFences = new Map();
+        const postRenderHooks = [];
+        const registeredPlugins = [];
+        const BUILTIN_EXT_NAMES = [
+          'GFM 表格 / 分割线 / H1–H6',
+          'GitHub Alerts 提示块',
+          '任务复选框列表',
+          '代码块语言角标 · 复制 · Diff 高亮',
+          '任务编号自动识别跳转',
+        ];
 
-      function renderMarkdownSafe(rawText) {
-        const src = String(rawText || '').trim();
-        if (!src) {
-          return '<span style="color:var(--ag-text-tertiary);">暂无内容（点击右上角「编辑」补充说明）</span>';
-        }
-        const lines = src.split(/\r?\n/);
-        const html = [];
-        let inCode = false;
-        let codeBuf = [];
-        let listType = null;
-
-        const closeList = () => {
-          if (listType) {
-            html.push(`</${listType}>`);
-            listType = null;
-          }
+        const ALERT_META = {
+          note: { label: '说明 (Note)', icon: 'ℹ' },
+          tip: { label: '提示 (Tip)', icon: '✦' },
+          important: { label: '重要 (Important)', icon: '★' },
+          warning: { label: '警告 (Warning)', icon: '▲' },
+          caution: { label: '注意 (Caution)', icon: '!' },
         };
 
-        for (const rawLine of lines) {
-          if (rawLine.trimStart().startsWith('```')) {
-            closeList();
-            if (!inCode) {
-              inCode = true;
-              codeBuf = [];
-            } else {
-              html.push(`<pre><code>${esc(codeBuf.join('\n'))}</code></pre>`);
-              inCode = false;
-            }
-            continue;
-          }
-          if (inCode) {
-            codeBuf.push(rawLine);
-            continue;
-          }
-
-          const trimmed = rawLine.trim();
-          if (!trimmed) {
-            closeList();
-            continue;
-          }
-
-          const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
-          if (hMatch) {
-            closeList();
-            const lvl = hMatch[1].length;
-            html.push(`<h${lvl}>${formatInlineMd(esc(hMatch[2]))}</h${lvl}>`);
-            continue;
-          }
-
-          if (trimmed.startsWith('> ')) {
-            closeList();
-            html.push(`<blockquote>${formatInlineMd(esc(trimmed.slice(2)))}</blockquote>`);
-            continue;
-          }
-
-          const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
-          if (ulMatch) {
-            if (listType !== 'ul') {
-              closeList();
-              listType = 'ul';
-              html.push('<ul>');
-            }
-            html.push(`<li>${formatInlineMd(esc(ulMatch[1]))}</li>`);
-            continue;
-          }
-
-          const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
-          if (olMatch) {
-            if (listType !== 'ol') {
-              closeList();
-              listType = 'ol';
-              html.push('<ol>');
-            }
-            html.push(`<li>${formatInlineMd(esc(olMatch[1]))}</li>`);
-            continue;
-          }
-
-          closeList();
-          html.push(`<p>${formatInlineMd(esc(trimmed))}</p>`);
+        function formatDiffCodeHtml(code) {
+          return String(code || '')
+            .replace(/\n$/, '')
+            .split('\n')
+            .map((line) => {
+              let cls = 'md-diff-line';
+              if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git') || line.startsWith('index ')) {
+                cls += ' md-diff-meta';
+              } else if (line.startsWith('@@')) {
+                cls += ' md-diff-hunk';
+              } else if (line.startsWith('+')) {
+                cls += ' md-diff-add';
+              } else if (line.startsWith('-')) {
+                cls += ' md-diff-del';
+              }
+              return `<span class="${cls}">${esc(line)}</span>`;
+            })
+            .join('');
         }
 
-        closeList();
-        if (inCode && codeBuf.length) {
-          html.push(`<pre><code>${esc(codeBuf.join('\n'))}</code></pre>`);
+        function createMdInstance() {
+          if (typeof window.markdownit !== 'function') return null;
+          const md = window.markdownit({
+            html: false,
+            linkify: true,
+            typographer: false,
+            breaks: false,
+          });
+
+          // Safe external links
+          const defaultLinkOpen =
+            md.renderer.rules.link_open ||
+            ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+          md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+            tokens[idx].attrSet('target', '_blank');
+            tokens[idx].attrSet('rel', 'noopener noreferrer');
+            return defaultLinkOpen(tokens, idx, options, env, self);
+          };
+
+          // Responsive table wrapper
+          const defaultTableOpen =
+            md.renderer.rules.table_open ||
+            ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+          const defaultTableClose =
+            md.renderer.rules.table_close ||
+            ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+          md.renderer.rules.table_open = (tokens, idx, options, env, self) =>
+            `<div class="md-table-wrap">${defaultTableOpen(tokens, idx, options, env, self)}`;
+          md.renderer.rules.table_close = (tokens, idx, options, env, self) =>
+            `${defaultTableClose(tokens, idx, options, env, self)}</div>`;
+
+          // Built-in Ext: GitHub Alerts (> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION])
+          md.core.ruler.after('block', 'tb_github_alerts', (mdState) => {
+            const tokens = mdState.tokens;
+            for (let i = 0; i < tokens.length; i += 1) {
+              if (tokens[i].type !== 'blockquote_open') continue;
+              const openLevel = tokens[i].level;
+              let closeIdx = -1;
+              for (let j = i + 1; j < tokens.length; j += 1) {
+                if (tokens[j].type === 'blockquote_close' && tokens[j].level === openLevel) {
+                  closeIdx = j;
+                  break;
+                }
+              }
+              if (closeIdx < 0) continue;
+              const firstInline = tokens[i + 2];
+              if (tokens[i + 1]?.type !== 'paragraph_open' || firstInline?.type !== 'inline') continue;
+              const m = String(firstInline.content || '').match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]*\n|[ \t]+|$)/i);
+              if (!m) continue;
+              const kind = m[1].toLowerCase();
+              const meta = ALERT_META[kind] || ALERT_META.note;
+              firstInline.content = firstInline.content.slice(m[0].length);
+              const openHtml = new mdState.Token('html_block', '', 0);
+              openHtml.content = `<div class="md-alert md-alert-${kind}"><div class="md-alert-title"><span>${meta.icon}</span><span>${esc(meta.label)}</span></div>\n`;
+              const closeHtml = new mdState.Token('html_block', '', 0);
+              closeHtml.content = '</div>\n';
+              tokens[i] = openHtml;
+              tokens[closeIdx] = closeHtml;
+              if (!firstInline.content.trim() && tokens[i + 3]?.type === 'paragraph_close') {
+                tokens.splice(i + 1, 3);
+                closeIdx -= 3;
+              }
+            }
+          });
+
+          // Built-in Ext: Task Checkboxes (- [ ] / - [x])
+          md.core.ruler.after('inline', 'tb_task_lists', (mdState) => {
+            const tokens = mdState.tokens;
+            for (let i = 2; i < tokens.length; i += 1) {
+              if (
+                tokens[i].type === 'inline' &&
+                tokens[i - 1]?.type === 'paragraph_open' &&
+                tokens[i - 2]?.type === 'list_item_open' &&
+                Array.isArray(tokens[i].children) &&
+                tokens[i].children.length > 0
+              ) {
+                const firstChild = tokens[i].children[0];
+                if (firstChild.type !== 'text') continue;
+                const m = firstChild.content.match(/^\[( |x|X)\]\s+/);
+                if (!m) continue;
+                const checked = m[1].toLowerCase() === 'x';
+                firstChild.content = firstChild.content.slice(m[0].length);
+                const chkTok = new mdState.Token('html_inline', '', 0);
+                chkTok.content = `<span class="md-checkbox${checked ? ' is-checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>`;
+                tokens[i].children.unshift(chkTok);
+                tokens[i - 2].attrJoin('class', checked ? 'md-task-item md-task-done' : 'md-task-item');
+                for (let k = i - 3; k >= 0; k -= 1) {
+                  if (tokens[k].type === 'bullet_list_open' && tokens[k].level === tokens[i - 2].level - 1) {
+                    tokens[k].attrJoin('class', 'md-task-list');
+                    break;
+                  }
+                }
+              }
+            }
+          });
+
+          // Built-in Ext: Task ID Auto-Link (only matches known tasks in board)
+          md.core.ruler.after('tb_task_lists', 'tb_task_refs', (mdState) => {
+            const knownIds = new Set((state.tasks || []).map((t) => String(t.id)));
+            if (state.activeTask?.id) knownIds.add(String(state.activeTask.id));
+            if (knownIds.size === 0) return;
+            const idRe = /\b([A-Z][A-Z0-9]{1,12}(?:-[A-Z0-9]{1,16})*-\d+)\b/g;
+
+            for (const blockToken of mdState.tokens) {
+              if (blockToken.type !== 'inline' || !Array.isArray(blockToken.children)) continue;
+              let insideLink = 0;
+              const nextChildren = [];
+              for (const child of blockToken.children) {
+                if (child.type === 'link_open') {
+                  insideLink += 1;
+                  nextChildren.push(child);
+                  continue;
+                }
+                if (child.type === 'link_close') {
+                  insideLink = Math.max(0, insideLink - 1);
+                  nextChildren.push(child);
+                  continue;
+                }
+                if (insideLink > 0 || child.type !== 'text' || !child.content.includes('-')) {
+                  nextChildren.push(child);
+                  continue;
+                }
+                idRe.lastIndex = 0;
+                let lastIdx = 0;
+                let match;
+                let matchedAny = false;
+                while ((match = idRe.exec(child.content)) !== null) {
+                  const candidate = match[1];
+                  if (!knownIds.has(candidate)) continue;
+                  matchedAny = true;
+                  if (match.index > lastIdx) {
+                    const textTok = new mdState.Token('text', '', 0);
+                    textTok.content = child.content.slice(lastIdx, match.index);
+                    nextChildren.push(textTok);
+                  }
+                  const btnTok = new mdState.Token('html_inline', '', 0);
+                  btnTok.content = `<button type="button" class="md-task-ref" data-open-task="${esc(candidate)}" title="点击查看任务 ${esc(candidate)}">${esc(candidate)}</button>`;
+                  nextChildren.push(btnTok);
+                  lastIdx = match.index + candidate.length;
+                }
+                if (!matchedAny) {
+                  nextChildren.push(child);
+                } else if (lastIdx < child.content.length) {
+                  const tailTok = new mdState.Token('text', '', 0);
+                  tailTok.content = child.content.slice(lastIdx);
+                  nextChildren.push(tailTok);
+                }
+              }
+              blockToken.children = nextChildren;
+            }
+          });
+
+          // Built-in Ext: Enhanced Code Fence (Custom Fence Registry + Language Badge + Copy + Diff Highlight)
+          md.renderer.rules.fence = (tokens, idx, options, env) => {
+            const token = tokens[idx];
+            const info = String(token.info || '').trim();
+            const lang = info ? info.split(/\s+/)[0].toLowerCase() : '';
+            const code = String(token.content || '');
+
+            if (lang && customFences.has(lang)) {
+              try {
+                const customOut = customFences.get(lang)({ code, info, lang, esc, token, env });
+                if (typeof customOut === 'string') return customOut;
+              } catch (err) {
+                console.error('[TaskboardMarkdown fence error]', lang, err);
+              }
+            }
+
+            const isDiff = lang === 'diff' || lang === 'patch';
+            const bodyHtml = isDiff ? formatDiffCodeHtml(code) : esc(code);
+            const langLabel = lang || 'text';
+            const codeClass = lang ? ` class="language-${esc(lang)}"` : '';
+            return (
+              `<div class="md-code-block">` +
+              `<div class="md-code-head">` +
+              `<span class="md-code-lang">${esc(langLabel)}</span>` +
+              `<button type="button" class="md-code-copy-btn" data-md-copy-code="1">复制</button>` +
+              `</div>` +
+              `<pre><code${codeClass}>${bodyHtml}</code></pre>` +
+              `</div>`
+            );
+          };
+
+          return md;
         }
-        return html.join('');
+
+        const mdInstance = createMdInstance();
+
+        function fallbackRender(src) {
+          return src
+            .split(/\r?\n\r?\n/)
+            .map((p) => `<p>${esc(p).replace(/\r?\n/g, '<br>')}</p>`)
+            .join('');
+        }
+
+        const api = {
+          engine: mdInstance ? 'markdown-it' : 'fallback',
+          md: mdInstance,
+          use(plugin, ...opts) {
+            if (!mdInstance || typeof plugin !== 'function') return api;
+            mdInstance.use(plugin, ...opts);
+            registeredPlugins.push(plugin.name || `plugin#${registeredPlugins.length + 1}`);
+            return api;
+          },
+          registerFence(lang, handler) {
+            const key = String(lang || '').trim().toLowerCase();
+            if (key && typeof handler === 'function') {
+              customFences.set(key, handler);
+            }
+            return api;
+          },
+          registerPostRender(fn) {
+            if (typeof fn === 'function') postRenderHooks.push(fn);
+            return api;
+          },
+          registerStyle(cssText) {
+            const text = String(cssText || '').trim();
+            if (!text) return api;
+            const styleEl = document.createElement('style');
+            styleEl.dataset.tbMdExtRuntime = '1';
+            styleEl.textContent = text;
+            document.head.appendChild(styleEl);
+            return api;
+          },
+          render(rawText) {
+            const src = String(rawText || '').trim();
+            if (!src) {
+              return '<span style="color:var(--ag-text-tertiary);">暂无内容（点击右上角「编辑」补充说明）</span>';
+            }
+            if (!mdInstance) return fallbackRender(src);
+            try {
+              return mdInstance.render(src);
+            } catch (err) {
+              console.error('[TaskboardMarkdown render error]', err);
+              return fallbackRender(src);
+            }
+          },
+          runPostRender(rootEl) {
+            if (!rootEl || postRenderHooks.length === 0) return;
+            for (const hook of postRenderHooks) {
+              try {
+                hook(rootEl);
+              } catch (err) {
+                console.error('[TaskboardMarkdown postRender error]', err);
+              }
+            }
+          },
+          getInfo() {
+            const meta = window.__TB_MD_EXT_META__ || { engine: api.engine, dir: '', files: [] };
+            const statuses = Array.isArray(window.__TB_EXTERNAL_MD_EXT_STATUS__) ? window.__TB_EXTERNAL_MD_EXT_STATUS__ : [];
+            const statusByName = new Map(statuses.map((s) => [s.name, s]));
+            const externalFiles = (meta.files || []).map((f) => {
+              const st = statusByName.get(f.name);
+              return {
+                ...f,
+                status: f.skipped ? 'skipped' : st?.status || 'loaded',
+                error: f.skipped || st?.error || '',
+              };
+            });
+            return {
+              engine: api.engine,
+              builtins: BUILTIN_EXT_NAMES,
+              customFences: [...customFences.keys()],
+              registeredPlugins: [...registeredPlugins],
+              dir: meta.dir || '',
+              externalFiles,
+            };
+          },
+        };
+
+        window.TaskboardMarkdown = api;
+        return api;
+      })();
+
+      function renderMarkdownSafe(rawText) {
+        return TaskboardMarkdown.render(rawText);
       }
 
       /* =====================================================================
@@ -3807,9 +4293,18 @@
         return `<span class="tag tag-model-auto" title="${esc(tooltip)}">自动</span>`;
       }
 
-      function renderStatusPillHtml(statusKey) {
+      function isTaskAwaitingPlan(t) {
+        return Boolean(
+          t && (t.awaitingPlanApproval || (t.status === 'review' && (t.hasPlan || t.planMarkdown) && !t.planApproved))
+        );
+      }
+
+      function renderStatusPillHtml(statusKey, awaitingPlan = false) {
+        if (statusKey === 'review' && awaitingPlan) {
+          return `<span class="status-pill status-pill-plan_pending"><span class="status-dot dot-plan_pending"></span><span>方案待确认</span></span>`;
+        }
         const label = STATUS_LABELS[statusKey] || statusKey;
-        const dotClass = COLUMNS.find((c) => c.key === statusKey)?.dot || 'dot-todo';
+        const dotClass = COLUMNS.find((c) => c.key === statusKey)?.dot || 'dot-pending';
         return `<span class="status-pill status-pill-${esc(statusKey)}"><span class="status-dot ${dotClass}"></span><span>${esc(label)}</span></span>`;
       }
 
@@ -3911,8 +4406,12 @@
          Collapsed Columns & Filtering
          ===================================================================== */
       function getCollapsedSet() {
-        const set = new Set(Array.isArray(state.preferences.collapsedColumns) ? state.preferences.collapsedColumns : []);
-        if (state.preferences.collapseBacklog) set.add('backlog');
+        const validKeys = new Set(COLUMNS.map((c) => c.key));
+        const set = new Set(
+          (Array.isArray(state.preferences.collapsedColumns) ? state.preferences.collapsedColumns : []).filter((k) =>
+            validKeys.has(k)
+          )
+        );
         if (state.preferences.collapseDone) set.add('done');
         return set;
       }
@@ -3931,7 +4430,6 @@
         const collapsedColumns = [...set];
         const patch = {
           collapsedColumns,
-          collapseBacklog: set.has('backlog'),
           collapseDone: set.has('done'),
         };
         state.preferences = { ...state.preferences, ...patch };
@@ -4263,16 +4761,22 @@
         const container = document.getElementById('overviewView');
         const total = tasks.length;
         const doneCount = tasks.filter((t) => t.status === 'done').length;
-        const reviewCount = tasks.filter((t) => t.status === 'in_review').length;
+        const reviewCount = tasks.filter((t) => t.status === 'review').length;
+        const planPendingCount = tasks.filter((t) => isTaskAwaitingPlan(t)).length;
         const inProgressCount = tasks.filter((t) => t.status === 'in_progress').length;
-        const planReviewCount = tasks.filter((t) => t.status === 'plan_review').length;
-        const todoCount = tasks.filter((t) => t.status === 'todo' || t.status === 'backlog').length;
+        const pendingCount = tasks.filter((t) => t.status === 'pending').length;
         const attentionCount = tasks.filter(
           (t) => t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)
         ).length;
         const donePct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
         // Group tasks by module
+        const isUiCard = (t) =>
+          Array.isArray(t.tags) &&
+          t.tags.some((tag) => {
+            const k = String(tag || '').trim().toLowerCase();
+            return k === 'ui' || k.includes('界面') || k.includes('视觉') || k.includes('样式') || k === 'frontend';
+          });
         const modMap = new Map();
         for (const t of tasks) {
           const rawMod = String(t.module || '').trim();
@@ -4285,10 +4789,11 @@
               filterValue: rawMod || '__UNASSIGNED__',
               total: 0,
               done: 0,
-              inReview: 0,
+              review: 0,
+              reviewReady: 0,
+              reviewUi: 0,
               inProgress: 0,
-              planReview: 0,
-              todo: 0,
+              pending: 0,
               attention: 0,
               lastUpdatedAt: 0,
             };
@@ -4296,10 +4801,14 @@
           }
           bucket.total += 1;
           if (t.status === 'done') bucket.done += 1;
-          else if (t.status === 'in_review') bucket.inReview += 1;
-          else if (t.status === 'in_progress') bucket.inProgress += 1;
-          else if (t.status === 'plan_review') bucket.planReview += 1;
-          else bucket.todo += 1;
+          else if (t.status === 'review') {
+            bucket.review += 1;
+            if (!isTaskAwaitingPlan(t)) {
+              bucket.reviewReady += 1;
+              if (isUiCard(t)) bucket.reviewUi += 1;
+            }
+          } else if (t.status === 'in_progress') bucket.inProgress += 1;
+          else bucket.pending += 1;
           if (t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)) bucket.attention += 1;
           if (Number(t.updatedAt || 0) > bucket.lastUpdatedAt) bucket.lastUpdatedAt = Number(t.updatedAt || 0);
         }
@@ -4307,22 +4816,22 @@
         const modules = [...modMap.values()].sort((a, b) => {
           if (a.key === '__UNASSIGNED__') return 1;
           if (b.key === '__UNASSIGNED__') return -1;
-          const aPending = a.total - a.done;
-          const bPending = b.total - b.done;
-          if ((aPending > 0) !== (bPending > 0)) return aPending > 0 ? -1 : 1;
+          const aOpen = a.total - a.done;
+          const bOpen = b.total - b.done;
+          if ((aOpen > 0) !== (bOpen > 0)) return aOpen > 0 ? -1 : 1;
           return b.total - a.total || a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
         });
 
-        // Priority attention queue (waitingHuman -> plan_review -> in_review -> in_progress)
+        // Priority attention queue (waitingHuman -> plan pending -> review -> in_progress)
         const attentionScore = (t) => {
           if (t.waitingHuman) return 0;
-          if (t.status === 'plan_review') return 1;
-          if (t.status === 'in_review') return 2;
+          if (isTaskAwaitingPlan(t)) return 1;
+          if (t.status === 'review') return 2;
           if (t.status === 'in_progress') return 3;
           return 9;
         };
         const focusTasks = tasks
-          .filter((t) => t.status !== 'done' && (t.waitingHuman || t.status === 'plan_review' || t.status === 'in_review' || t.status === 'in_progress'))
+          .filter((t) => t.status !== 'done' && (t.waitingHuman || t.status === 'review' || t.status === 'in_progress'))
           .sort((a, b) => attentionScore(a) - attentionScore(b) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
           .slice(0, 12);
 
@@ -4361,21 +4870,21 @@
                 <div class="ov-kpi-label"><span>总体完成进度</span><span class="mono-id">${donePct}%</span></div>
                 <div class="ov-kpi-value">${doneCount} <span style="font-size:14px;font-weight:500;color:var(--ag-text-tertiary);">/ ${total}</span></div>
                 <div class="ov-seg-bar">
-                  ${total > 0 ? `<div class="ov-seg-done" style="width:${(doneCount / total) * 100}%"></div><div class="ov-seg-review" style="width:${(reviewCount / total) * 100}%"></div><div class="ov-seg-progress" style="width:${(inProgressCount / total) * 100}%"></div><div class="ov-seg-plan" style="width:${(planReviewCount / total) * 100}%"></div>` : ''}
+                  ${total > 0 ? `<div class="ov-seg-done" style="width:${(doneCount / total) * 100}%"></div><div class="ov-seg-review" style="width:${(reviewCount / total) * 100}%"></div><div class="ov-seg-progress" style="width:${(inProgressCount / total) * 100}%"></div><div class="ov-seg-pending" style="width:${(pendingCount / total) * 100}%"></div>` : ''}
                 </div>
               </div>
               <div class="ov-kpi-card" data-ov-jump-layout="list" data-ov-sort="status_asc">
-                <div class="ov-kpi-label"><span>待验收</span><span class="status-dot dot-in_review"></span></div>
+                <div class="ov-kpi-label"><span>待确认</span><span class="status-dot dot-review"></span></div>
                 <div class="ov-kpi-value" style="color:var(--ag-purple-fg, #a78bfa);">${reviewCount}</div>
-                <div class="ov-kpi-sub">${reviewCount > 0 ? '点击进入列表查看待验收任务' : '暂无待验收任务'}</div>
+                <div class="ov-kpi-sub">${reviewCount > 0 ? (planPendingCount > 0 ? `含 ${planPendingCount} 项方案待确认 · 点击查看` : '点击进入列表查看待确认任务') : '暂无待确认任务'}</div>
               </div>
               <div class="ov-kpi-card" data-ov-jump-layout="kanban">
                 <div class="ov-kpi-label"><span>进行中</span><span class="status-dot dot-in_progress"></span></div>
                 <div class="ov-kpi-value" style="color:var(--ag-info-fg, #60a5fa);">${inProgressCount}</div>
-                <div class="ov-kpi-sub">待确认方案 ${planReviewCount} · 待处理 ${todoCount}</div>
+                <div class="ov-kpi-sub">待处理 ${pendingCount} 项</div>
               </div>
               <div class="ov-kpi-card" data-ov-jump-human="1">
-                <div class="ov-kpi-label"><span>需人工协助 / 阻塞</span><span class="status-dot dot-plan_review"></span></div>
+                <div class="ov-kpi-label"><span>需人工协助 / 阻塞</span><span class="status-dot dot-plan_pending"></span></div>
                 <div class="ov-kpi-value" style="color:${attentionCount > 0 ? 'var(--ag-warn-fg, #fbbf24)' : 'var(--ag-text-primary)'};">${attentionCount}</div>
                 <div class="ov-kpi-sub">${attentionCount > 0 ? '点击快速筛选需人工介入项' : '当前无阻塞或挂起任务'}</div>
               </div>
@@ -4407,24 +4916,27 @@
                                 </div>
                                 <span class="ov-module-pct ${allDone ? 'is-done' : ''}">${allDone ? '✓ 100%' : `${pct}%`}</span>
                               </div>
-                              <div class="ov-seg-bar" title="已完成 ${m.done} · 待验收 ${m.inReview} · 进行中 ${m.inProgress} · 待确认方案 ${m.planReview} · 待处理 ${m.todo}">
+                              <div class="ov-seg-bar" title="已完成 ${m.done} · 待确认 ${m.review} · 进行中 ${m.inProgress} · 待处理 ${m.pending}">
                                 <div class="ov-seg-done" style="width:${(m.done / m.total) * 100}%"></div>
-                                <div class="ov-seg-review" style="width:${(m.inReview / m.total) * 100}%"></div>
+                                <div class="ov-seg-review" style="width:${(m.review / m.total) * 100}%"></div>
                                 <div class="ov-seg-progress" style="width:${(m.inProgress / m.total) * 100}%"></div>
-                                <div class="ov-seg-plan" style="width:${(m.planReview / m.total) * 100}%"></div>
-                                <div class="ov-seg-todo" style="width:${(m.todo / m.total) * 100}%"></div>
+                                <div class="ov-seg-pending" style="width:${(m.pending / m.total) * 100}%"></div>
                               </div>
                               <div class="ov-module-stats">
                                 ${m.done > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-done"></span>完成 ${m.done}</span>` : ''}
-                                ${m.inReview > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-in_review"></span>待验收 ${m.inReview}</span>` : ''}
+                                ${m.review > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-review"></span>待确认 ${m.review}</span>` : ''}
                                 ${m.inProgress > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-in_progress"></span>进行中 ${m.inProgress}</span>` : ''}
-                                ${m.planReview > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-plan_review"></span>待方案 ${m.planReview}</span>` : ''}
-                                ${m.todo > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-todo"></span>待处理 ${m.todo}</span>` : ''}
+                                ${m.pending > 0 ? `<span class="ov-stat-dot"><span class="status-dot dot-pending"></span>待处理 ${m.pending}</span>` : ''}
                                 ${m.attention > 0 ? `<span class="tag tag-warn" style="padding:0 6px;">需关注 ${m.attention}</span>` : ''}
                               </div>
                               <div class="ov-module-foot">
                                 <span>更新于 ${fmtTime(m.lastUpdatedAt)}</span>
-                                <div style="display:flex;gap:6px;">
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                                  ${
+                                    m.reviewReady > 0
+                                      ? `<button type="button" class="btn btn-xs btn-primary" data-ov-complete-module="${esc(m.filterValue)}" data-ov-module-label="${esc(m.label)}" data-ov-review-count="${m.reviewReady}" data-ov-ui-count="${m.reviewUi}" title="一键批量验收并合并该模块下所有待确认任务">一键验收 (${m.reviewReady})</button>`
+                                      : ''
+                                  }
                                   <button type="button" class="btn btn-xs btn-outline" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="kanban">看板</button>
                                   <button type="button" class="btn btn-xs btn-outline" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="list">列表</button>
                                 </div>
@@ -4441,16 +4953,17 @@
             <div class="ov-bottom-grid">
               <div class="ov-panel">
                 <div class="ov-panel-head">
-                  <span>待我关注（待验收 / 待确认方案 / 需协助）</span>
-                  <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">点击直接打开验收</span>
+                  <span>待我关注（待确认 / 进行中 / 需协助）</span>
+                  <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">点击直接打开确认</span>
                 </div>
                 <div class="ov-panel-body">
                   ${
                     focusTasks.length === 0
-                      ? `<div style="padding:20px 10px;font-size:13px;color:var(--ag-text-tertiary);text-align:center;">太棒了，当前没有待验收或挂起任务</div>`
+                      ? `<div style="padding:20px 10px;font-size:13px;color:var(--ag-text-tertiary);text-align:center;">太棒了，当前没有待确认或挂起任务</div>`
                       : focusTasks
                           .map((t) => {
-                            const openTab = t.status === 'in_review' ? 'diff' : t.status === 'plan_review' ? 'plan' : 'overview';
+                            const awaitingPlan = isTaskAwaitingPlan(t);
+                            const openTab = awaitingPlan ? 'plan' : t.status === 'review' ? 'diff' : 'overview';
                             return `
                               <div class="ov-task-row" data-open-task="${esc(t.id)}" data-open-tab="${openTab}">
                                 <div class="ov-task-row-main">
@@ -4460,7 +4973,7 @@
                                 </div>
                                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                                   ${t.waitingHuman ? `<span class="tag tag-warn">需协助</span>` : ''}
-                                  ${renderStatusPillHtml(t.status)}
+                                  ${renderStatusPillHtml(t.status, awaitingPlan)}
                                 </div>
                               </div>
                             `;
@@ -4628,15 +5141,16 @@
         const prioClass = `prio-${t.priority}`;
         const prioText = t.priority === 'urgent' ? '紧急' : t.priority === 'low' ? '低优' : '';
 
+        const awaitingPlan = isTaskAwaitingPlan(t);
         let quickBtn = '';
-        if (t.status === 'todo' && t.dependenciesMet) {
+        if (t.status === 'pending' && t.dependenciesMet) {
           quickBtn = `<button type="button" class="btn btn-outline btn-xs" data-quick-dispatch="${esc(t.id)}">开始执行</button>`;
-        } else if (t.status === 'plan_review') {
+        } else if (awaitingPlan) {
           quickBtn = `<button type="button" class="btn btn-primary btn-xs" data-open-task="${esc(t.id)}" data-open-tab="plan">确认方案</button>`;
-        } else if (t.status === 'in_review') {
-          quickBtn = `<button type="button" class="btn btn-primary btn-xs" data-open-task="${esc(t.id)}" data-open-tab="diff">验收合并</button>`;
+        } else if (t.status === 'review') {
+          quickBtn = `<button type="button" class="btn btn-primary btn-xs" data-quick-complete="${esc(t.id)}" data-has-wt="${t.hasWorktree ? '1' : '0'}" title="${t.hasWorktree ? '一键合并分支并完成验收' : '一键确认完成验收'}">${t.hasWorktree ? '快速合并' : '确认完成'}</button>`;
         } else if (t.status === 'done') {
-          quickBtn = `<button type="button" class="btn btn-outline btn-xs" data-quick-revert="${esc(t.id)}" title="撤回验收并退回待验收列">退回待验收</button>`;
+          quickBtn = `<button type="button" class="btn btn-outline btn-xs" data-quick-revert="${esc(t.id)}" title="撤回验收并退回待确认列">退回待确认</button>`;
         }
 
         const specShort = t.specPath ? t.specPath.split('/').pop() : '';
@@ -4644,7 +5158,11 @@
         const metaParts = [
           showModelPill ? renderModelPillHtml(t) : '',
           t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : '',
-          t.track === 'slow' ? `<span class="tag tag-info">${t.planApproved ? '方案已确认' : '先确认方案'}</span>` : '',
+          awaitingPlan
+            ? `<span class="tag tag-warn">方案待确认</span>`
+            : t.track === 'slow'
+              ? `<span class="tag tag-info">${t.planApproved ? '方案已确认' : '先确认方案'}</span>`
+              : '',
           specShort ? `<span class="tag tag-mono" title="关联规范：${esc(t.specPath)}">${esc(specShort)}</span>` : '',
           t.checklistTotal > 0 ? `<span class="tag">清单 ${esc(t.checklistSummary)}</span>` : '',
           t.cronExpr ? `<span class="tag" title="定时规则：${esc(t.cronExpr)}">定时</span>` : '',
@@ -4732,7 +5250,7 @@
                   <td class="cell-nowrap"><span class="proj-pill">${esc(t.projectName)}</span></td>
                   ${showModelCol ? `<td class="cell-nowrap">${renderModelPillHtml(t)}</td>` : ''}
                   <td class="mono-id cell-nowrap" title="${esc(t.specPath || '')}">${specShort ? esc(specShort) : '—'}</td>
-                  <td class="cell-nowrap">${renderStatusPillHtml(t.status)}</td>
+                  <td class="cell-nowrap">${renderStatusPillHtml(t.status, isTaskAwaitingPlan(t))}</td>
                   <td class="mono-id cell-nowrap">${t.checklistTotal > 0 ? esc(t.checklistSummary) : '—'}</td>
                   <td class="cell-nowrap" style="color:var(--ag-text-tertiary);font-size:12.5px;">${fmtTime(t.createdAt || t.updatedAt)}</td>
                   <td class="cell-nowrap" style="color:var(--ag-text-tertiary);font-size:12.5px;">${fmtTime(t.updatedAt)}</td>
@@ -5144,6 +5662,7 @@
             </div>
           </div>
         `;
+        TaskboardMarkdown.runPostRender(modal);
       }
 
       async function submitComposerTask() {
@@ -5206,8 +5725,38 @@
          Spacious Centered Task Detail Modal (Clear 4-Zone Architecture)
          ===================================================================== */
       async function openTaskModal(taskId, preferredTab = 'overview') {
+        const reqSeq = (state.detailReqSeq || 0) + 1;
+        state.detailReqSeq = reqSeq;
+
+        // 0ms 即时反馈：先展示轻量弹窗骨架，避免 RPC 往返期间像没点到
+        const backdrop = document.getElementById('detailBackdrop');
+        const modal = document.getElementById('detailModal');
+        const summary = state.tasks.find((x) => x.id === taskId);
+        if (backdrop && modal) {
+          modal.innerHTML = `
+            <div class="detail-hero-header">
+              <div class="detail-hero-top">
+                <div class="detail-hero-badges">
+                  <span class="hero-issue-key">${esc(taskId)}</span>
+                  ${summary?.module ? `<span class="module-pill" style="font-size:12px;padding:2px 9px;">${esc(summary.module)}</span>` : ''}
+                  ${summary?.status ? renderStatusPillHtml(summary.status, isTaskAwaitingPlan(summary)) : ''}
+                </div>
+                <div class="detail-hero-actions">
+                  <button type="button" class="btn btn-icon" id="closeDetailBtn" title="关闭 (Esc)">✕</button>
+                </div>
+              </div>
+              <div style="font-size:18px;font-weight:650;color:var(--ag-text-primary);margin-top:8px;">${esc(summary?.title || '正在加载任务详情…')}</div>
+            </div>
+            <div style="padding:36px 24px;text-align:center;color:var(--ag-text-tertiary);font-size:13.5px;">正在加载任务详情…</div>
+          `;
+          backdrop.classList.remove('hidden');
+        }
+
         try {
           const res = await callUiAction('detail', { taskId });
+          if (reqSeq !== state.detailReqSeq) return;
+          if (backdrop && backdrop.classList.contains('hidden')) return;
+
           state.activeTask = res.task;
           if (res.modelCatalog) state.modelCatalog = res.modelCatalog;
           state.detailTab = preferredTab;
@@ -5228,7 +5777,6 @@
             heatmap: defaultExpandArtifacts,
             device: defaultExpandArtifacts,
           };
-          document.getElementById('detailBackdrop').classList.remove('hidden');
           renderDetailModal();
           if (preferredTab === 'diff') {
             loadTaskDiff(taskId);
@@ -5238,6 +5786,8 @@
           }
           if (preferredTab === 'spec') loadTaskSpec();
         } catch (err) {
+          if (reqSeq !== state.detailReqSeq) return;
+          if (backdrop && !state.activeTask) backdrop.classList.add('hidden');
           showToast(err.message || '读取任务详情失败');
         }
       }
@@ -5668,7 +6218,7 @@
 
         /* Header Right Execution Controls (Cleanly integrated into Hero Header!) */
         let headerActionHtml = '';
-        if (t.status === 'todo' || t.status === 'backlog') {
+        if (t.status === 'pending') {
           headerActionHtml = `
             <select id="dispatchSessionSelect" class="ag-select" style="height:34px;max-width:220px;font-size:13px;background-color:var(--tb-control-bg);">
               <option value="">新建独立对话执行</option>
@@ -5679,7 +6229,6 @@
                 )
                 .join('')}
             </select>
-            ${t.status === 'backlog' ? `<button type="button" class="btn btn-outline btn-md" id="btnPromoteTodo">移入待处理</button>` : ''}
             <button type="button" class="btn btn-primary btn-md" id="btnDispatchTask">
               <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px;height:12px;"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
               <span>立即开始执行</span>
@@ -5693,8 +6242,8 @@
           `;
         } else if (t.status === 'done') {
           headerActionHtml = `
-            <button type="button" class="btn btn-outline btn-md" id="btnRevertToReview" title="撤回已完成状态并退回待验收列">
-              退回待验收
+            <button type="button" class="btn btn-outline btn-md" id="btnRevertToReview" title="撤回已完成状态并退回待确认列">
+              退回待确认
             </button>
           `;
         }
@@ -5706,56 +6255,21 @@
             t.worktreeMap.repos.length > 0
         );
 
-        /* Distinct Status Callout Banners for Review & Done States */
-        let calloutBannerHtml = '';
-        if (t.status === 'plan_review') {
-          calloutBannerHtml = `
-            <div class="workflow-callout callout-warn">
-              <div style="font-weight:650;font-size:14.5px;color:var(--ag-text-primary);">修改方案已提交，请确认是否符合预期</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-primary btn-md" id="btnApproveAndRun">确认方案并开始编码</button>
-                <button type="button" class="btn btn-outline btn-md" id="btnApproveOnly">仅确认方案</button>
-                <button type="button" class="btn btn-outline btn-md" id="btnAskPlanRevise">提出修改意见</button>
-              </div>
-            </div>
+        const awaitingPlan = isTaskAwaitingPlan(t);
+
+        /* Compact Workflow Actions in Bottom Modal Footer (zero obstruction in tab bodies) */
+        let footerWorkflowHtml = '';
+        if (awaitingPlan) {
+          footerWorkflowHtml = `
+            <button type="button" class="btn btn-outline btn-md" id="btnAskPlanRevise">提出修改意见</button>
+            <button type="button" class="btn btn-outline btn-md" id="btnApproveOnly">仅确认方案</button>
+            <button type="button" class="btn btn-primary btn-md" id="btnApproveAndRun">确认方案并开始编码</button>
           `;
-        } else if (t.status === 'in_review') {
-          calloutBannerHtml = `
-            <div class="workflow-callout callout-purple">
-              <div style="font-weight:650;font-size:14.5px;color:var(--ag-text-primary);">代码与验证已完成，等待验收${hasActiveWt ? '合并' : ''}</div>
-              <div class="field" style="gap:6px;">
-                <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;cursor:pointer;color:var(--ag-text-primary);">
-                  <input type="checkbox" id="chkAppendLesson" style="width:15px;height:15px;" ${suggestedLesson ? 'checked' : ''} />
-                  <span>验收通过时将本次经验沉淀到项目 <code style="font-family:var(--ag-font-mono);">AGENTS.md</code></span>
-                </label>
-                <input id="lessonInputOnComplete" type="text" class="ag-input ag-input-full" value="${esc(suggestedLesson)}" placeholder="可选：输入一条值得长期复用的架构约定或防踩坑经验…" />
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-primary btn-md" id="btnCompleteMerge">${hasActiveWt ? '合并分支并完成' : '确认完成验收'}</button>
-                ${hasActiveWt ? '<button type="button" class="btn btn-outline btn-md" id="btnCompleteNoMerge">直接标记完成（不合并）</button>' : ''}
-                <button type="button" class="btn btn-outline btn-md" id="btnRejectCode">退回修改</button>
-              </div>
-            </div>
-          `;
-        } else if (t.status === 'done') {
-          const completedBadge = renderCompletedSourceBadgeHtml(t);
-          const completedTimeText = t.completedAt ? fmtTime(t.completedAt) : fmtTime(t.updatedAt);
-          calloutBannerHtml = `
-            <div class="workflow-callout callout-success">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <span style="font-weight:650;font-size:14.5px;color:var(--ag-text-primary);">任务已完成验收</span>
-                  ${completedBadge}
-                  ${completedTimeText ? `<span style="font-size:12.5px;color:var(--ag-text-tertiary);">${esc(completedTimeText)}</span>` : ''}
-                </div>
-                <button type="button" class="btn btn-outline btn-xs" id="btnRevertToReviewBanner">撤回并退回待验收</button>
-              </div>
-              ${
-                t.completedNote
-                  ? `<div style="font-size:13.5px;line-height:1.6;color:var(--ag-text-secondary);">确认备注：${esc(t.completedNote)}</div>`
-                  : ''
-              }
-            </div>
+        } else if (t.status === 'review') {
+          footerWorkflowHtml = `
+            <button type="button" class="btn btn-outline btn-md" id="btnRejectCode">退回修改</button>
+            ${hasActiveWt ? '<button type="button" class="btn btn-outline btn-md" id="btnCompleteNoMerge">标记完成（不合并）</button>' : ''}
+            <button type="button" class="btn btn-primary btn-md" id="btnCompleteMerge">${hasActiveWt ? '合并分支并完成' : '确认完成验收'}</button>
           `;
         }
 
@@ -5818,7 +6332,6 @@
             <div class="detail-split">
               <!-- Left Primary Content Canvas -->
               <div class="detail-main">
-                ${calloutBannerHtml}
                 ${
                   t.waitingHuman
                     ? `<div class="workflow-callout callout-warn">
@@ -6044,7 +6557,6 @@
         } else if (state.detailTab === 'plan') {
           contentHtml = `
             <div class="detail-single-body">
-              ${calloutBannerHtml}
               <div class="section-card">
                 <div class="section-card-head">
                   <div class="section-card-title">
@@ -6222,7 +6734,6 @@
 
           contentHtml = `
             <div class="detail-single-body">
-              ${calloutBannerHtml}
               ${
                 report
                   ? `<div class="section-card">
@@ -6242,7 +6753,14 @@
                            <div style="font-weight:600;font-size:13.5px;margin-bottom:6px;">验证结果与指标</div>
                            <div class="md-view">${renderMarkdownSafe(report.verification)}</div>
                          </div>
-                         ${report.lessonsLearned ? `<div style="font-size:13.5px;color:var(--ag-info-fg);"><strong>提炼经验：</strong>${esc(report.lessonsLearned)}</div>` : ''}
+                         ${
+                           report.lessonsLearned
+                             ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--ag-info-fg);">
+                                  <span><strong>提炼经验：</strong>${esc(report.lessonsLearned)}</span>
+                                  <button type="button" class="btn btn-xs btn-outline" id="btnAppendReportLesson">写入 AGENTS.md</button>
+                                </div>`
+                             : ''
+                         }
                          <div style="font-size:13px;color:var(--ag-text-secondary);"><strong>注意事项：</strong>${esc(report.risks || '无')}</div>
                        </div>
                      </div>`
@@ -6440,7 +6958,8 @@
                 <span class="hero-issue-key" data-copy-text="${esc(t.id)}" data-copy-label="任务编号" title="点击复制任务编号">${esc(t.id)}</span>
                 ${t.module ? `<span class="module-pill" style="font-size:12px;padding:2px 9px;">${esc(t.module)}</span>` : ''}
                 <span class="proj-pill" style="font-size:12.5px;">${esc(t.projectName)}</span>
-                ${renderStatusPillHtml(t.status)}
+                ${renderStatusPillHtml(t.status, awaitingPlan)}
+                ${t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : ''}
                 ${prioBadgeHtml}
                 ${renderModelPillHtml(t)}
                 ${t.tags && t.tags.length > 0 ? renderDomainTagsHtml(t.tags, { maxVisible: 0 }) : ''}
@@ -6484,10 +7003,10 @@
               <button type="button" class="btn btn-danger" id="btnDeleteSingle">删除</button>
               <span style="font-size:12.5px;color:var(--ag-text-tertiary);margin-left:6px;">更新于 ${fmtTime(t.updatedAt)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
               <span id="detailDirtyBadge" class="dirty-indicator ${state.detailDirty ? '' : 'hidden'}">有未保存修改</span>
-              <button type="button" class="btn btn-outline btn-md" id="btnFooterCloseDetail">关闭</button>
               <button type="button" class="btn ${state.detailDirty ? 'btn-primary' : 'btn-outline'} btn-md" id="btnSaveDetail">保存修改 (⌘S)</button>
+              ${footerWorkflowHtml || '<button type="button" class="btn btn-outline btn-md" id="btnFooterCloseDetail">关闭</button>'}
             </div>
           </div>
         `;
@@ -6498,6 +7017,7 @@
           const sideTarget = modal.querySelector('.detail-side');
           if (sideTarget) sideTarget.scrollTop = prevSideScroll;
         }
+        TaskboardMarkdown.runPostRender(modal);
       }
 
       /* =====================================================================
@@ -6901,13 +7421,13 @@
                   <select class="ag-select" data-pref-select="agentCompletePolicy" style="height:34px;">
                     <option value="ui_only" ${p.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅看板人工验收</option>
                     <option value="chat_confirmed" ${(p.agentCompletePolicy || 'chat_confirmed') === 'chat_confirmed' ? 'selected' : ''}>对话确认后允许 Agent 操作（推荐）</option>
-                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>通过后自动验收（fast / 全绿清单）</option>
+                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>通过后自动验收（非 UI 全绿自动完结，UI 留待看图）</option>
                   </select>
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
                     <strong>允许 Agent 自动合并 Worktree 分支</strong>
-                    <span>开启后 Agent 完结独立分支任务时可自动合并清理，遇冲突将保持待验收并标记需人工协助（直连目录不受此限）</span>
+                    <span>开启后 Agent 完结独立分支任务时可自动合并清理，遇冲突将保持待确认并标记需人工协助（直连目录不受此限）</span>
                   </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="allowAgentMergeWorktree" ${p.allowAgentMergeWorktree ? 'checked' : ''} />
@@ -7022,6 +7542,62 @@
                   </select>
                 </div>
               </div>
+              ${(() => {
+                const mdInfo = TaskboardMarkdown.getInfo();
+                return `
+                  <div class="section-header" style="margin-top:20px;">
+                    <div>
+                      <h2>Markdown 渲染与外部扩展</h2>
+                      <p>离线内联引擎，桌面端与远程网页控制均可完整渲染 GFM 并加载外部扩展。</p>
+                    </div>
+                  </div>
+                  <div class="setting-group">
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <strong>当前渲染引擎与内置扩展</strong>
+                        <span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                          <span class="tag tag-info">${esc(mdInfo.engine === 'markdown-it' ? 'markdown-it v14 (离线内联)' : 'Fallback')}</span>
+                          ${mdInfo.builtins.map((b) => `<span class="tag">${esc(b)}</span>`).join('')}
+                        </span>
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <strong>外部扩展目录 (md-extensions)</strong>
+                        <span>将 <code>.js</code> / <code>.css</code> 放入该目录并重新打开看板即可自动加载（支持 <code>window.TaskboardMarkdown.use / registerFence / registerPostRender</code>，文件名前加 <code>_</code> 可临时停用）</span>
+                        ${
+                          mdInfo.dir
+                            ? `<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                 <span class="mono-id copyable-chip" data-copy-text="${esc(mdInfo.dir)}" data-copy-label="扩展目录路径" title="点击复制路径">${esc(mdInfo.dir)}</span>
+                               </div>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <strong>已加载外部扩展 (${mdInfo.externalFiles.length})</strong>
+                        ${
+                          mdInfo.externalFiles.length === 0
+                            ? `<span>当前暂无外部扩展文件。目录内已自动生成 <code>README.md</code> 使用示例。</span>`
+                            : `<div style="display:flex;flex-direction:column;gap:5px;margin-top:4px;">
+                                 ${mdInfo.externalFiles
+                                   .map(
+                                     (f) => `
+                                   <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;">
+                                     <span class="mono-id">${esc(f.name)}</span>
+                                     <span class="tag ${f.status === 'loaded' ? 'tag-success' : 'tag-warn'}">${f.status === 'loaded' ? '已加载' : f.status === 'skipped' ? '已跳过' : '加载异常'}</span>
+                                     ${f.error ? `<span style="color:var(--ag-danger-fg);font-size:12px;">${esc(f.error)}</span>` : ''}
+                                   </div>`
+                                   )
+                                   .join('')}
+                               </div>`
+                        }
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })()}
             </div>
           `;
         } else if (state.settingsTab === 'data') {
@@ -7142,7 +7718,7 @@
 
       async function pollDigestTick() {
         if (state.pollInFlight) return;
-        if (state.dragTaskId) return;
+        if (state.dragTaskId || state.pointerPressed) return;
         if (state.preferences?.autoRefreshBoard === false) return;
         if (document.visibilityState === 'hidden') return;
         if (!state.lastDigest) return;
@@ -7150,6 +7726,7 @@
         state.pollInFlight = true;
         try {
           const res = await callUiAction('poll_digest', {}, 5000);
+          if (state.pointerPressed || state.dragTaskId) return;
           if (res?.digest && res.digest !== state.lastDigest) {
             await silentSyncSnapshot();
           }
@@ -7160,14 +7737,37 @@
       }
 
       function startLiveSyncLoop() {
+        let pointerResetTimer = null;
+        let focusPollTimer = null;
+        window.addEventListener(
+          'pointerdown',
+          () => {
+            state.pointerPressed = true;
+            clearTimeout(pointerResetTimer);
+            pointerResetTimer = setTimeout(() => {
+              state.pointerPressed = false;
+            }, 1500);
+          },
+          true
+        );
+        const clearPointer = () => {
+          state.pointerPressed = false;
+          clearTimeout(pointerResetTimer);
+        };
+        window.addEventListener('pointerup', clearPointer, true);
+        window.addEventListener('pointercancel', clearPointer, true);
+
         setInterval(pollDigestTick, LIVE_POLL_INTERVAL_MS);
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
-            pollDigestTick();
+            clearTimeout(focusPollTimer);
+            focusPollTimer = setTimeout(pollDigestTick, 350);
           }
         });
         window.addEventListener('focus', () => {
-          pollDigestTick();
+          // 延迟 350ms，避免首次点击面板获焦时后台重绘 DOM 吞掉 click 事件
+          clearTimeout(focusPollTimer);
+          focusPollTimer = setTimeout(pollDigestTick, 350);
         });
       }
 
@@ -7457,11 +8057,28 @@
             kind === 'urgent'
               ? { taskIds, operation: 'set_priority', priority: 'urgent' }
               : { taskIds, operation: kind };
-          await callUiAction('batch_op', payload);
+          const prevLabel = btn.textContent;
+          if (kind === 'complete_merge') {
+            btn.disabled = true;
+            btn.textContent = '批量合并中…';
+          }
+          const res = await callUiAction('batch_op', payload);
+          btn.disabled = false;
+          btn.textContent = prevLabel;
           state.selectedIds.clear();
           await refreshSnapshot(true);
-          showToast('批量操作已完成');
+          if (kind === 'complete_merge') {
+            const failCnt = Array.isArray(res?.failed) ? res.failed.length : 0;
+            showToast(
+              failCnt > 0
+                ? `已验收合并 ${res?.completedCount || 0} 项，${failCnt} 项遇冲突已保留待确认`
+                : `已验收合并 ${res?.completedCount || 0} 项任务`
+            );
+          } else {
+            showToast('批量操作已完成');
+          }
         } catch (err) {
+          btn.disabled = false;
           showToast(err.message);
         }
       });
@@ -7477,6 +8094,60 @@
           const sInp = document.getElementById('searchInput');
           if (sInp) sInp.value = '';
           renderBoardOrSettings(false);
+          return;
+        }
+
+        const ovCompleteMod = e.target.closest('[data-ov-complete-module]');
+        if (ovCompleteMod) {
+          e.stopPropagation();
+          const modVal = ovCompleteMod.dataset.ovCompleteModule || '';
+          const modLabel = ovCompleteMod.dataset.ovModuleLabel || modVal;
+          const reviewCount = Number(ovCompleteMod.dataset.ovReviewCount || 0);
+          const uiCount = Number(ovCompleteMod.dataset.ovUiCount || 0);
+          const checkboxes = [];
+          if (uiCount > 0) {
+            checkboxes.push({
+              key: 'excludeUi',
+              label: `跳过带 UI 标签的 ${uiCount} 张任务（保留在「待确认」待看图）`,
+              checked: false,
+            });
+          }
+          const dlg = await openAppDialog({
+            mode: 'confirm',
+            title: `一键验收模块：${modLabel}`,
+            message: `将批量验收模块「${modLabel}」下 ${reviewCount} 张待确认任务，按线性方式依次合并并清理独立分支（若某张卡遇冲突会自动跳过并保留在待确认列）。`,
+            checkboxes,
+            confirmText: `合并并完成 (${reviewCount})`,
+            altText: '仅标记完成（不合并分支）',
+            cancelText: '取消',
+          });
+          if (!dlg.confirmed) return;
+
+          const prevLabel = ovCompleteMod.textContent;
+          ovCompleteMod.disabled = true;
+          ovCompleteMod.textContent = '批量验收中…';
+          try {
+            const res = await callUiAction('complete_module_review', {
+              workspacePath: state.selectedProject,
+              module: modVal,
+              mergeWorktree: dlg.action !== 'alt',
+              excludeUi: Boolean(dlg.options?.excludeUi),
+              forceIncompleteChecklist: true,
+            });
+            await refreshSnapshot(true);
+            const failCnt = Array.isArray(res?.failed) ? res.failed.length : 0;
+            const skipUiText = res?.skippedUiCount > 0 ? `，已保留 ${res.skippedUiCount} 张 UI 卡` : '';
+            if (failCnt > 0) {
+              const firstErr = res.failed[0];
+              showToast(`模块 ${modLabel} 已完成 ${res.completedCount} 张${skipUiText}，${failCnt} 张遇阻（如 ${firstErr.taskId}）`);
+            } else {
+              showToast(`模块 ${modLabel} 已批量验收完成 ${res.completedCount} 张任务${skipUiText}`);
+            }
+          } catch (err) {
+            ovCompleteMod.disabled = false;
+            ovCompleteMod.textContent = prevLabel;
+            showToast(err.message);
+          }
           return;
         }
 
@@ -7568,14 +8239,64 @@
           return;
         }
 
+        const quickComplete = e.target.closest('[data-quick-complete]');
+        if (quickComplete) {
+          e.stopPropagation();
+          const taskId = quickComplete.dataset.quickComplete;
+          const hasWt = quickComplete.dataset.hasWt === '1';
+          const prevLabel = quickComplete.textContent;
+          quickComplete.disabled = true;
+          quickComplete.textContent = hasWt ? '合并中…' : '处理中…';
+          const runComplete = async (forceIncompleteChecklist = false) => {
+            await callUiAction('complete_task', {
+              taskId,
+              mergeWorktree: true,
+              cleanupWorktree: true,
+              appendLessonToAgents: false,
+              lessonText: '',
+              forceIncompleteChecklist,
+            });
+            await refreshSnapshot(true);
+            showToast(hasWt ? `${taskId} 代码已合并，任务完成` : `${taskId} 已确认完成`);
+          };
+          try {
+            await runComplete(false);
+          } catch (err) {
+            if (String(err.message).includes('CHECKLIST_INCOMPLETE_CONFIRM_REQUIRED')) {
+              if (
+                await uiConfirm(`${err.message}\n是否仍要直接完成？`, {
+                  title: '验收清单尚未全部勾选',
+                  confirmText: '仍要直接完成',
+                })
+              ) {
+                try {
+                  await runComplete(true);
+                } catch (err2) {
+                  quickComplete.disabled = false;
+                  quickComplete.textContent = prevLabel;
+                  showToast(err2.message);
+                }
+              } else {
+                quickComplete.disabled = false;
+                quickComplete.textContent = prevLabel;
+              }
+            } else {
+              quickComplete.disabled = false;
+              quickComplete.textContent = prevLabel;
+              showToast(err.message);
+            }
+          }
+          return;
+        }
+
         const quickRevert = e.target.closest('[data-quick-revert]');
         if (quickRevert) {
           e.stopPropagation();
           const taskId = quickRevert.dataset.quickRevert;
           try {
-            await callUiAction('move_status', { taskId, toStatus: 'in_review', revertFromDone: true });
+            await callUiAction('move_status', { taskId, toStatus: 'review', revertFromDone: true });
             await refreshSnapshot(true);
-            showToast(`已撤回验收，${taskId} 退回「待验收」`);
+            showToast(`已撤回验收，${taskId} 退回「待确认」`);
           } catch (err) {
             showToast(err.message);
           }
@@ -8283,6 +9004,29 @@
           return;
         }
 
+        const mdCopyBtn = e.target.closest('[data-md-copy-code]');
+        if (mdCopyBtn) {
+          e.stopPropagation();
+          const codeEl = mdCopyBtn.closest('.md-code-block')?.querySelector('pre code');
+          if (codeEl) {
+            await copyText(codeEl.textContent || '', '代码');
+            const prevLabel = mdCopyBtn.textContent;
+            mdCopyBtn.textContent = '已复制 ✓';
+            setTimeout(() => {
+              mdCopyBtn.textContent = prevLabel;
+            }, 1400);
+          }
+          return;
+        }
+
+        const mdTaskRefBtn = e.target.closest('.md-task-ref[data-open-task]');
+        if (mdTaskRefBtn) {
+          e.stopPropagation();
+          const refId = mdTaskRefBtn.dataset.openTask;
+          if (refId) openTaskModal(refId, 'overview');
+          return;
+        }
+
         const copyBtn = e.target.closest('[data-copy-text]');
         if (copyBtn) {
           copyText(copyBtn.dataset.copyText, copyBtn.dataset.copyLabel || '内容');
@@ -8451,19 +9195,19 @@
           if (e.target.id === 'btnSaveDetail') {
             await saveActiveDetailEdits();
           } else if (e.target.id === 'btnResetStuckTask') {
-            const res = await callUiAction('move_status', { taskId, toStatus: 'todo' });
+            const res = await callUiAction('move_status', { taskId, toStatus: 'pending' });
             state.activeTask = res.task;
             state.detailDirty = false;
             renderDetailModal(true);
             await refreshSnapshot(true);
             showToast('已释放会话锁并重置为待处理');
           } else if (e.target.id === 'btnRevertToReview' || e.target.id === 'btnRevertToReviewBanner') {
-            const res = await callUiAction('move_status', { taskId, toStatus: 'in_review', revertFromDone: true });
+            const res = await callUiAction('move_status', { taskId, toStatus: 'review', revertFromDone: true });
             state.activeTask = res.task;
             state.detailDirty = false;
             renderDetailModal(true);
             await refreshSnapshot(true);
-            showToast(`已撤回验收，${taskId} 退回「待验收」`);
+            showToast(`已撤回验收，${taskId} 退回「待确认」`);
           } else if (e.target.id === 'btnArchiveSingle') {
             await callUiAction('delete_single_task', { taskId, operation: 'archive' });
             document.getElementById('detailBackdrop').classList.add('hidden');
@@ -8496,11 +9240,6 @@
             showToast('已在项目根目录生成 AGENTS.md');
           } else if (e.target.id === 'btnReloadSpec') {
             loadTaskSpec();
-          } else if (e.target.id === 'btnPromoteTodo') {
-            const res = await callUiAction('update_task', { taskId, promoteToTodo: true });
-            state.activeTask = res.task;
-            renderDetailModal(true);
-            await refreshSnapshot(true);
           } else if (e.target.closest('#btnDispatchTask')) {
             const targetConv = document.getElementById('dispatchSessionSelect')?.value || '';
             // Auto-save any modified model / effort / description / prompt before dispatching!
@@ -8566,25 +9305,43 @@
             renderDetailModal(true);
             await refreshSnapshot(true);
             showToast(wakeAgent ? '修改意见已发送并触发继续执行' : '已退回待处理并保存修改意见');
+          } else if (e.target.id === 'btnAppendReportLesson') {
+            const lessonText = String(state.activeTask?.executions?.[0]?.report?.lessonsLearned || state.activeTask?.lessonsNote || '').trim();
+            if (!lessonText) return showToast('当前没有可写入的经验内容');
+            const btn = e.target;
+            btn.disabled = true;
+            try {
+              const res = await callUiAction('append_spec_lesson', {
+                workspacePath: state.activeTask.workspacePath,
+                lessonText,
+                taskId,
+              });
+              btn.textContent = '已写入 ✓';
+              showToast(res?.updated ? '经验已写入项目 AGENTS.md' : 'AGENTS.md 中已包含该条经验');
+            } catch (err) {
+              btn.disabled = false;
+              showToast(err.message);
+            }
           } else if (e.target.id === 'btnCompleteMerge' || e.target.id === 'btnCompleteNoMerge') {
-            const mergeWorktree = e.target.id === 'btnCompleteMerge';
-            const appendLessonToAgents = Boolean(document.getElementById('chkAppendLesson')?.checked);
-            const lessonText = document.getElementById('lessonInputOnComplete')?.value.trim() || '';
+            const btn = e.target;
+            const prevLabel = btn.textContent;
+            const mergeWorktree = btn.id === 'btnCompleteMerge';
+            btn.disabled = true;
+            btn.textContent = mergeWorktree ? '正在合并…' : '处理中…';
             const doComplete = async (forceIncompleteChecklist = false) => {
               const res = await callUiAction('complete_task', {
                 taskId,
                 mergeWorktree,
                 cleanupWorktree: true,
-                appendLessonToAgents,
-                lessonText,
+                appendLessonToAgents: false,
+                lessonText: '',
                 forceIncompleteChecklist,
               });
               state.activeTask = null;
               state.detailDirty = false;
               document.getElementById('detailBackdrop').classList.add('hidden');
               await refreshSnapshot(true);
-              const specMsg = res.specSyncOutcome?.updated ? '，经验已写入 AGENTS.md' : '';
-              showToast(`${mergeWorktree ? '代码已合并，任务完成' : '任务已标记完成'}${specMsg}`);
+              showToast(mergeWorktree ? '代码已合并，任务完成' : '任务已标记完成');
             };
             try {
               await doComplete(false);
@@ -8596,9 +9353,20 @@
                     confirmText: '仍要直接完成',
                   })
                 ) {
-                  await doComplete(true);
+                  try {
+                    await doComplete(true);
+                  } catch (err2) {
+                    btn.disabled = false;
+                    btn.textContent = prevLabel;
+                    showToast(err2.message);
+                  }
+                } else {
+                  btn.disabled = false;
+                  btn.textContent = prevLabel;
                 }
               } else {
+                btn.disabled = false;
+                btn.textContent = prevLabel;
                 showToast(err.message);
               }
             }
@@ -8736,8 +9504,40 @@
         }
       });
 
+      /* Global Markdown Code Copy & Settings Copy Chip Fallback */
+      document.addEventListener('click', async (e) => {
+        if (e.target.closest('#detailModal')) return;
+        const mdCopyBtn = e.target.closest('[data-md-copy-code]');
+        if (mdCopyBtn) {
+          e.stopPropagation();
+          const codeEl = mdCopyBtn.closest('.md-code-block')?.querySelector('pre code');
+          if (codeEl) {
+            await copyText(codeEl.textContent || '', '代码');
+            const prevLabel = mdCopyBtn.textContent;
+            mdCopyBtn.textContent = '已复制 ✓';
+            setTimeout(() => {
+              mdCopyBtn.textContent = prevLabel;
+            }, 1400);
+          }
+          return;
+        }
+        const mdTaskRefBtn = e.target.closest('.md-task-ref[data-open-task]');
+        if (mdTaskRefBtn) {
+          e.stopPropagation();
+          const refId = mdTaskRefBtn.dataset.openTask;
+          if (refId) openTaskModal(refId, 'overview');
+          return;
+        }
+        const copyChip = e.target.closest('#settingsContent [data-copy-text]');
+        if (copyChip) {
+          e.stopPropagation();
+          await copyText(copyChip.dataset.copyText || '', copyChip.dataset.copyLabel || '路径');
+        }
+      });
+
       bootstrap();
     })();
   </script>
+  <!--TB_MD_EXTERNAL_SCRIPTS-->
 </body>
 </html>

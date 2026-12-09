@@ -90,9 +90,9 @@ function handleSessionStart(db, input, prefs) {
   const counts = db
     .prepare(
       `SELECT
-         SUM(CASE WHEN status = 'todo' THEN 1 ELSE 0 END) AS todo_cnt,
-         SUM(CASE WHEN status = 'plan_review' THEN 1 ELSE 0 END) AS plan_cnt,
-         SUM(CASE WHEN status = 'in_review' THEN 1 ELSE 0 END) AS review_cnt,
+         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_cnt,
+         SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS progress_cnt,
+         SUM(CASE WHEN status = 'review' THEN 1 ELSE 0 END) AS review_cnt,
          SUM(CASE WHEN waiting_human = 1 AND status NOT IN ('done', 'archived') THEN 1 ELSE 0 END) AS human_cnt
        FROM tasks
        WHERE workspace_path = ?`
@@ -100,8 +100,8 @@ function handleSessionStart(db, input, prefs) {
     .get(ws);
 
   const totalRelevant =
-    Number(counts?.todo_cnt || 0) +
-    Number(counts?.plan_cnt || 0) +
+    Number(counts?.pending_cnt || 0) +
+    Number(counts?.progress_cnt || 0) +
     Number(counts?.review_cnt || 0) +
     Number(counts?.human_cnt || 0);
 
@@ -110,7 +110,7 @@ function handleSessionStart(db, input, prefs) {
   }
 
   const msg =
-    `[Taskboard] 当前项目 (${path.basename(ws)})：待办 ${counts.todo_cnt || 0} · 待确认方案 ${counts.plan_cnt || 0} · 待验收 ${counts.review_cnt || 0} · 需人工协助 ${counts.human_cnt || 0}。` +
+    `[Taskboard] 当前项目 (${path.basename(ws)})：待处理 ${counts.pending_cnt || 0} · 进行中 ${counts.progress_cnt || 0} · 待确认 ${counts.review_cnt || 0} · 需人工协助 ${counts.human_cnt || 0}。` +
     ' 可使用 /task 或 taskboard_create 创建任务，用 taskboard_claim 认领执行。';
 
   return reply({
@@ -239,7 +239,7 @@ function handleStopGate(db, input, prefs) {
 
   if (prefs.autoCaptureSessions && heldTask.target_conversation_id === convId && !heldTask.worktree_map_json) {
     db.prepare(
-      "UPDATE tasks SET status = 'in_review', active_conversation_id = NULL, version = version + 1, updated_at = ? WHERE id = ?"
+      "UPDATE tasks SET status = 'review', active_conversation_id = NULL, version = version + 1, updated_at = ? WHERE id = ?"
     ).run(Date.now(), heldTask.id);
     return reply({ decision: 'allow' });
   }

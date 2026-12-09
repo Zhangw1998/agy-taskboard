@@ -8,6 +8,7 @@ import {
   DEFAULT_TAG_CATALOG,
   inferTaskModule,
   normalizeModuleName,
+  normalizeTaskStatus,
   TAG_COLOR_KEYS,
   withTransaction,
   wouldCreateCycle,
@@ -63,14 +64,16 @@ const VALID_SORT_MODES = new Set([
 ]);
 const VALID_COMPLETED_SOURCES = new Set(['ui', 'agent_confirmed', 'agent_auto']);
 const VALID_STATUSES = new Set([
-  'backlog',
-  'plan_review',
-  'todo',
+  'pending',
   'in_progress',
-  'in_review',
+  'review',
   'done',
   'archived',
 ]);
+
+function isAwaitingPlanApproval(row) {
+  return String(row?.status || '') === 'review' && Boolean(row?.plan_markdown) && !Number(row?.plan_approved);
+}
 
 const VALID_TAG_COLORS = new Set(TAG_COLOR_KEYS);
 const MAX_TAGS_PER_TASK = 6;
@@ -996,7 +999,7 @@ export function checkDependenciesMet(db, taskId) {
   const prefs = getPreferences(db);
   const rows = db
     .prepare(
-      `SELECT t.id, t.title, t.status
+      `SELECT t.id, t.title, t.status, t.track, t.plan_approved
        FROM task_dependencies d
        JOIN tasks t ON t.id = d.depends_on_id
        WHERE d.task_id = ?`
@@ -1008,7 +1011,13 @@ export function checkDependenciesMet(db, taskId) {
     return { met: true, blockers: [], allDeps };
   }
 
-  const blockers = allDeps.filter((r) => r.status !== 'in_review' && r.status !== 'done');
+  const blockers = rows
+    .filter(
+      (r) =>
+        r.status !== 'done' &&
+        !(r.status === 'review' && !(r.track === 'slow' && !Number(r.plan_approved)))
+    )
+    .map((r) => ({ id: String(r.id), title: String(r.title), status: String(r.status) }));
   return { met: blockers.length === 0, blockers, allDeps };
 }
 
@@ -1109,9 +1118,9 @@ export function createTask(db, input) {
   if (!VALID_ISOLATION.has(isolationMode)) {
     throw new BoardError('INVALID_INPUT', `不支持的代码目录策略：${isolationMode}`);
   }
-  const initialStatus = input.status || 'todo';
-  if (!['backlog', 'todo'].includes(initialStatus)) {
-    throw new BoardError('INVALID_INPUT', '新建任务的初始状态仅支持 backlog 或 todo。');
+  const initialStatus = input.status ? normalizeTaskStatus(input.status, '') : 'pending';
+  if (initialStatus !== 'pending') {
+    throw new BoardError('INVALID_INPUT', '新建任务的初始状态仅支持 pending（兼容旧别名 todo / backlog）。');
   }
   const cronPolicy = input.cronPolicy || 'spawn_next';
   if (!VALID_CRON_POLICIES.has(cronPolicy)) {
@@ -1195,11 +1204,12 @@ export function listTasks(db, filter = {}) {
     }
   }
   if (filter.status) {
-    if (!VALID_STATUSES.has(filter.status)) {
+    const normStatus = normalizeTaskStatus(filter.status, '');
+    if (!VALID_STATUSES.has(normStatus)) {
       throw new BoardError('INVALID_INPUT', `不支持的状态筛选：${filter.status}`);
     }
     clauses.push('status = ?');
-    params.push(filter.status);
+    params.push(normStatus);
   } else if (!filter.includeArchived) {
     clauses.push("status != 'archived'");
   }
@@ -1223,7 +1233,7 @@ export function listTasks(db, filter = {}) {
     if (rawMod === '__UNASSIGNED__') {
       clauses.push("COALESCE(module, '') = ''");
     } else {
-      clauses.push("LOWER(COALESCE(module, '')) = LOWER(?)");
+      clauses.push('LOWER(COALESCE(module, \'\')) = LOWER(?)');
       params.push(normalizeModuleName(rawMod));
     }
   }
@@ -1292,6 +1302,7 @@ export function listTasks(db, filter = {}) {
         hasWorktree: hasActiveWorktreeMap(row.worktree_map_json),
         planApproved: Boolean(row.plan_approved),
         hasPlan: Boolean(row.plan_markdown),
+        awaitingPlanApproval: isAwaitingPlanApproval(row),
         checklistChecked: checkedCount,
         checklistTotal: checklist.length,
         checklistSummary: `${checkedCount}/${checklist.length}`,
@@ -1400,6 +1411,7 @@ export function getTaskDetail(db, taskId) {
     worktreeMap: row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null,
     planMarkdown: row.plan_markdown,
     planApproved: Boolean(row.plan_approved),
+    awaitingPlanApproval: isAwaitingPlanApproval(row),
     checklist: JSON.parse(String(row.dod_json || '[]')),
     waitingHuman: row.waiting_human === null ? null : Boolean(row.waiting_human),
     waitingReason: row.waiting_reason,
@@ -1507,7 +1519,8 @@ export function updateTask(db, input) {
         : row.cron_expr;
 
     const actor = input.actor === 'ui' ? 'ui' : 'agent';
-    if (actor !== 'ui' && input.status === 'done') {
+    const normalizedInputStatus = input.status !== undefined ? normalizeTaskStatus(input.status, '') : undefined;
+    if (actor !== 'ui' && normalizedInputStatus === 'done') {
       throw new BoardError(
         'USE_COMPLETE_TOOL',
         '禁止通过 taskboard_update 直接将任务标记为 done。请使用 taskboard_complete 走完整验收闭环（或在看板 UI 中确认验收）。'
@@ -1523,8 +1536,8 @@ export function updateTask(db, input) {
     let nextCompletedNote = row.completed_note || null;
     let nextCompletedAt = row.completed_at || null;
 
-    if (input.status !== undefined && VALID_STATUSES.has(input.status)) {
-      nextStatus = String(input.status);
+    if (normalizedInputStatus && VALID_STATUSES.has(normalizedInputStatus)) {
+      nextStatus = normalizedInputStatus;
       if (row.status === 'in_progress' && nextStatus !== 'in_progress') {
         nextActiveConv = null;
         db.prepare(
@@ -1542,8 +1555,6 @@ export function updateTask(db, input) {
         nextCompletedNote = null;
         nextCompletedAt = null;
       }
-    } else if (input.promoteToTodo && nextStatus === 'backlog') {
-      nextStatus = 'todo';
     }
 
     let checklistJson = String(row.dod_json);
@@ -1617,9 +1628,9 @@ export function updateTask(db, input) {
  */
 export function uiMoveTaskStatus(db, input) {
   const taskId = String(input.taskId || '').trim();
-  const toStatus = String(input.toStatus || '').trim();
+  const toStatus = normalizeTaskStatus(input.toStatus, '');
   if (!VALID_STATUSES.has(toStatus)) {
-    throw new BoardError('INVALID_INPUT', `不支持的目标状态：${toStatus}`);
+    throw new BoardError('INVALID_INPUT', `不支持的目标状态：${input.toStatus}`);
   }
 
   return withTransaction(db, () => {
@@ -1656,7 +1667,7 @@ export function uiMoveTaskStatus(db, input) {
       completedSource = null;
       completedNote = null;
       completedAt = null;
-      if (toStatus === 'in_review' || input.revertFromDone) {
+      if (toStatus === 'review' || input.revertFromDone) {
         const reason = String(input.reason || '').trim();
         db.prepare(
           `INSERT INTO comments (id, task_id, author, body, delivered, created_at)
@@ -1664,7 +1675,7 @@ export function uiMoveTaskStatus(db, input) {
         ).run(
           makeShortId('c'),
           taskId,
-          `【撤回验收】已将任务从「已完成」退回至「${toStatus === 'in_review' ? '待验收' : toStatus}」${reason ? `：${reason}` : ''}。`,
+          `【撤回验收】已将任务从「已完成」退回至「${toStatus === 'review' ? '待确认' : toStatus}」${reason ? `：${reason}` : ''}。`,
           now
         );
       }
@@ -1893,7 +1904,7 @@ export function submitPlan(db, input) {
       `UPDATE tasks
        SET plan_markdown = ?,
            plan_approved = 0,
-           status = 'plan_review',
+           status = 'review',
            active_conversation_id = NULL,
            version = version + 1,
            updated_at = ?
@@ -2062,12 +2073,12 @@ export function submitExecutionReport(db, input, options = {}) {
     }
 
     let spawnedNextTaskId = null;
-    let nextStatus = 'in_review';
+    let nextStatus = 'review';
     let nextCronExpr = row.cron_expr;
 
     if (row.cron_expr) {
       if (row.cron_policy === 'reset_todo') {
-        nextStatus = 'todo';
+        nextStatus = 'pending';
       } else {
         nextCronExpr = null;
         const resetChecklist = JSON.parse(String(row.dod_json || '[]')).map((d) => ({
@@ -2169,7 +2180,7 @@ export function uiApprovePlan(db, input) {
     const now = Date.now();
     db.prepare(
       `UPDATE tasks
-       SET plan_approved = 1, status = 'todo', version = version + 1, updated_at = ?
+       SET plan_approved = 1, status = 'pending', version = version + 1, updated_at = ?
        WHERE id = ?`
     ).run(now, taskId);
 
@@ -2231,7 +2242,7 @@ export function uiCompleteTask(db, input, options = {}) {
       if (mergeOutcome.conflicts.length > 0) {
         throw new BoardError(
           'MERGE_CONFLICT',
-          `合并存在冲突或主目录有未提交修改，任务保持待验收状态：${mergeOutcome.conflicts.map((c) => `${c.repo}: ${c.reason}`).join('; ')}`,
+          `合并存在冲突或主目录有未提交修改，任务保持待确认状态：${mergeOutcome.conflicts.map((c) => `${c.repo}: ${c.reason}`).join('; ')}`,
           { conflicts: mergeOutcome.conflicts }
         );
       }
@@ -2325,19 +2336,19 @@ export function agentApprovePlan(db, input) {
     if (!row.plan_markdown) {
       throw new BoardError('INVALID_STATE', '该任务尚无已提交的修改方案，请先调用 taskboard_submit_plan。');
     }
-    if (row.plan_approved && row.status !== 'plan_review') {
+    if (Number(row.plan_approved)) {
       throw new BoardError('ALREADY_APPROVED', `任务 ${taskId} 的修改方案已确认（当前状态：${row.status}）。`);
     }
-    if (row.status !== 'plan_review' && !(row.status === 'in_progress' && !row.plan_approved)) {
+    if (row.status !== 'review' && row.status !== 'in_progress') {
       throw new BoardError(
         'INVALID_STATE',
-        `仅「待确认方案」(plan_review) 状态的任务可批准方案（当前状态：${row.status}）。`
+        `仅「待确认」(review) 或「进行中」(in_progress) 且方案未确认的任务可批准方案（当前状态：${row.status}）。`
       );
     }
 
     const now = Date.now();
     const effectiveNote = rawNote || '满足自动确认策略，批准修改方案';
-    const nextStatus = row.status === 'in_progress' ? 'in_progress' : 'todo';
+    const nextStatus = row.status === 'in_progress' ? 'in_progress' : 'pending';
 
     db.prepare(
       `UPDATE tasks
@@ -2394,10 +2405,16 @@ export function agentCompleteTask(db, input, options = {}) {
   if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
   assertVersion(Number(row.version), input.ifVersion, taskId);
 
-  if (row.status !== 'in_review') {
+  if (row.status !== 'review') {
     throw new BoardError(
       'INVALID_STATE',
-      `仅「待验收」(in_review) 状态的任务可由 Agent 调用 taskboard_complete（当前状态：${row.status}）。请先完成验证并调用 taskboard_submit_report。`
+      `仅「待确认」(review) 状态的任务可由 Agent 调用 taskboard_complete（当前状态：${row.status}）。请先完成验证并调用 taskboard_submit_report。`
+    );
+  }
+  if (row.track === 'slow' && !Number(row.plan_approved)) {
+    throw new BoardError(
+      'PLAN_NOT_APPROVED',
+      '该任务当前处于「方案待确认」阶段，尚未批准方案并完成代码执行，请先调用 taskboard_approve_plan 或由用户在看板确认方案。'
     );
   }
 
@@ -2429,12 +2446,17 @@ export function agentCompleteTask(db, input, options = {}) {
     if (rawNote.length >= 2) {
       completedSource = 'agent_confirmed';
       effectiveNote = rawNote;
+    } else if (isUiTaggedTask(row.tags_json)) {
+      throw new BoardError(
+        'UI_HUMAN_REVIEW_REQUIRED',
+        '当前任务带有 UI 标签，自动验收模式下仍保留在「待确认」列等待人工看图或交互确认（若用户已在对话中明确确认视觉效果，请传入 confirmationNote 后再调用 taskboard_complete）。'
+      );
     } else if (row.track === 'fast' || checklist.length > 0) {
       completedSource = 'agent_auto';
       effectiveNote =
         checklist.length > 0
-          ? `自动验收通过（执行报告已提交，${checklist.length}/${checklist.length} 项验收清单全部勾选）`
-          : '自动验收通过（fast 任务执行报告与验证均已通过）';
+          ? `自动验收通过（非 UI 任务，执行报告已提交且 ${checklist.length}/${checklist.length} 项验收清单全绿）`
+          : '自动验收通过（非 UI 任务，执行报告与验证均已通过）';
     } else {
       throw new BoardError(
         'CONFIRMATION_NOTE_REQUIRED',
@@ -2465,12 +2487,12 @@ export function agentCompleteTask(db, input, options = {}) {
 
     if (mergeOutcome.conflicts.length > 0) {
       const conflictSummary = mergeOutcome.conflicts.map((c) => `${c.repo}: ${c.reason}`).join('; ');
-      const waitingReason = `Agent 自动合并分支遇冲突，已保持待验收状态，请人工处理：${conflictSummary}`;
+      const waitingReason = `Agent 自动合并分支遇冲突，已保持待确认状态，请人工处理：${conflictSummary}`;
       const conflictNow = Date.now();
       withTransaction(db, () => {
         db.prepare(
           `UPDATE tasks
-           SET status = 'in_review',
+           SET status = 'review',
                waiting_human = 1,
                waiting_reason = ?,
                active_conversation_id = NULL,
@@ -2574,7 +2596,7 @@ export function uiRejectWithFeedback(db, input) {
     }
 
     const now = Date.now();
-    const wasPlanReview = row.status === 'plan_review';
+    const wasPlanReview = isAwaitingPlanApproval(row);
 
     db.prepare(
       `INSERT INTO comments (id, task_id, author, body, delivered, created_at)
@@ -2587,7 +2609,7 @@ export function uiRejectWithFeedback(db, input) {
 
     db.prepare(
       `UPDATE tasks
-       SET status = 'todo',
+       SET status = 'pending',
            description = ?,
            plan_approved = CASE WHEN ? THEN 0 ELSE plan_approved END,
            active_conversation_id = NULL,
@@ -2635,10 +2657,134 @@ export function uiRejectWithFeedback(db, input) {
   });
 }
 
-export function uiBatchOperate(db, input) {
+function uiCompleteTaskIdsSequentially(db, taskIds, opts = {}, extraOptions = {}) {
+  const mergeWorktree = opts.mergeWorktree !== false;
+  const forceIncompleteChecklist = opts.forceIncompleteChecklist !== false;
+  const confirmationNote = String(opts.confirmationNote || '').trim();
+  const completedIds = [];
+  const skippedIds = [];
+  const failed = [];
+
+  for (const id of taskIds) {
+    const row = db.prepare('SELECT id, title, status, plan_markdown, plan_approved FROM tasks WHERE id = ?').get(id);
+    if (!row || row.status === 'done' || row.status === 'archived' || isAwaitingPlanApproval(row)) {
+      skippedIds.push(id);
+      continue;
+    }
+    try {
+      uiCompleteTask(
+        db,
+        {
+          taskId: id,
+          mergeWorktree,
+          cleanupWorktree: true,
+          forceIncompleteChecklist,
+          confirmationNote: confirmationNote || (mergeWorktree ? '批量验收并合并分支' : '批量标记完成（不合并）'),
+        },
+        extraOptions
+      );
+      completedIds.push(id);
+    } catch (err) {
+      failed.push({
+        taskId: id,
+        title: String(row.title || ''),
+        code: err?.code || 'COMPLETE_ERROR',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return {
+    affected: completedIds.length,
+    completedCount: completedIds.length,
+    completedIds,
+    skippedIds,
+    failed,
+  };
+}
+
+export function uiCompleteModuleReviewTasks(db, input = {}, options = {}) {
+  const rawModule = String(input.module ?? '').trim();
+  if (!rawModule) {
+    throw new BoardError('INVALID_INPUT', '请指定要批量验收的模块名称。');
+  }
+  const clauses = ["status = 'review'"];
+  const params = [];
+
+  if (input.workspacePath && input.workspacePath !== '__ALL__') {
+    const resolved = resolveWorkspaceForSession(db, input.workspacePath, input.conversationId);
+    if (resolved) {
+      clauses.push('workspace_path = ?');
+      params.push(path.resolve(resolved));
+    }
+  }
+
+  if (rawModule === '__UNASSIGNED__') {
+    clauses.push("COALESCE(module, '') = ''");
+  } else {
+    clauses.push("LOWER(COALESCE(module, '')) = LOWER(?)");
+    params.push(normalizeModuleName(rawModule));
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT id, title, status, plan_markdown, plan_approved, tags_json
+       FROM tasks
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY created_at ASC, id ASC`
+    )
+    .all(...params);
+
+  const excludeUi = Boolean(input.excludeUi);
+  const candidateIds = [];
+  let skippedUiCount = 0;
+
+  for (const row of rows) {
+    if (isAwaitingPlanApproval(row)) continue;
+    if (excludeUi && isUiTaggedTask(row.tags_json)) {
+      skippedUiCount += 1;
+      continue;
+    }
+    candidateIds.push(String(row.id));
+  }
+
+  const label = rawModule === '__UNASSIGNED__' ? '未分组' : rawModule;
+  const mergeWorktree = input.mergeWorktree !== false;
+  const batchRes = uiCompleteTaskIdsSequentially(
+    db,
+    candidateIds,
+    {
+      mergeWorktree,
+      forceIncompleteChecklist: input.forceIncompleteChecklist !== false,
+      confirmationNote: `按模块一键批量验收（${label}${mergeWorktree ? '，合并分支' : '，不合并'}）`,
+    },
+    options
+  );
+
+  return {
+    module: label,
+    totalMatched: candidateIds.length,
+    skippedUiCount,
+    ...batchRes,
+  };
+}
+
+export function uiBatchOperate(db, input, options = {}) {
   const ids = Array.isArray(input.taskIds) ? input.taskIds.map(String) : [];
   if (ids.length === 0) return { affected: 0 };
   const op = String(input.operation || '');
+  if (op === 'complete_merge' || op === 'complete_no_merge') {
+    return uiCompleteTaskIdsSequentially(
+      db,
+      ids,
+      {
+        mergeWorktree: op === 'complete_merge',
+        forceIncompleteChecklist: true,
+        confirmationNote: op === 'complete_merge' ? '看板批量勾选一键验收合并' : '看板批量勾选直接标记完成',
+      },
+      options
+    );
+  }
   const now = Date.now();
 
   return withTransaction(db, () => {
@@ -2647,7 +2793,8 @@ export function uiBatchOperate(db, input) {
       const row = db.prepare('SELECT id, status FROM tasks WHERE id = ?').get(id);
       if (!row) continue;
 
-      if (row.status === 'in_progress' && (op === 'archive' || op === 'delete' || op === 'move_todo')) {
+      const isMovePending = op === 'move_pending' || op === 'move_todo';
+      if (row.status === 'in_progress' && (op === 'archive' || op === 'delete' || isMovePending)) {
         db.prepare(
           "UPDATE executions SET state = 'canceled', finished_at = ? WHERE task_id = ? AND state = 'running'"
         ).run(now, id);
@@ -2669,9 +2816,9 @@ export function uiBatchOperate(db, input) {
           id
         );
         affected += 1;
-      } else if (op === 'move_todo') {
+      } else if (isMovePending) {
         db.prepare(
-          "UPDATE tasks SET status = 'todo', active_conversation_id = NULL, version = version + 1, updated_at = ? WHERE id = ?"
+          "UPDATE tasks SET status = 'pending', active_conversation_id = NULL, version = version + 1, updated_at = ? WHERE id = ?"
         ).run(now, id);
         affected += 1;
       }
@@ -2868,7 +3015,7 @@ export function importFullBackup(db, payload, options = {}) {
         VALID_MODEL_TIERS.has(t.model_tier) ? t.model_tier : 'inherit',
         t.model_name || '',
         normalizeEffortValue(t.reasoning_effort || 'auto'),
-        t.status || 'todo',
+        normalizeTaskStatus(t.status, 'pending'),
         t.priority || 'normal',
         t.isolation_mode || 'worktree',
         t.branch_name || null,
@@ -3083,7 +3230,7 @@ export function backfillArchivedDiffSnapshots(db, options = {}) {
   const assetsDir = options.assetsDir;
   if (!assetsDir) return { total: 0, archived: 0, skipped: 0, missing: 0 };
   const rows = db
-    .prepare("SELECT id, workspace_path, worktree_map_json FROM tasks WHERE status IN ('in_review', 'done') ORDER BY updated_at DESC")
+    .prepare("SELECT id, workspace_path, worktree_map_json FROM tasks WHERE status IN ('review', 'done') ORDER BY updated_at DESC")
     .all();
   let archived = 0;
   let skipped = 0;

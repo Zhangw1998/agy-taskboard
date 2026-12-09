@@ -37,6 +37,7 @@ import {
   submitPlan,
   uiApprovePlan,
   uiBatchOperate,
+  uiCompleteModuleReviewTasks,
   uiCompleteTask,
   uiDeleteOrArchiveTask,
   uiMoveTaskStatus,
@@ -50,6 +51,7 @@ import { discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_RESOURCE_URI = 'ui://taskboard/app.html';
 const UI_HTML_PATH = path.join(__dirname, 'ui', 'app.html');
+const UI_VENDOR_MD_PATH = path.join(__dirname, 'ui', 'vendor', 'markdown-it.min.js');
 
 function parseCliDataDir() {
   const idx = process.argv.indexOf('--data-dir');
@@ -60,7 +62,153 @@ function parseCliDataDir() {
 }
 
 const DATA_DIR = resolveDataDir({ explicitDir: parseCliDataDir(), persistPointer: true });
+const MD_EXTENSIONS_DIR = path.join(DATA_DIR, 'md-extensions');
 const { db, assetsDir: ASSETS_DIR } = openBoardDb(DATA_DIR);
+
+const MD_EXT_README = `# Taskboard 外部 Markdown 扩展目录
+
+放入此目录的 \`.js\` 与 \`.css\` 文件会在打开 Taskboard 看板时自动安全内联加载（离线与远程控制均可用）。
+如需临时停用某个扩展，只需在文件名前加下划线（如 \`_my-ext.js\`）或改为 \`.disabled.js\`。
+
+## 可用全局 API：\`window.TaskboardMarkdown\`
+
+\`\`\`js
+// 1. 接入标准 markdown-it 插件
+window.TaskboardMarkdown.use(myMarkdownItPlugin, { /* options */ });
+
+// 2. 自定义围栏代码块渲染器（例如 \`\`\`callout 或 \`\`\`mermaid）
+window.TaskboardMarkdown.registerFence('callout', ({ code, info, esc }) => {
+  return '<div class="md-alert md-alert-tip"><div class="md-alert-title">自定义块</div><p>' + esc(code) + '</p></div>';
+});
+
+// 3. DOM 渲染后异步钩子（例如图表/公式二次渲染）
+window.TaskboardMarkdown.registerPostRender((rootEl) => {
+  // 对 rootEl 内的特定节点做增强处理
+});
+
+// 4. 注入配套样式
+window.TaskboardMarkdown.registerStyle('.my-ext-badge { color: #38bdf8; }');
+\`\`\`
+`;
+
+function ensureMdExtensionsDir() {
+  try {
+    fs.mkdirSync(MD_EXTENSIONS_DIR, { recursive: true });
+    const readmePath = path.join(MD_EXTENSIONS_DIR, 'README.md');
+    if (!fs.existsSync(readmePath)) {
+      fs.writeFileSync(readmePath, MD_EXT_README, 'utf8');
+    }
+  } catch {}
+}
+
+function escapeInlineScript(js) {
+  return String(js || '').replace(/<\/script/gi, '<\\/script');
+}
+
+function escapeInlineStyle(css) {
+  return String(css || '').replace(/<\/style/gi, '<\\/style');
+}
+
+function loadExternalMdExtensions() {
+  ensureMdExtensionsDir();
+  const cssBlocks = [];
+  const jsBlocks = [];
+  const files = [];
+  const MAX_EXT_BYTES = 2 * 1024 * 1024;
+  try {
+    const entries = fs.readdirSync(MD_EXTENSIONS_DIR, { withFileTypes: true });
+    const sorted = entries
+      .filter((ent) => ent.isFile())
+      .map((ent) => ent.name)
+      .filter((name) => !name.startsWith('.') && !name.startsWith('_') && !name.endsWith('.disabled.js') && !name.endsWith('.disabled.css'))
+      .sort((a, b) => a.localeCompare(b));
+    for (const name of sorted) {
+      const ext = path.extname(name).toLowerCase();
+      if (ext !== '.js' && ext !== '.css') continue;
+      const fullPath = path.join(MD_EXTENSIONS_DIR, name);
+      try {
+        const st = fs.statSync(fullPath);
+        if (st.size > MAX_EXT_BYTES) {
+          files.push({ name, type: ext.slice(1), bytes: st.size, skipped: '文件超过 2MB 上限' });
+          continue;
+        }
+        const content = fs.readFileSync(fullPath, 'utf8');
+        files.push({ name, type: ext.slice(1), bytes: st.size });
+        if (ext === '.css') {
+          cssBlocks.push({ name, content });
+        } else {
+          jsBlocks.push({ name, content });
+        }
+      } catch (err) {
+        files.push({ name, type: ext.slice(1), bytes: 0, skipped: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  } catch {}
+  return { dir: MD_EXTENSIONS_DIR, cssBlocks, jsBlocks, files };
+}
+
+export function assembleUiHtml() {
+  let html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+  let vendorMdJs = '';
+  try {
+    if (fs.existsSync(UI_VENDOR_MD_PATH)) {
+      vendorMdJs = fs.readFileSync(UI_VENDOR_MD_PATH, 'utf8');
+    }
+  } catch {}
+
+  const extBundle = loadExternalMdExtensions();
+  const metaJson = escapeInlineScript(
+    JSON.stringify({
+      engine: vendorMdJs ? 'markdown-it' : 'fallback',
+      dir: extBundle.dir,
+      files: extBundle.files,
+    })
+  );
+
+  const headInjectParts = [];
+  if (vendorMdJs) {
+    headInjectParts.push(`<script data-tb-vendor="markdown-it">\n${escapeInlineScript(vendorMdJs)}\n</script>`);
+  }
+  headInjectParts.push(
+    `<script>window.__TB_MD_EXT_META__ = ${metaJson}; window.__TB_EXTERNAL_MD_EXT_STATUS__ = [];</script>`
+  );
+  for (const css of extBundle.cssBlocks) {
+    headInjectParts.push(
+      `<style data-tb-md-ext="${css.name.replace(/"/g, '&quot;')}">\n${escapeInlineStyle(css.content)}\n</style>`
+    );
+  }
+
+  const bodyInjectParts = [];
+  for (const js of extBundle.jsBlocks) {
+    const safeName = JSON.stringify(js.name);
+    bodyInjectParts.push(
+      `<script data-tb-md-ext="${js.name.replace(/"/g, '&quot;')}">\n` +
+        `(function(){\n  try {\n${escapeInlineScript(js.content)}\n` +
+        `    window.__TB_EXTERNAL_MD_EXT_STATUS__.push({ name: ${safeName}, type: 'js', status: 'loaded' });\n` +
+        `  } catch (err) {\n` +
+        `    console.error('[Taskboard MD Extension Error]', ${safeName}, err);\n` +
+        `    window.__TB_EXTERNAL_MD_EXT_STATUS__.push({ name: ${safeName}, type: 'js', status: 'error', error: String(err && err.message || err) });\n` +
+        `  }\n})();\n</script>`
+    );
+  }
+
+  const headInject = headInjectParts.join('\n');
+  const bodyInject = bodyInjectParts.join('\n');
+
+  if (html.includes('<!--TB_MD_VENDOR_AND_CSS-->')) {
+    html = html.replace('<!--TB_MD_VENDOR_AND_CSS-->', () => headInject);
+  } else {
+    html = html.replace('</head>', () => `${headInject}\n</head>`);
+  }
+
+  if (html.includes('<!--TB_MD_EXTERNAL_SCRIPTS-->')) {
+    html = html.replace('<!--TB_MD_EXTERNAL_SCRIPTS-->', () => bodyInject);
+  } else if (bodyInject) {
+    html = html.replace('</body>', () => `${bodyInject}\n</body>`);
+  }
+
+  return html;
+}
 
 export const TOOL_DEFINITIONS = [
   {
@@ -91,7 +239,7 @@ export const TOOL_DEFINITIONS = [
         workspacePath: { type: 'string', description: '可选：项目名称、"."（当前对话项目）或目录绝对路径' },
         status: {
           type: 'string',
-          enum: ['backlog', 'plan_review', 'todo', 'in_progress', 'in_review', 'done', 'archived'],
+          enum: ['pending', 'in_progress', 'review', 'done', 'archived'],
         },
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
         module: { type: 'string', description: '可选：按所属模块筛选（如 auth / billing / core；传 __UNASSIGNED__ 查看未分组任务）' },
@@ -163,7 +311,7 @@ export const TOOL_DEFINITIONS = [
           enum: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
           description: '思考强度：auto=自动，low=低，medium=中，high=高，xhigh=超高 (Extra)，max=最大（按所选模型实际支持档位自动适配）',
         },
-        status: { type: 'string', enum: ['backlog', 'todo'], default: 'todo' },
+        status: { type: 'string', enum: ['pending'], default: 'pending' },
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
         isolationMode: { type: 'string', enum: ['worktree', 'direct'] },
         branchName: { type: 'string', description: '可选自定义 Git 分支名' },
@@ -196,7 +344,7 @@ export const TOOL_DEFINITIONS = [
         specPath: { type: 'string', description: '关联的项目规范或 Spec 相对路径' },
         status: {
           type: 'string',
-          enum: ['backlog', 'plan_review', 'todo', 'in_progress', 'in_review', 'archived'],
+          enum: ['pending', 'in_progress', 'review', 'archived'],
         },
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
         track: { type: 'string', enum: ['fast', 'slow'] },
@@ -237,7 +385,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_submit_plan',
     description:
-      '提交编码前的结构化修改方案（1.修改目标与非目标 2.涉及文件 3.核心实现思路 4.分步验证方式），移入待确认方案列。',
+      '提交编码前的结构化修改方案（1.修改目标与非目标 2.涉及文件 3.核心实现思路 4.分步验证方式），移入待确认（review）列并标记方案待确认。',
     inputSchema: {
       type: 'object',
       required: ['taskId', 'planMarkdown'],
@@ -252,7 +400,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_approve_plan',
     description:
-      '在设置允许的策略（chat_confirmed / auto_on_pass）下，由 Agent 代为批准处于待确认方案列的修改方案并移入待处理，以便继续认领编码。chat_confirmed 模式下必须提供用户在对话中的明确同意依据（confirmationNote）。',
+      '在设置允许的策略（chat_confirmed / auto_on_pass）下，由 Agent 代为批准处于待确认（review）列且方案未确认的修改方案并移入待处理（pending），以便继续认领编码。chat_confirmed 模式下必须提供用户在对话中的明确同意依据（confirmationNote）。',
     inputSchema: {
       type: 'object',
       required: ['taskId'],
@@ -286,7 +434,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_submit_report',
     description:
-      '提交结构化执行报告（改动摘要与调用链、涉及文件、验证结果、剩余风险、可沉淀到 AGENTS.md 的经验总结），将任务移入待验收列。',
+      '提交结构化执行报告（改动摘要与调用链、涉及文件、验证结果、剩余风险、可沉淀到 AGENTS.md 的经验总结），将任务移入待确认（review）列。',
     inputSchema: {
       type: 'object',
       required: ['taskId', 'summary', 'verification'],
@@ -318,7 +466,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_complete',
     description:
-      '正式验收完结处于待验收（in_review）列的任务：校验策略开关（agentCompletePolicy）、已提交成功执行报告与 100% 勾选验收清单，按 Worktree 安全边界处理分支，写入审计来源/备注，并可选沉淀经验到 AGENTS.md。',
+      '正式验收完结处于待确认（review）列的任务：校验策略开关（agentCompletePolicy）、已提交成功执行报告与 100% 勾选验收清单，按 Worktree 安全边界处理分支，写入审计来源/备注，并可选沉淀经验到 AGENTS.md。',
     inputSchema: {
       type: 'object',
       required: ['taskId'],
@@ -439,9 +587,8 @@ export function handleToolCall(name, args = {}) {
       }, {});
       const summary =
         `Taskboard 已就绪（侧边栏项目 ${projects.length} 个，活动任务 ${items.length} 项：` +
-        `待整理 ${byStatus.backlog || 0} · 待确认方案 ${byStatus.plan_review || 0} · ` +
-        `待处理 ${byStatus.todo || 0} · 进行中 ${byStatus.in_progress || 0} · ` +
-        `待验收 ${byStatus.in_review || 0} · 已完成 ${byStatus.done || 0}）。`;
+        `待处理 ${byStatus.pending || 0} · 进行中 ${byStatus.in_progress || 0} · ` +
+        `待确认 ${byStatus.review || 0} · 已完成 ${byStatus.done || 0}）。`;
       return textResult(summary, { ui: { resourceUri: UI_RESOURCE_URI } });
     }
 
@@ -512,7 +659,7 @@ export function handleToolCall(name, args = {}) {
         prefs.agentCompletePolicy === 'ui_only'
           ? '请等待用户在 Taskboard 看板中确认方案。'
           : '若用户在对话中明确同意该方案，可调用 taskboard_approve_plan 代为确认并继续认领编码。';
-      return textResult(`任务 ${task.id} 的修改方案已提交，当前进入待确认方案列。${policyHint}`);
+      return textResult(`任务 ${task.id} 的修改方案已提交，当前进入待确认列（方案待确认）。${policyHint}`);
     }
 
     case 'taskboard_approve_plan': {
@@ -536,9 +683,12 @@ export function handleToolCall(name, args = {}) {
       const prefs = getPreferences(db);
       const nextNote = res.spawnedNextTaskId ? `（已自动创建下一轮待处理任务 ${res.spawnedNextTaskId}）` : '';
       let policyHint = '';
-      if (res.task.status === 'in_review') {
+      if (res.task.status === 'review') {
+        const isUi = isUiTaggedTask(res.task.tags || []);
         if (prefs.agentCompletePolicy === 'auto_on_pass') {
-          policyHint = '当前策略为自动验收 (auto_on_pass)：若验收清单已全部勾选且满足 Worktree 策略，可直接调用 taskboard_complete 完结。';
+          policyHint = isUi
+            ? '当前任务带有 UI 标签：自动验收模式下请停留在「待确认」列等待用户看图/交互确认，用户确认后再调用 taskboard_complete。'
+            : '当前策略为自动验收 (auto_on_pass) 且为非 UI 任务：若验收清单已全部勾选且满足 Worktree 策略，请直接调用 taskboard_complete 自动合并并完结，避免堆积在待确认列。';
         } else if (prefs.agentCompletePolicy === 'chat_confirmed') {
           policyHint = '请等待用户验收；若用户在对话中明确确认通过，可调用 taskboard_complete 代为完结。';
         } else {
@@ -546,7 +696,7 @@ export function handleToolCall(name, args = {}) {
         }
       }
       return textResult(
-        `任务 ${res.task.id} 执行报告已提交，已移入待验收列${nextNote}。${policyHint ? `\n${policyHint}` : ''}`
+        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${policyHint ? `\n${policyHint}` : ''}`
       );
     }
 
@@ -613,7 +763,6 @@ export function handleToolCall(name, args = {}) {
           return textResult(
             JSON.stringify({
               task: getTaskDetail(db, String(p.taskId)),
-              modelCatalog: getModelCatalog(db),
             })
           );
         case 'create_task':
@@ -702,7 +851,9 @@ export function handleToolCall(name, args = {}) {
           );
         }
         case 'batch_op':
-          return textResult(JSON.stringify(uiBatchOperate(db, p)));
+          return textResult(JSON.stringify(uiBatchOperate(db, p, { assetsDir: ASSETS_DIR })));
+        case 'complete_module_review':
+          return textResult(JSON.stringify(uiCompleteModuleReviewTasks(db, p, { assetsDir: ASSETS_DIR })));
         case 'read_diff':
           return textResult(JSON.stringify(readTaskDiff(db, p, { assetsDir: ASSETS_DIR })));
         case 'read_artifacts':
@@ -840,7 +991,7 @@ function handleJsonRpc(msg) {
           error: { code: -32602, message: `Unknown resource URI: ${uri}` },
         };
       }
-      const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+      const html = assembleUiHtml();
       return {
         jsonrpc: '2.0',
         id,
