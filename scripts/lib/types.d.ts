@@ -28,6 +28,13 @@ export interface ChecklistItem {
   checkedAt?: number;
 }
 
+export interface TaskDiffSummary {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  commitsCount: number;
+}
+
 export interface RepoWorktreeEntry {
   relPath: string;
   sourceRepoPath: string;
@@ -50,4 +57,6 @@ export interface ExecutionReport {
   verification: string;
   artifacts?: string[];
   risks?: string;
+  lessonsLearned?: string;
+  specUpdated?: boolean;
 }

@@ -61,7 +61,16 @@ function parseCliDataDir() {
   return undefined;
 }
 
-const DATA_DIR = resolveDataDir({ explicitDir: parseCliDataDir(), persistPointer: true });
+const isDirectEntry = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
+  } catch {
+    return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1]);
+  }
+})();
+
+const DATA_DIR = resolveDataDir({ explicitDir: parseCliDataDir(), persistPointer: isDirectEntry });
 const MD_EXTENSIONS_DIR = path.join(DATA_DIR, 'md-extensions');
 const { db, assetsDir: ASSETS_DIR } = openBoardDb(DATA_DIR);
 
@@ -280,11 +289,16 @@ export const TOOL_DEFINITIONS = [
           type: 'string',
           description: '清晰规范的任务标题（建议使用「动词 + 模块/对象 + 目标」，如「优化任务详情居中弹窗展示」）',
         },
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '推荐：已定位的涉及源码文件或目录相对路径列表（如 ["scripts/ui/app.html", "scripts/lib/state-machine.mjs"]），系统将自动作为代码锚点透出并辅助推导模块与标签',
+        },
         tags: {
           type: 'array',
           items: { type: 'string' },
           description:
-            '任务领域/层级标签（建议 1-3 个，最多 6 个，如 ["UI", "业务逻辑"] / ["数据/接口"] / ["架构/工程"] / ["测试/验收"] / ["SDK/平台"] / ["文档/规范"] / ["缺陷修复"]），帮助一眼分辨实现的是哪部分逻辑',
+            '可选任务标签（不传时按 files 与标题自动推导 UI / 缺陷修复 / 测试/验收 / 文档/规范）',
         },
         templateId: {
           type: 'string',
@@ -294,7 +308,7 @@ export const TOOL_DEFINITIONS = [
           type: 'string',
           description: '可选关联的项目规范或 Spec 文档相对路径（如 AGENTS.md 或 docs/specs/auth.md）',
         },
-        description: { type: 'string' },
+        description: { type: 'string', description: '聚焦干货：涉及文件/函数入口、核心改动要点或根因假设、具体验证命令' },
         prompt: { type: 'string' },
         track: {
           type: 'string',
@@ -315,7 +329,11 @@ export const TOOL_DEFINITIONS = [
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
         isolationMode: { type: 'string', enum: ['worktree', 'direct'] },
         branchName: { type: 'string', description: '可选自定义 Git 分支名' },
-        checklist: { type: 'array', items: { type: 'string' }, description: '验收清单（最多 30 项）' },
+        checklist: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：0-5 项具体可验证的断言或测试命令（禁止填“核心逻辑自测通过”等空话）',
+        },
         blockedBy: { type: 'array', items: { type: 'string' }, description: '同项目前置依赖任务 ID 列表' },
         targetConversationId: { type: 'string', description: '可选绑定指定对话 ID' },
         cronExpr: { type: 'string', description: '可选 5 段式定时表达式' },
@@ -418,14 +436,16 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'taskboard_checklist',
-    description: '管理任务验收清单：add 新增检查项、check 勾选完成（需填写验证结果说明）、uncheck 取消勾选、remove 删除检查项。',
+    description: '管理任务验收清单：支持单条 itemId、批量 itemIds 或 checkAll: true 一次勾选（常规执行推荐直接在 taskboard_submit_report 中传入 checkAll: true 一步完成，无需单独调用本工具）。',
     inputSchema: {
       type: 'object',
       required: ['taskId', 'action'],
       properties: {
         taskId: { type: 'string' },
         action: { type: 'string', enum: ['add', 'check', 'uncheck', 'remove'] },
-        itemId: { type: 'string', description: 'check / uncheck / remove 必填的目标检查项 ID' },
+        itemId: { type: 'string', description: '单条目标检查项 ID' },
+        itemIds: { type: 'array', items: { type: 'string' }, description: '可选：批量勾选或取消的检查项 ID 列表' },
+        checkAll: { type: 'boolean', description: 'check 时传 true 可一次勾选全部检查项' },
         text: { type: 'string', description: 'add 必填的新检查项内容' },
         evidence: { type: 'string', description: 'check 必填的测试或验证结果说明' },
       },
@@ -434,29 +454,54 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_submit_report',
     description:
-      '提交结构化执行报告（改动摘要与调用链、涉及文件、验证结果、剩余风险、可沉淀到 AGENTS.md 的经验总结），将任务移入待确认（review）列。',
+      '提交结构化执行报告，支持内联一次勾选验收清单（checkAll: true 或 checkedItemIds）及在满足策略时一步完结（autoComplete: true），省去多次工具往返。',
     inputSchema: {
       type: 'object',
       required: ['taskId', 'summary', 'verification'],
       properties: {
         taskId: { type: 'string' },
         conversationId: { type: 'string' },
-        summary: { type: 'string', description: '改动摘要、调用链与设计取舍说明' },
-        files: { type: 'array', items: { type: 'string' } },
+        summary: { type: 'string', description: '精炼改动摘要与核心取舍（2-4 句讲清实质变化）' },
+        files: { type: 'array', items: { type: 'string' }, description: '实际修改的文件相对路径列表' },
         verification: {
           type: 'string',
-          description: '已执行的检查、测试或 UI 验证结果（支持 Markdown 表格汇总指标与通过率）',
+          description: '已执行的检查、测试命令与通过结果',
+        },
+        checkAll: {
+          type: 'boolean',
+          description: '推荐：传 true 时自动使用 verification 作为证据一次性勾选全部未完检查项，省去逐条调用 taskboard_checklist',
+        },
+        checkedItemIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：仅内联勾选指定的检查项 ID 列表',
+        },
+        evidence: {
+          type: 'string',
+          description: '可选：自定义内联勾选清单项的验证证据（默认取 verification 摘要）',
+        },
+        autoComplete: {
+          type: 'boolean',
+          description: '可选：在 auto_on_pass 策略（非 UI 任务）或用户已明确确认（提供 confirmationNote）时传 true，提交报告后直接一步验收完结',
+        },
+        confirmationNote: {
+          type: 'string',
+          description: 'autoComplete 在 chat_confirmed 模式下所需的用户明确确认依据',
+        },
+        appendLessonToAgents: {
+          type: 'boolean',
+          description: 'autoComplete 一步完结时是否同步将 lessonsLearned 写入 AGENTS.md',
         },
         artifacts: {
           type: 'array',
           items: { type: 'string' },
           description:
-            '验证产物与截图路径列表（支持 "说明文字::文件路径"、纯路径或 { label, path, category: "diff" | "screenshot" }）；图片会自动持久化归档并在看板「报告与 Diff」画廊分组预览',
+            '验证产物与截图路径列表（支持 "说明文字::文件路径" 或纯路径）；UI 任务图片会自动持久化归档供看板预览',
         },
         risks: { type: 'string' },
         lessonsLearned: {
           type: 'string',
-          description: '可选：本次修复或开发提炼出的防踩坑经验/架构约定，用户验收时可一键写入 AGENTS.md',
+          description: '可选：本次提炼的防踩坑经验/架构约定',
         },
         specUpdated: { type: 'boolean', description: '如需求或接口有变动，是否已同步更新 Spec 文档' },
         handoverNote: { type: 'string' },
@@ -544,7 +589,9 @@ export const TOOL_DEFINITIONS = [
             'reject_review',
             'dispatch_now',
             'batch_op',
+            'complete_module_review',
             'read_diff',
+            'read_artifacts',
             'read_spec',
             'init_agents_md',
             'append_spec_lesson',
@@ -552,6 +599,9 @@ export const TOOL_DEFINITIONS = [
             'save_preferences',
             'save_template',
             'delete_template',
+            'upsert_tag',
+            'delete_tag',
+            'reset_tags',
             'export_backup',
             'import_backup',
             'scan_health',
@@ -634,21 +684,47 @@ export function handleToolCall(name, args = {}) {
 
     case 'taskboard_claim': {
       const res = claimTask(db, args);
+      const t = res.task;
       const wtInfo =
         res.mode === 'planning_only'
-          ? '当前任务需先确认修改方案：请先阅读代码与项目规范，调用 taskboard_submit_plan 提交结构化方案（目标、非目标、涉及文件、核心思路、分步验证），暂勿直接改动代码文件。'
-          : res.task.worktreeMap && res.task.worktreeMap.repos?.length > 0
-            ? `已准备独立分支目录：请在 ${res.task.worktreeMap.rootWorktreeDir} 内完成文件修改与验证（分支：${res.task.branchName}）。`
-            : `项目目录执行：${res.task.worktreeMap?.degradedReason || res.task.workspacePath}`;
+          ? '当前任务需先确认修改方案：请阅读相关源码与项目规范，调用 taskboard_submit_plan 提交精炼方案（涉及文件、核心实现思路、具体验证命令），暂勿直接改动代码文件。'
+          : t.worktreeMap && t.worktreeMap.repos?.length > 0
+            ? `已准备独立分支目录：请在 ${t.worktreeMap.rootWorktreeDir} 内完成文件修改与验证（分支：${t.branchName}）。`
+            : `项目目录执行：${t.worktreeMap?.degradedReason || t.workspacePath}`;
+
+      const contextSections = [`\n\n--- 任务详情：${t.title} ---`];
+      if (t.description && t.description.trim()) {
+        contextSections.push(t.description.trim());
+      }
+      if (t.prompt && t.prompt.trim()) {
+        contextSections.push(`【补充执行要求】\n${t.prompt.trim()}`);
+      }
+      if (t.planApproved && t.planMarkdown && t.planMarkdown.trim()) {
+        contextSections.push(`【已确认修改方案】\n${t.planMarkdown.trim()}`);
+      }
+      if (Array.isArray(t.checklist) && t.checklist.length > 0) {
+        contextSections.push(
+          `【验收清单（可在 taskboard_submit_report 中传 checkAll: true 一次勾选）】\n` +
+            t.checklist.map((c) => `${c.checked ? '[x]' : '[ ]'} ${c.id}: ${c.text}`).join('\n')
+        );
+      }
+      const recentComments = Array.isArray(t.comments) ? t.comments.slice(-5) : [];
+      if (recentComments.length > 0) {
+        contextSections.push(
+          `【近期留言 / 反馈】\n` +
+            recentComments.map((c) => `- [${c.author}] ${c.body}`).join('\n')
+        );
+      }
+
       const specBlock = res.specPreview?.exists
         ? `\n\n--- 关联项目规范 (${res.specPreview.specPath}) ---\n${res.specPreview.content}`
-        : '\n提示：当前项目根目录尚未检测到 AGENTS.md，建议按现有代码风格实施，并在报告中总结可沉淀的约定。';
+        : '\n提示：当前项目根目录尚未检测到 AGENTS.md，请按现有代码风格实施。';
       const prefs = getPreferences(db);
-      const uiVerifyHint = isUiTaggedTask(res.task.tags)
-        ? `\n${buildUiVerificationGuidance(res.task.specPath || '', prefs.uiVerificationPrompt || '')}`
+      const uiVerifyHint = isUiTaggedTask(t.tags)
+        ? `\n${buildUiVerificationGuidance(t.specPath || '', prefs.uiVerificationPrompt || '')}`
         : '';
       return textResult(
-        `已认领任务 ${res.task.id}（执行记录 ${res.executionId}，模型：${res.task.modelDisplay}）。\n${wtInfo}${uiVerifyHint}${specBlock}`
+        `已认领任务 ${t.id}（执行记录 ${res.executionId}，模型：${t.modelDisplay}）。\n${wtInfo}${contextSections.join('\n\n')}${uiVerifyHint}${specBlock}`
       );
     }
 
@@ -680,15 +756,23 @@ export function handleToolCall(name, args = {}) {
 
     case 'taskboard_submit_report': {
       const res = submitExecutionReport(db, args, { assetsDir: ASSETS_DIR });
+      if (res.autoCompleted) {
+        const mergedCnt = res.mergeOutcome?.mergedRepos?.length || 0;
+        const mergeNote = mergedCnt > 0 ? `，并自动合并 ${mergedCnt} 个仓库分支` : '';
+        return textResult(`任务 ${res.task.id} 执行报告已提交并一步完成验收（状态：done${mergeNote}）。`);
+      }
       const prefs = getPreferences(db);
       const nextNote = res.spawnedNextTaskId ? `（已自动创建下一轮待处理任务 ${res.spawnedNextTaskId}）` : '';
+      const deferNote = res.autoCompleteDeferredReason
+        ? `\n自动完结未执行（已保留在待确认列）：${res.autoCompleteDeferredReason}`
+        : '';
       let policyHint = '';
       if (res.task.status === 'review') {
         const isUi = isUiTaggedTask(res.task.tags || []);
         if (prefs.agentCompletePolicy === 'auto_on_pass') {
           policyHint = isUi
-            ? '当前任务带有 UI 标签：自动验收模式下请停留在「待确认」列等待用户看图/交互确认，用户确认后再调用 taskboard_complete。'
-            : '当前策略为自动验收 (auto_on_pass) 且为非 UI 任务：若验收清单已全部勾选且满足 Worktree 策略，请直接调用 taskboard_complete 自动合并并完结，避免堆积在待确认列。';
+            ? '当前任务带有 UI 标签：请停留在「待确认」列等待用户看图/交互确认。'
+            : '当前策略为 auto_on_pass（非 UI 任务）：若验收清单已全绿且满足合并策略，可调用 taskboard_complete（或下次直接在 submit_report 传 autoComplete: true）完结。';
         } else if (prefs.agentCompletePolicy === 'chat_confirmed') {
           policyHint = '请等待用户验收；若用户在对话中明确确认通过，可调用 taskboard_complete 代为完结。';
         } else {
@@ -696,7 +780,7 @@ export function handleToolCall(name, args = {}) {
         }
       }
       return textResult(
-        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${policyHint ? `\n${policyHint}` : ''}`
+        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${deferNote}${policyHint ? `\n${policyHint}` : ''}`
       );
     }
 
@@ -1086,15 +1170,6 @@ function startStdioServer() {
     process.exit(0);
   });
 }
-
-const isDirectEntry = (() => {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1]);
-  }
-})();
 
 if (isDirectEntry) {
   startStdioServer();

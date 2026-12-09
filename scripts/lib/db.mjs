@@ -186,7 +186,7 @@ export const BUILTIN_TEMPLATES = [
   {
     id: 'tpl-feature-slow',
     name: '新功能 (Spec)',
-    summary: '先结合项目规范输出目标、边界与涉及文件方案，确认后再编码',
+    summary: '锚定涉及源码与接口变化，先确认简明方案再编码',
     category: '功能研发',
     track: 'slow',
     model_tier: 'inherit',
@@ -196,20 +196,16 @@ export const BUILTIN_TEMPLATES = [
     isolation_mode: 'worktree',
     title_prefix: '',
     description:
-      '## 功能目标\n- \n\n## 不在本次范围\n- \n\n## 交互与接口约定\n- ',
+      '- **涉及文件 / 入口**：\n- **核心功能与交互变化**：\n- **验证命令 / 断言**：',
     prompt:
-      '先阅读项目根目录 AGENTS.md 与关联 Spec 文档，梳理现有代码结构后调用 taskboard_submit_plan 提交修改方案（包含：1.修改目标与非目标 2.涉及文件清单 3.核心实现思路 4.分步验证方式），等待用户确认后再编写代码。若需求有调整，同步更新对应 Spec。',
-    dod_json: JSON.stringify([
-      '修改方案已通过确认且符合项目 AGENTS.md 规范',
-      '核心逻辑与关键边界场景自测通过',
-      '如有新增架构约定或接口变动已同步更新 Spec 文档',
-    ]),
+      '先快速定位涉及的源码文件与项目 AGENTS.md / Spec 约定，调用 taskboard_submit_plan 提交精炼方案（涉及文件、核心改动点、验证命令），确认后再编码；若接口或边界有变同步更新 Spec。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['业务逻辑']),
   },
   {
     id: 'tpl-bugfix-fast',
     name: '缺陷修复',
-    summary: '定位真实触发根因并排查相邻同类隐患，修复后完成回归验证',
+    summary: '直击真实触发根因与可疑文件，修复并跑通回归验证',
     category: '缺陷修复',
     track: 'fast',
     model_tier: 'inherit',
@@ -219,20 +215,16 @@ export const BUILTIN_TEMPLATES = [
     isolation_mode: 'worktree',
     title_prefix: '',
     description:
-      '## 问题现象\n- \n\n## 复现步骤\n1. \n\n## 期望结果\n- ',
+      '- **现象与复现路径**：\n- **可疑文件 / 触发点**：\n- **回归验证方式**：',
     prompt:
-      '先阅读 AGENTS.md 并定位问题的真实触发根因（不要只做表面兜底），同时检查相邻模块是否存在同类隐患；修复后运行静态检查与相关测试，在报告中说明完整调用链与可沉淀到 AGENTS.md 的防踩坑经验。',
-    dod_json: JSON.stringify([
-      '定位到明确触发根因并排查相邻代码无同类隐患',
-      '静态类型与语法检查零新增报错',
-      '复现路径与回归测试验证通过',
-    ]),
+      '直接定位问题的真实触发根因并排查相邻代码同类隐患（避免仅做表面兜底），修复后执行对应检查或测试，通过 taskboard_submit_report 一次性勾选清单并说明根因调用链。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['缺陷修复']),
   },
   {
     id: 'tpl-refactor-safe',
     name: '重构优化',
-    summary: '保持外部接口契约不变，先确认调用链影响面再分步重构',
+    summary: '明确目标模块与不可破坏的外部契约，分步零回归重构',
     category: '架构质量',
     track: 'slow',
     model_tier: 'inherit',
@@ -242,20 +234,16 @@ export const BUILTIN_TEMPLATES = [
     isolation_mode: 'worktree',
     title_prefix: '',
     description:
-      '## 重构目标模块\n- \n\n## 必须保持不变的外部行为\n- ',
+      '- **目标模块 / 文件**：\n- **不可改变的外部契约**：\n- **回归测试命令**：',
     prompt:
-      '先梳理上下游调用链影响范围，提交分步重构方案等待确认；实施过程中严格保持对外契约兼容，每步运行测试确保零回归。',
-    dod_json: JSON.stringify([
-      '上下游调用链梳理完整且对外行为保持一致',
-      '原有与补充单元测试全部通过',
-      '无遗留废弃引用或死代码',
-    ]),
+      '先梳理上下游调用链影响面并提交精简重构方案；实施时保持对外行为兼容并清理废弃引用，跑通测试后提交报告。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['架构/工程']),
   },
   {
     id: 'tpl-ui-polish',
     name: '界面精修',
-    summary: '针对布局间距、暗色主题、状态反馈与多语言展示做精细打磨',
+    summary: '定位具体页面组件，统一设计变量并附截图直观验收',
     category: '界面体验',
     track: 'fast',
     model_tier: 'inherit',
@@ -265,20 +253,16 @@ export const BUILTIN_TEMPLATES = [
     isolation_mode: 'worktree',
     title_prefix: '',
     description:
-      '## 目标页面 / 组件\n- \n\n## 视觉与交互调整项\n- \n\n## 适配注意点（响应式 / 暗色 / 多语言）\n- ',
+      '- **目标组件 / 样式文件**：\n- **视觉与交互调整点**：',
     prompt:
-      '复用项目现有设计变量与组件规范，避免硬编码颜色与尺寸；完成后核对浅色/深色模式、窄屏滚动与空数据/长文本边界状态。',
-    dod_json: JSON.stringify([
-      '复用宿主与项目统一设计变量，无硬编码突兀样式',
-      '空状态、加载态与长文本溢出处理正常',
-      '浅色/深色主题及不同窗口宽度下布局正常',
-    ]),
+      '复用现有设计变量与布局规范，核对深浅主题、窄屏与空数据/长文本状态；完成后附上关键界面截图到报告 artifacts 以便直接看图验收。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['UI']),
   },
   {
     id: 'tpl-issue-triage',
     name: '问题排查',
-    summary: '只读不改源码，快速定位触发链路、可疑文件位置与修复建议',
+    summary: '只读追踪调用链，输出根因文件定位与可执行修复建议',
     category: '问题分析',
     track: 'fast',
     model_tier: 'inherit',
@@ -287,19 +271,16 @@ export const BUILTIN_TEMPLATES = [
     priority: 'normal',
     isolation_mode: 'direct',
     title_prefix: '',
-    description: '## 待排查现象或反馈单信息\n- ',
+    description: '- **待排查现象 / 线索**：',
     prompt:
-      '保持源码只读，追踪相关调用链，定位可疑源码文件与具体函数位置，分析可能原因与推荐修改方案，并将结论更新回任务报告。',
-    dod_json: JSON.stringify([
-      '定位到具体源码文件、函数与触发路径',
-      '给出清晰的修复方案建议与风险评估',
-    ]),
+      '保持源码只读，定位具体源码文件、函数与触发路径，在执行报告中给出根因结论与具体修复建议。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['缺陷修复']),
   },
   {
     id: 'tpl-spec-init',
     name: '梳理规范',
-    summary: '扫描仓库结构、构建命令与工程约定，生成或精炼根目录 AGENTS.md',
+    summary: '扫描仓库结构与构建测试命令，生成精炼实用的 AGENTS.md',
     category: '项目规范',
     track: 'fast',
     model_tier: 'inherit',
@@ -309,13 +290,10 @@ export const BUILTIN_TEMPLATES = [
     isolation_mode: 'direct',
     title_prefix: '',
     description:
-      '## 规范整理重点\n- 梳理目录职责、常用构建测试命令与核心编码约定，写入根目录 AGENTS.md。',
+      '- 扫描仓库目录职责、构建测试命令与核心架构约束，生成或精炼根目录 `AGENTS.md`。',
     prompt:
-      '通读仓库配置文件、目录结构与现有文档，在项目根目录生成或更新精简实用的单文件 AGENTS.md（控制在精炼可读篇幅内，只写对后续编码真正有约束力的信息）。',
-    dod_json: JSON.stringify([
-      '准确记录项目的构建、检查与测试命令',
-      '清晰说明核心目录职责与架构边界约束',
-    ]),
+      '通读仓库配置与核心目录结构，在根目录生成或更新单文件 AGENTS.md（只写对后续编码真正有约束力的构建测试命令与边界约定，不写空话）。',
+    dod_json: JSON.stringify([]),
     tags_json: JSON.stringify(['文档/规范']),
   },
 ];

@@ -1477,6 +1477,176 @@
       letter-spacing: 0.01em;
     }
 
+    /* Inline Quick-Add Bar in Pending Column */
+    .quick-add-wrap {
+      padding: 8px 9px 2px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .quick-add-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      height: 34px;
+      padding: 0 6px 0 10px;
+      border-radius: 7px;
+      background: var(--ag-bg-primary);
+      border: 1px solid var(--ag-border-primary);
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .quick-add-row:focus-within {
+      border-color: var(--ag-border-focus);
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.12);
+    }
+
+    .quick-add-plus {
+      color: var(--ag-text-tertiary);
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1;
+      user-select: none;
+    }
+
+    .quick-add-input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: none;
+      background: transparent;
+      font-size: 12.8px;
+      color: var(--ag-text-primary);
+    }
+
+    .quick-add-input::placeholder {
+      color: var(--ag-text-tertiary);
+    }
+
+    .quick-add-expand-btn {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 5px;
+      color: var(--ag-text-tertiary);
+      flex-shrink: 0;
+    }
+
+    .quick-add-expand-btn:hover {
+      color: var(--ag-text-primary);
+      background: var(--ag-bg-hover);
+    }
+
+    .quick-add-hint {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 11px;
+      color: var(--ag-text-tertiary);
+    }
+
+    .quick-add-wrap:focus-within .quick-add-hint {
+      display: flex;
+    }
+
+    /* Pragmatic High-Signal Card Digest & Diff Strips */
+    .card-excerpt {
+      font-size: 12.2px;
+      line-height: 1.45;
+      color: var(--ag-text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .card-file-list {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .card-file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      color: var(--ag-text-secondary);
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-secondary);
+      padding: 1px 6px;
+      border-radius: 4px;
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .card-diff-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--ag-font-mono);
+      font-size: 11.5px;
+      padding: 2.5px 8px;
+      border-radius: 5px;
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-secondary);
+      color: var(--ag-text-secondary);
+      width: fit-content;
+    }
+
+    .card-progress-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--ag-text-secondary);
+    }
+
+    .card-progress-track {
+      flex: 1;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--ag-bg-tertiary);
+      overflow: hidden;
+    }
+
+    .card-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-info-fg);
+    }
+
+    .card-footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 1px;
+    }
+
+    .card-footer-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .card-footer-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: auto;
+    }
+
     /* =========================================================================
        Overview Dashboard View
        ========================================================================= */
@@ -2096,8 +2266,343 @@
 
     .composer-modal {
       width: min(1060px, 95vw);
-      height: min(780px, 90vh);
+      height: min(820px, 90vh);
       max-height: 90vh;
+    }
+
+    .composer-tpl-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--tb-section-card-bg);
+      flex-shrink: 0;
+    }
+
+    .composer-tpl-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .composer-tpl-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ag-text-secondary);
+      white-space: nowrap;
+    }
+
+    .composer-title-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--tb-section-card-bg);
+      flex-shrink: 0;
+    }
+
+    .composer-field-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .composer-field-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 650;
+      color: var(--ag-text-primary);
+    }
+
+    .composer-req-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+      border: 1px solid rgba(96, 165, 250, 0.26);
+    }
+
+    .composer-title-box {
+      width: 100%;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1.5px solid var(--ag-border-strong);
+      background: var(--ag-bg-editor);
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--ag-text-primary);
+      letter-spacing: -0.01em;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+    }
+
+    .composer-title-box::placeholder {
+      color: var(--ag-text-tertiary);
+      font-weight: 450;
+      font-size: 14px;
+    }
+
+    .composer-title-box:hover {
+      border-color: var(--ag-text-tertiary);
+    }
+
+    .composer-title-box:focus {
+      border-color: var(--ag-border-focus);
+      background: var(--ag-bg-primary);
+      box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.14);
+    }
+
+    .composer-checklist-card {
+      border-color: rgba(74, 222, 128, 0.34);
+    }
+
+    html[data-theme="light"] .composer-checklist-card {
+      border-color: rgba(22, 163, 74, 0.32);
+    }
+
+    .composer-chk-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .composer-chk-body {
+      padding: 14px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .composer-chk-presets {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .composer-chk-preset-label {
+      font-size: 12px;
+      color: var(--ag-text-tertiary);
+      margin-right: 2px;
+    }
+
+    .composer-chk-preset-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px dashed var(--ag-border-strong);
+      background: var(--tb-control-bg);
+      color: var(--ag-text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .composer-chk-preset-btn:hover {
+      border-style: solid;
+      border-color: var(--ag-success-fg);
+      color: var(--ag-text-primary);
+      background: var(--ag-success-bg);
+    }
+
+    .composer-chk-preset-btn.is-added {
+      border-style: solid;
+      border-color: rgba(74, 222, 128, 0.4);
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .composer-chk-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .composer-chk-input {
+      flex: 1;
+      min-width: 0;
+      height: 38px;
+      padding: 0 13px;
+      border-radius: 7px;
+      border: 1px solid var(--ag-border-strong);
+      background: var(--ag-bg-editor);
+      font-size: 13.5px;
+      color: var(--ag-text-primary);
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .composer-chk-input:focus {
+      border-color: var(--ag-border-focus);
+      background: var(--ag-bg-primary);
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.12);
+    }
+
+    .composer-chk-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .composer-chk-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 10px 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--tb-control-bg);
+      transition: border-color 0.12s ease;
+    }
+
+    .composer-chk-item:focus-within {
+      border-color: var(--ag-border-focus);
+      background: var(--ag-bg-editor);
+    }
+
+    .composer-chk-index {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+      font-family: var(--ag-font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .composer-chk-item-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      font-size: 13.5px;
+      color: var(--ag-text-primary);
+      line-height: 1.45;
+    }
+
+    .composer-chk-empty {
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px dashed var(--ag-border-primary);
+      color: var(--ag-text-tertiary);
+      font-size: 12.8px;
+      line-height: 1.5;
+    }
+
+    .composer-seg-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--tb-control-bg);
+      border: 1px solid var(--ag-border-primary);
+    }
+
+    .composer-prio-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--tb-control-bg);
+      border: 1px solid var(--ag-border-primary);
+    }
+
+    .composer-seg-btn {
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ag-text-secondary);
+      font-size: 12.8px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .composer-seg-btn:hover {
+      color: var(--ag-text-primary);
+    }
+
+    .composer-seg-btn.active {
+      background: var(--tb-section-card-bg);
+      color: var(--ag-text-primary);
+      font-weight: 650;
+      border-color: var(--ag-border-strong);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    }
+
+    .composer-seg-btn.active-info {
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+      font-weight: 650;
+      border-color: rgba(96, 165, 250, 0.35);
+    }
+
+    .composer-seg-btn.active-urgent {
+      background: var(--ag-danger-bg);
+      color: var(--ag-danger-fg);
+      font-weight: 650;
+      border-color: rgba(248, 113, 113, 0.36);
+    }
+
+    .composer-adv-toggle {
+      width: 100%;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--ag-text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .composer-adv-toggle:hover {
+      color: var(--ag-text-primary);
+    }
+
+    .btn-run-now {
+      background: #2563eb;
+      color: #ffffff;
+      border-color: #2563eb;
+      font-weight: 600;
+    }
+
+    .btn-run-now:hover {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+      color: #ffffff;
     }
 
     /* Zone 1: Elevated Hero Header */
@@ -5083,6 +5588,26 @@
         container.innerHTML = expandedCols
           .map((col) => {
             const items = grouped[col.key] || [];
+            const quickAddHtml =
+              col.key === 'pending'
+                ? `<div class="quick-add-wrap">
+                     <div class="quick-add-row">
+                       <span class="quick-add-plus">+</span>
+                       <input
+                         id="quickAddTaskInput"
+                         type="text"
+                         class="quick-add-input"
+                         value="${esc(state.quickAddDraft || '')}"
+                         placeholder="一句话快速建卡（回车创建 · ⌘↵ 立即执行）…"
+                       />
+                       <button type="button" class="btn quick-add-expand-btn" data-quick-add-expand="1" title="展开完整新建面板 (N)">↗</button>
+                     </div>
+                     <div class="quick-add-hint">
+                       <span>Enter 创建 · ⌘/Ctrl+Enter 创建并执行</span>
+                       <span>支持含文件路径自动识模块与标签</span>
+                     </div>
+                   </div>`
+                : '';
             return `
               <section class="column" data-drop-col="${col.key}">
                 <div class="col-header">
@@ -5097,10 +5622,11 @@
                     </svg>
                   </button>
                 </div>
+                ${quickAddHtml}
                 <div class="col-cards" data-col-key="${col.key}">
                   ${
                     items.length === 0
-                      ? `<div class="col-empty">暂无任务（可拖入卡片）</div>`
+                      ? `<div class="col-empty">${col.key === 'pending' ? '在上方输入一句话即可秒建任务' : '暂无任务（可拖入卡片）'}</div>`
                       : items.map((t) => renderTaskCard(t)).join('')
                   }
                 </div>
@@ -5134,41 +5660,131 @@
         return `<span class="tag ${meta.tagClass}"${styleAttr} title="${esc(tipParts.join(' · '))}">${meta.label}</span>`;
       }
 
+      function fmtDurationShort(startedMs) {
+        const ts = Number(startedMs || 0);
+        if (!ts) return '';
+        const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (diffSec < 60) return '刚刚';
+        const mins = Math.floor(diffSec / 60);
+        if (mins < 60) return `${mins}m`;
+        const hrs = (mins / 60).toFixed(1).replace(/\.0$/, '');
+        return `${hrs}h`;
+      }
+
+      function renderFileAnchorChipsHtml(files, maxCount = 2) {
+        const list = Array.isArray(files) ? files.filter(Boolean) : [];
+        if (list.length === 0) return '';
+        const shown = list.slice(0, maxCount);
+        const more = list.length - shown.length;
+        return `<div class="card-file-list">${shown
+          .map((fp) => {
+            const shortName = fp.split('/').slice(-2).join('/');
+            return `<span class="card-file-chip" title="涉及文件：${esc(fp)}">${esc(shortName)}</span>`;
+          })
+          .join('')}${more > 0 ? `<span class="card-file-chip" title="${esc(list.join('\n'))}">+${more}</span>` : ''}</div>`;
+      }
+
       function renderTaskCard(t) {
         const isSelected = state.selectedIds.has(t.id);
         const justSynced = state.justSyncedIds.has(t.id);
         const showProj = state.selectedProject === '__ALL__';
         const prioClass = `prio-${t.priority}`;
         const prioText = t.priority === 'urgent' ? '紧急' : t.priority === 'low' ? '低优' : '';
-
         const awaitingPlan = isTaskAwaitingPlan(t);
-        let quickBtn = '';
-        if (t.status === 'pending' && t.dependenciesMet) {
-          quickBtn = `<button type="button" class="btn btn-outline btn-xs" data-quick-dispatch="${esc(t.id)}">开始执行</button>`;
+
+        // Top-right high-priority status/alert badge
+        let topRightBadge = '';
+        if (t.waitingHuman) {
+          topRightBadge = `<span class="tag tag-warn">需协助</span>`;
         } else if (awaitingPlan) {
-          quickBtn = `<button type="button" class="btn btn-primary btn-xs" data-open-task="${esc(t.id)}" data-open-tab="plan">确认方案</button>`;
+          topRightBadge = `<span class="tag tag-warn">审方案</span>`;
         } else if (t.status === 'review') {
-          quickBtn = `<button type="button" class="btn btn-primary btn-xs" data-quick-complete="${esc(t.id)}" data-has-wt="${t.hasWorktree ? '1' : '0'}" title="${t.hasWorktree ? '一键合并分支并完成验收' : '一键确认完成验收'}">${t.hasWorktree ? '快速合并' : '确认完成'}</button>`;
-        } else if (t.status === 'done') {
-          quickBtn = `<button type="button" class="btn btn-outline btn-xs" data-quick-revert="${esc(t.id)}" title="撤回验收并退回待确认列">退回待确认</button>`;
+          topRightBadge = `<span class="tag tag-purple">验代码</span>`;
+        } else if (prioText) {
+          topRightBadge = `<span class="prio-badge ${prioClass}">${prioText}</span>`;
         }
 
+        // Stage-specific pragmatic signal block (Diff stats, report digest, progress, or code file anchors)
+        const signalBlocks = [];
+        if (t.status === 'review' && !awaitingPlan) {
+          const ds = t.diffSummary;
+          if (ds && (ds.filesChanged > 0 || ds.insertions > 0 || ds.deletions > 0)) {
+            signalBlocks.push(
+              `<div class="card-diff-bar" title="分支代码变更统计">` +
+                `<span>${ds.filesChanged} 文件</span>` +
+                `${ds.insertions > 0 ? `<span class="diff-stat-add">+${ds.insertions}</span>` : ''}` +
+                `${ds.deletions > 0 ? `<span class="diff-stat-del">-${ds.deletions}</span>` : ''}` +
+                `${t.artifactCount > 0 ? `<span>· 🖼 ${t.artifactCount}</span>` : ''}` +
+              `</div>`
+            );
+          } else if (t.artifactCount > 0) {
+            signalBlocks.push(`<div class="card-diff-bar"><span>🖼 ${t.artifactCount} 项验证产物</span></div>`);
+          }
+          if (t.briefExcerpt) {
+            signalBlocks.push(`<div class="card-excerpt">${esc(t.briefExcerpt)}</div>`);
+          }
+        } else if (awaitingPlan) {
+          if (t.briefExcerpt) {
+            signalBlocks.push(`<div class="card-excerpt">${esc(t.briefExcerpt)}</div>`);
+          }
+          if (t.targetFiles?.length) {
+            signalBlocks.push(renderFileAnchorChipsHtml(t.targetFiles, 2));
+          }
+        } else if (t.status === 'in_progress') {
+          const elapsed = fmtDurationShort(t.activeStartedAt || t.updatedAt);
+          if (t.checklistTotal > 0) {
+            const pct = Math.round((t.checklistChecked / t.checklistTotal) * 100);
+            signalBlocks.push(
+              `<div class="card-progress-line">` +
+                `<div class="card-progress-track"><div class="card-progress-fill" style="width:${pct}%;"></div></div>` +
+                `<span class="mono-id">${esc(t.checklistSummary)}</span>` +
+                `${elapsed ? `<span>· ${esc(elapsed)}</span>` : ''}` +
+              `</div>`
+            );
+          } else if (elapsed) {
+            signalBlocks.push(`<div class="card-excerpt">执行中 · 已运行 ${esc(elapsed)}</div>`);
+          }
+          if (t.targetFiles?.length) {
+            signalBlocks.push(renderFileAnchorChipsHtml(t.targetFiles, 2));
+          }
+        } else if (t.status === 'pending') {
+          if (t.targetFiles?.length) {
+            signalBlocks.push(renderFileAnchorChipsHtml(t.targetFiles, 2));
+          } else if (t.briefExcerpt) {
+            signalBlocks.push(`<div class="card-excerpt">${esc(t.briefExcerpt)}</div>`);
+          }
+        }
+
+        // Quiet, non-redundant footer pills (hide default '自动' model & default 'AGENTS.md' noise!)
         const specShort = t.specPath ? t.specPath.split('/').pop() : '';
-        const showModelPill = state.preferences?.showModelOnCards !== false;
-        const metaParts = [
-          showModelPill ? renderModelPillHtml(t) : '',
+        const hasCustomSpec = Boolean(specShort && specShort.toLowerCase() !== 'agents.md');
+        const showPinnedModel = state.preferences?.showModelOnCards !== false && !t.isAutoModel;
+        const quietPills = [
+          t.waitingHuman && prioText ? `<span class="prio-badge ${prioClass}">${prioText}</span>` : '',
+          t.tags && t.tags.length > 0 ? renderDomainTagsHtml(t.tags, { maxVisible: 2 }) : '',
+          showPinnedModel ? renderModelPillHtml(t) : '',
           t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : '',
-          awaitingPlan
-            ? `<span class="tag tag-warn">方案待确认</span>`
-            : t.track === 'slow'
-              ? `<span class="tag tag-info">${t.planApproved ? '方案已确认' : '先确认方案'}</span>`
-              : '',
-          specShort ? `<span class="tag tag-mono" title="关联规范：${esc(t.specPath)}">${esc(specShort)}</span>` : '',
-          t.checklistTotal > 0 ? `<span class="tag">清单 ${esc(t.checklistSummary)}</span>` : '',
+          t.status === 'pending' && t.track === 'slow' && !t.planApproved ? `<span class="tag tag-info">先审方案</span>` : '',
+          hasCustomSpec ? `<span class="tag tag-mono" title="关联规范：${esc(t.specPath)}">${esc(specShort)}</span>` : '',
+          t.status !== 'in_progress' && t.checklistTotal > 0 ? `<span class="tag">✓ ${esc(t.checklistSummary)}</span>` : '',
           t.cronExpr ? `<span class="tag" title="定时规则：${esc(t.cronExpr)}">定时</span>` : '',
-          t.waitingHuman ? `<span class="tag tag-warn">需人工协助</span>` : '',
-          !t.dependenciesMet ? `<span class="tag tag-warn">前置未完 (${t.blockedBy.length})</span>` : '',
+          !t.dependenciesMet ? `<span class="tag tag-warn">等待前置 (${t.blockedBy.length})</span>` : '',
         ].filter(Boolean);
+
+        let quickActions = '';
+        if (t.status === 'pending' && t.dependenciesMet) {
+          quickActions = `<button type="button" class="btn btn-outline btn-xs" data-quick-dispatch="${esc(t.id)}">执行</button>`;
+        } else if (awaitingPlan) {
+          quickActions = `<button type="button" class="btn btn-primary btn-xs" data-open-task="${esc(t.id)}" data-open-tab="plan">审阅方案</button>`;
+        } else if (t.status === 'review') {
+          quickActions =
+            `<button type="button" class="btn btn-outline btn-xs" data-open-task="${esc(t.id)}" data-open-tab="diff">Diff</button>` +
+            `<button type="button" class="btn btn-primary btn-xs" data-quick-complete="${esc(t.id)}" data-has-wt="${t.hasWorktree ? '1' : '0'}" title="${t.hasWorktree ? '一键合并分支并完成验收' : '一键确认完成验收'}">${t.hasWorktree ? '合并完成' : '确认完成'}</button>`;
+        } else if (t.status === 'done') {
+          quickActions = `<button type="button" class="btn btn-outline btn-xs" data-quick-revert="${esc(t.id)}" title="撤回验收并退回待确认列">撤回</button>`;
+        }
+
+        const hasFooter = quietPills.length > 0 || Boolean(quickActions);
 
         return `
           <article class="task-card ${isSelected ? 'selected' : ''} ${justSynced ? 'just-synced' : ''}" draggable="true" data-card-id="${esc(t.id)}">
@@ -5179,12 +5795,18 @@
                 ${t.module ? `<span class="module-pill" title="所属模块：${esc(t.module)}">${esc(t.module)}</span>` : ''}
                 ${showProj ? `<span class="proj-pill">${esc(t.projectName)}</span>` : ''}
               </div>
-              ${prioText ? `<span class="prio-badge ${prioClass}">${prioText}</span>` : ''}
+              ${topRightBadge}
             </div>
             <div class="card-title">${esc(t.title)}</div>
-            ${t.tags && t.tags.length > 0 ? `<div class="card-tags">${renderDomainTagsHtml(t.tags, { maxVisible: 3 })}</div>` : ''}
-            ${metaParts.length > 0 ? `<div class="card-meta">${metaParts.join('')}</div>` : ''}
-            ${quickBtn ? `<div class="card-actions">${quickBtn}</div>` : ''}
+            ${signalBlocks.join('')}
+            ${
+              hasFooter
+                ? `<div class="card-footer-row">
+                     <div class="card-footer-left">${quietPills.join('')}</div>
+                     ${quickActions ? `<div class="card-footer-actions">${quickActions}</div>` : ''}
+                   </div>`
+                : ''
+            }
           </article>
         `;
       }
@@ -5264,31 +5886,62 @@
       }
 
       /* =====================================================================
-         Split-Pane Task Composer Modal (Spacious Typography + Grouped Cards)
+         Split-Pane Task Composer Modal (Clear 4-Zone Hierarchy + Prominent DoD)
          ===================================================================== */
-      function openCreateModal(presetTplId = '') {
+      const COMPOSER_CHECKLIST_PRESETS = [
+        { short: '单元测试通过', text: '对应单元测试全部通过且零新增报错' },
+        { short: '语法与构建零报错', text: '语法检查与本地构建零报错' },
+        { short: '深浅主题与截图验证', text: '深浅主题显示正常并附上关键界面验证截图' },
+        { short: '外部接口契约兼容', text: '现有调用方接口与边界行为保持向后兼容' },
+      ];
+
+      function appendChecklistLinesToComposer(rawText) {
+        const c = state.composer;
+        if (!c || !rawText) return 0;
+        const lines = String(rawText)
+          .split(/\r?\n/)
+          .map((line) =>
+            line
+              .replace(/^\s*(?:[-*•+]|\d+[.)、])\s*(?:\[[ xX]\]\s*)?/, '')
+              .trim()
+          )
+          .filter(Boolean);
+        let added = 0;
+        for (const line of lines) {
+          const exists = c.checklist.some((item) => String(item).trim().toLowerCase() === line.toLowerCase());
+          if (!exists) {
+            c.checklist.push(line);
+            added += 1;
+          }
+        }
+        return added;
+      }
+
+      function openCreateModal(presetTplId = '', initialTitle = '') {
         const defaultWs =
           state.selectedProject !== '__ALL__'
             ? state.selectedProject
             : state.projects[0]?.path || '';
         const proj = state.projects.find((p) => p.path === defaultWs);
         const defModel = getDefaultModelSelectValue();
+        const initialTags = state.tagFilter ? [state.tagFilter] : [];
 
         state.composer = {
           workspacePath: defaultWs,
           module: state.moduleFilter && state.moduleFilter !== '__UNASSIGNED__' ? state.moduleFilter : '',
           templateId: '',
           appliedPrefix: '',
-          title: '',
+          title: String(initialTitle || '').trim(),
           description: '',
           prompt: '',
           editorMode: 'desc',
+          showAdvanced: false,
           track: state.preferences.defaultTrack || 'fast',
           modelSelect: defModel,
           reasoningEffort: clampEffortForModel(defModel, state.preferences.defaultReasoningEffort || 'auto'),
           isolationMode: state.preferences.defaultIsolation || 'worktree',
-          priority: 'normal',
-          tags: [],
+          priority: state.priorityFilter || 'normal',
+          tags: initialTags,
           specPath: proj?.defaultSpecPath || '',
           targetConversationId: '',
           cronExpr: '',
@@ -5303,7 +5956,51 @@
 
         document.getElementById('createBackdrop').classList.remove('hidden');
         renderCreateModal();
-        setTimeout(() => document.getElementById('composerTitleInput')?.focus(), 20);
+        setTimeout(() => {
+          const inp = document.getElementById('composerTitleInput');
+          if (inp) {
+            inp.focus();
+            if (inp.value) inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+        }, 20);
+      }
+
+      async function submitQuickAddTask(runImmediately = false) {
+        const inp = document.getElementById('quickAddTaskInput');
+        const rawTitle = String(inp ? inp.value : state.quickAddDraft || '').trim();
+        if (!rawTitle) return;
+        const defaultWs =
+          state.selectedProject !== '__ALL__'
+            ? state.selectedProject
+            : state.projects[0]?.path || '';
+        if (!defaultWs) {
+          return showToast('请先添加或选择所属项目');
+        }
+        if (inp) inp.disabled = true;
+        try {
+          const res = await callUiAction('create_task', {
+            workspacePath: defaultWs,
+            module: state.moduleFilter && state.moduleFilter !== '__UNASSIGNED__' ? state.moduleFilter : undefined,
+            tags: state.tagFilter ? [state.tagFilter] : undefined,
+            title: rawTitle,
+            priority: state.priorityFilter || 'normal',
+          });
+          state.quickAddDraft = '';
+          if (inp) {
+            inp.value = '';
+            inp.disabled = false;
+          }
+          if (runImmediately && res.task) {
+            const enq = await callUiAction('dispatch_now', { taskId: res.task.id });
+            await launchBackgroundConversation(enq.dispatchPrompt);
+          }
+          await refreshSnapshot(true);
+          setTimeout(() => document.getElementById('quickAddTaskInput')?.focus(), 10);
+          showToast(runImmediately ? `已创建并开始执行 ${res.task.id}` : `已创建 ${res.task.id}`);
+        } catch (err) {
+          if (inp) inp.disabled = false;
+          showToast(err.message);
+        }
       }
 
       function stripAnyTemplatePrefix(rawTitle, prevAppliedPrefix) {
@@ -5333,7 +6030,7 @@
           c.description = '';
           c.prompt = '';
           c.checklist = [];
-          c.tags = [];
+          c.tags = state.tagFilter ? [state.tagFilter] : [];
           return;
         }
 
@@ -5371,13 +6068,19 @@
         const mEl = document.getElementById('composerModuleInput');
         if (mEl) c.module = mEl.value;
         const edEl = document.getElementById('composerMainTextarea');
-        if (edEl) {
-          if (c.editorMode === 'prompt') {
-            c.prompt = edEl.value;
-          } else if (c.editorMode === 'desc') {
-            c.description = edEl.value;
-          }
+        if (edEl && c.editorMode !== 'preview') {
+          c.description = edEl.value;
         }
+        const pEl = document.getElementById('composerPromptInput');
+        if (pEl) {
+          c.prompt = pEl.value;
+        }
+        document.querySelectorAll('#createModal .composer-chk-item-input[data-edit-chk-idx]').forEach((inp) => {
+          const idx = Number(inp.dataset.editChkIdx);
+          if (Number.isInteger(idx) && idx >= 0 && idx < c.checklist.length) {
+            c.checklist[idx] = inp.value;
+          }
+        });
       }
 
       function renderCreateModal() {
@@ -5391,286 +6094,372 @@
         const candidateDeps = state.tasks.filter(
           (x) => x.workspacePath === c.workspacePath && x.status !== 'done' && !c.blockedBy.includes(x.id)
         );
-
-        const editorText = c.editorMode === 'prompt' ? c.prompt : c.description;
-        const editorPlaceholder =
-          c.editorMode === 'prompt'
-            ? '补充传递给对话的执行指令（例如：复用现有工具函数、跑通指定测试后再提交报告）…'
-            : '在这里详细输入需求背景、预期效果、边界条件或问题复现步骤（支持 Markdown）…';
         const composerEffortDisabled = getEffortsForModel(c.modelSelect).length <= 1;
+        const advConfiguredCount = [
+          c.blockedBy.length > 0,
+          Boolean(c.cronExpr),
+          Boolean(c.targetConversationId),
+          Boolean(c.prompt && c.prompt.trim()),
+          Boolean(c.specPath && c.specPath.toLowerCase() !== 'agents.md'),
+        ].filter(Boolean).length;
+        const showAdv = Boolean(c.showAdvanced || advConfiguredCount > 0);
+        const existingChkSet = new Set(c.checklist.map((item) => String(item || '').trim().toLowerCase()));
 
         modal.innerHTML = `
+          <!-- Zone 1: Elevated Header -->
           <div class="composer-header">
-            <div class="composer-header-left">
-              <span style="font-weight:650;font-size:15.5px;">新建任务</span>
+            <div class="composer-header-left" style="flex-wrap:wrap;gap:10px;">
+              <span style="font-weight:700;font-size:15.5px;color:var(--ag-text-primary);">新建任务</span>
+              <div class="divider-v"></div>
+              <div style="display:inline-flex;align-items:center;gap:7px;">
+                <span style="font-size:12.5px;font-weight:500;color:var(--ag-text-secondary);">所属项目</span>
+                <select id="composerWsSelect" class="ag-select" style="height:32px;font-size:13px;background-color:var(--tb-control-bg);min-width:150px;">
+                  ${
+                    state.projects.length === 0
+                      ? `<option value="">请先添加项目</option>`
+                      : state.projects
+                          .map(
+                            (p) =>
+                              `<option value="${esc(p.path)}" ${p.path === c.workspacePath ? 'selected' : ''}>${esc(p.name)}</option>`
+                          )
+                          .join('')
+                  }
+                </select>
+              </div>
               ${
-                activeProj
-                  ? `<span style="color:var(--ag-text-tertiary);">·</span>
-                     <span class="proj-pill" style="font-size:12.5px;">${esc(activeProj.name)}</span>
-                     ${
-                       activeProj.hasAgentsMd
-                         ? `<span class="tag tag-success">已识别 AGENTS.md</span>`
-                         : `<button type="button" class="btn btn-xs btn-outline" id="composerInitSpecBtn">+ 初始化 AGENTS.md</button>`
-                     }`
+                activeProj && !activeProj.hasAgentsMd
+                  ? `<button type="button" class="btn btn-xs btn-outline" id="composerInitSpecBtn">+ 初始化 AGENTS.md</button>`
                   : ''
               }
             </div>
             <button type="button" class="btn btn-icon" id="closeCreateBtn" title="关闭 (Esc)">✕</button>
           </div>
 
+          <!-- Zone 2 & Zone 3: Split Primary Canvas + Recessed Property Sidebar -->
           <div class="composer-split">
-            <!-- Left Main Writing Area -->
             <div class="composer-main">
-              <div class="tpl-pills-wrap">
-                <div class="tpl-pills-row">
-                  <button type="button" class="tpl-pill ${!c.templateId ? 'active' : ''}" data-pick-tpl="">
-                    空白
-                  </button>
-                  ${state.templates
-                    .map(
-                      (tpl) => `
-                    <button type="button" class="tpl-pill ${c.templateId === tpl.id ? 'active' : ''}" data-pick-tpl="${esc(tpl.id)}">
-                      ${esc(tpl.name)}
-                    </button>
-                  `
-                    )
-                    .join('')}
+              <!-- Scenario Template Bar -->
+              <div class="composer-tpl-strip">
+                <div class="composer-tpl-head">
+                  <span class="composer-tpl-label">场景模板</span>
+                  <div class="tpl-pills-row" style="gap:6px;">
+                    <button type="button" class="tpl-pill ${!c.templateId ? 'active' : ''}" style="height:28px;font-size:12.5px;padding:0 12px;" data-pick-tpl="">空白</button>
+                    ${state.templates
+                      .map(
+                        (tpl) => `
+                      <button type="button" class="tpl-pill ${c.templateId === tpl.id ? 'active' : ''}" style="height:28px;font-size:12.5px;padding:0 12px;" data-pick-tpl="${esc(tpl.id)}" title="${esc(tpl.summary || '')}">
+                        ${esc(tpl.name)}
+                      </button>`
+                      )
+                      .join('')}
+                  </div>
                 </div>
                 ${
                   selectedTpl?.summary
-                    ? `<div class="tpl-hint-line">${esc(selectedTpl.summary)}</div>`
+                    ? `<div class="tpl-hint-line">已套用「${esc(selectedTpl.name)}」：${esc(selectedTpl.summary)}</div>`
                     : ''
                 }
               </div>
 
-              <input
-                id="composerTitleInput"
-                type="text"
-                class="composer-title-input"
-                value="${esc(c.title)}"
-                placeholder="输入清晰规范的任务标题（如：[Auth] 补齐登录认证契约）…"
-              />
+              <!-- Prominent Task Title Card -->
+              <div class="composer-title-card">
+                <div class="composer-field-head">
+                  <label class="composer-field-label" for="composerTitleInput">
+                    <span>任务标题</span>
+                    <span class="composer-req-badge">必填</span>
+                  </label>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">带文件路径可自动推导模块与标签</span>
+                </div>
+                <input
+                  id="composerTitleInput"
+                  type="text"
+                  class="composer-title-box"
+                  value="${esc(c.title)}"
+                  placeholder="一句话写清改动目标，例如：修复 scripts/ui/app.html 弹窗验收项层级不明显…"
+                />
+              </div>
 
-              <div class="editor-surface">
-                <div class="editor-toolbar">
-                  <div class="editor-tabs">
-                    <button type="button" class="editor-tab ${c.editorMode === 'desc' ? 'active' : ''}" data-ed-mode="desc">
-                      需求编辑
-                    </button>
-                    <button type="button" class="editor-tab ${c.editorMode === 'preview' ? 'active' : ''}" data-ed-mode="preview">
-                      排版预览
-                    </button>
-                    <button type="button" class="editor-tab ${c.editorMode === 'prompt' ? 'active' : ''}" data-ed-mode="prompt">
-                      补充提示词${c.prompt.trim() ? ' · 已配置' : ''}
-                    </button>
+              <!-- Section Card 1: Requirements & Code Anchors (Blue Accent) -->
+              <div class="section-card">
+                <div class="section-card-head" style="min-height:40px;padding:6px 16px;">
+                  <div class="section-card-title" style="font-size:14px;">
+                    <span class="section-accent-bar accent-blue"></span>
+                    <span>需求说明与代码落点</span>
+                    <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">支持 Markdown</span>
                   </div>
-                  <span style="font-size:12px;color:var(--ag-text-tertiary);">支持 Markdown</span>
+                  <div class="editor-tabs">
+                    <button type="button" class="editor-tab ${c.editorMode !== 'preview' ? 'active' : ''}" data-ed-mode="desc">编辑</button>
+                    <button type="button" class="editor-tab ${c.editorMode === 'preview' ? 'active' : ''}" data-ed-mode="preview">预览</button>
+                  </div>
                 </div>
                 ${
                   c.editorMode === 'preview'
-                    ? `<div class="md-view" style="flex:1;padding:18px 20px;overflow-y:auto;">${renderMarkdownSafe(c.description)}</div>`
+                    ? `<div class="section-card-body md-view" style="min-height:146px;">${renderMarkdownSafe(c.description)}</div>`
                     : `<textarea
                          id="composerMainTextarea"
                          class="editor-textarea"
-                         placeholder="${esc(editorPlaceholder)}"
-                       >${esc(editorText)}</textarea>`
+                         style="min-height:146px;padding:13px 16px;background:var(--ag-bg-editor);"
+                         placeholder="补充涉及的源码文件/入口函数、复现路径或核心实现约束（留空也可直接创建）…"
+                       >${esc(c.description)}</textarea>`
                 }
               </div>
 
-              <div class="section-card">
-                <div class="section-card-head">
-                  <div class="section-card-title">
+              <!-- Section Card 2: Prominent Acceptance Criteria / DoD (Green Accent) -->
+              <div class="section-card composer-checklist-card">
+                <div class="section-card-head" style="min-height:42px;padding:7px 16px;">
+                  <div class="section-card-title" style="font-size:14px;">
                     <span class="section-accent-bar accent-green"></span>
-                    <span>验收清单 (${c.checklist.length})</span>
+                    <span>验收条件（完成标准）</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    ${
+                      c.checklist.length > 0
+                        ? `<span class="composer-chk-badge">已设 ${c.checklist.length} 项</span>
+                           <button type="button" class="btn btn-xs" id="composerClearChkBtn" style="color:var(--ag-text-tertiary);">清空</button>`
+                        : `<span style="font-size:12px;color:var(--ag-text-tertiary);">Agent 提交完结前须逐项给出验证结果</span>`
+                    }
                   </div>
                 </div>
-                <div class="chk-builder">
-                  ${c.checklist
-                    .map(
-                      (item, idx) => `
-                    <div class="chk-builder-row">
-                      <span style="flex:1;">${idx + 1}. ${esc(item)}</span>
-                      <button type="button" class="btn chk-del-btn" data-rm-chk="${idx}" title="移除">✕</button>
-                    </div>
-                  `
-                    )
-                    .join('')}
-                  <div class="chk-builder-add">
-                    <span style="color:var(--ag-text-tertiary);font-size:15px;">+</span>
-                    <input id="composerNewChkInput" type="text" placeholder="添加一条验收标准，按回车确认…" />
-                    <button type="button" class="btn btn-xs btn-outline" id="composerAddChkBtn">添加</button>
+                <div class="composer-chk-body">
+                  <div class="composer-chk-input-row">
+                    <input
+                      id="composerNewChkInput"
+                      type="text"
+                      class="composer-chk-input"
+                      placeholder="输入具体验收条件或测试命令，按回车添加（支持一次粘贴多行）…"
+                    />
+                    <button type="button" class="btn btn-outline" id="composerAddChkBtn" style="height:38px;padding:0 14px;font-weight:600;">+ 添加</button>
                   </div>
+
+                  <div class="composer-chk-presets">
+                    <span class="composer-chk-preset-label">快捷添加：</span>
+                    ${COMPOSER_CHECKLIST_PRESETS.map((preset) => {
+                      const isAdded = existingChkSet.has(preset.text.toLowerCase());
+                      return `<button type="button" class="composer-chk-preset-btn ${isAdded ? 'is-added' : ''}" data-preset-chk="${esc(preset.text)}" title="${isAdded ? '点击移除该条验收条件' : `点击添加：${esc(preset.text)}`}">
+                        <span>${isAdded ? '✓' : '+'}</span>
+                        <span>${esc(preset.short)}</span>
+                      </button>`;
+                    }).join('')}
+                  </div>
+
+                  ${
+                    c.checklist.length > 0
+                      ? `<div class="composer-chk-list">
+                           ${c.checklist
+                             .map(
+                               (item, idx) => `
+                             <div class="composer-chk-item">
+                               <span class="composer-chk-index">${idx + 1}</span>
+                               <input
+                                 type="text"
+                                 class="composer-chk-item-input"
+                                 data-edit-chk-idx="${idx}"
+                                 value="${esc(item)}"
+                                 title="可直接点击修改该条验收条件"
+                               />
+                               <button type="button" class="btn chk-del-btn" data-rm-chk="${idx}" title="移除该条验收条件" style="opacity:0.75;">✕</button>
+                             </div>`
+                             )
+                             .join('')}
+                         </div>`
+                      : `<div class="composer-chk-empty">暂未添加独立验收条件。可点击上方「快捷添加」或在输入框填入诸如 <code style="font-family:var(--ag-font-mono);font-size:12px;">node --test 全部通过</code> 等具体标准，后续点击已添加条目也可直接修改。</div>`
+                  }
                 </div>
               </div>
             </div>
 
-            <!-- Right Grouped Inspector Sidebar -->
-            <aside class="composer-side">
+            <!-- Right Recessed Property Sidebar (3 Labeled Group Cards) -->
+            <aside class="composer-side" style="width:348px;min-width:348px;">
+              <!-- Group 1: Execution Mode, Priority & Model -->
               <div class="side-group-card">
-                <div class="side-group-title">项目与优先级</div>
-                <div class="prop-list">
-                  <div class="prop-row">
-                    <span class="prop-row-label">所属项目</span>
-                    <select id="composerWsSelect" class="ag-select">
-                      ${
-                        state.projects.length === 0
-                          ? `<option value="">请先添加项目</option>`
-                          : state.projects
-                              .map(
-                                (p) =>
-                                  `<option value="${esc(p.path)}" ${p.path === c.workspacePath ? 'selected' : ''}>${esc(p.name)}</option>`
-                              )
-                              .join('')
-                      }
-                    </select>
+                <div class="side-group-title">
+                  <span>执行策略与优先级</span>
+                </div>
+
+                <div class="side-field-stack">
+                  <label>执行方式</label>
+                  <div class="composer-seg-grid">
+                    <button type="button" class="composer-seg-btn ${c.track === 'fast' ? 'active' : ''}" data-pick-track="fast">直接执行</button>
+                    <button type="button" class="composer-seg-btn ${c.track === 'slow' ? 'active-info' : ''}" data-pick-track="slow">先确认方案</button>
                   </div>
-                  <div class="prop-row">
-                    <span class="prop-row-label">所属模块</span>
-                    <input
-                      id="composerModuleInput"
-                      type="text"
-                      list="composerModuleDatalist"
-                      class="ag-input"
-                      style="flex:1;min-width:0;height:33px;padding:0 9px;font-size:13px;"
-                      maxlength="24"
-                      placeholder="如 auth / call（可留空）"
-                      value="${esc(c.module || '')}"
-                    />
-                    <datalist id="composerModuleDatalist">
-                      ${getKnownModulesForWorkspace(c.workspacePath)
-                        .map((m) => `<option value="${esc(m)}"></option>`)
-                        .join('')}
-                    </datalist>
-                  </div>
-                  <div class="prop-row">
-                    <span class="prop-row-label">优先级</span>
-                    <select id="composerPrioSelect" class="ag-select">
-                      <option value="normal" ${c.priority === 'normal' ? 'selected' : ''}>普通</option>
-                      <option value="urgent" ${c.priority === 'urgent' ? 'selected' : ''}>紧急</option>
-                      <option value="low" ${c.priority === 'low' ? 'selected' : ''}>低优</option>
-                    </select>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.45;">
+                    ${c.track === 'slow' ? '先输出涉及文件与修改方案，你批准后再改代码' : '认领后直接按规范编码并提交验证报告'}
+                  </span>
+                </div>
+
+                <div class="side-field-stack">
+                  <label>优先级</label>
+                  <div class="composer-prio-grid">
+                    <button type="button" class="composer-seg-btn ${c.priority === 'normal' ? 'active' : ''}" data-pick-prio="normal">普通</button>
+                    <button type="button" class="composer-seg-btn ${c.priority === 'urgent' ? 'active-urgent' : ''}" data-pick-prio="urgent">紧急</button>
+                    <button type="button" class="composer-seg-btn ${c.priority === 'low' ? 'active' : ''}" data-pick-prio="low">低优</button>
                   </div>
                 </div>
-              </div>
 
-              <div class="side-group-card">
-                <div class="side-group-title">任务标签（领域/层级）</div>
-                ${renderTagPickerHtml(c.tags, 'composer')}
-              </div>
-
-              <div class="side-group-card">
-                <div class="side-group-title">执行流程与模型</div>
-                <div class="segmented" style="width:100%;height:34px;">
-                  <button type="button" style="flex:1;height:28px;font-size:13px;" class="${c.track === 'fast' ? 'active' : ''}" data-pick-track="fast">直接开始执行</button>
-                  <button type="button" style="flex:1;height:28px;font-size:13px;" class="${c.track === 'slow' ? 'active' : ''}" data-pick-track="slow">先确认方案</button>
-                </div>
-                <div class="prop-list">
+                <div class="prop-list" style="padding-top:4px;border-top:1px solid var(--ag-border-secondary);">
                   <div class="prop-row">
-                    <span class="prop-row-label">模型</span>
-                    <select id="composerModelSelect" class="ag-select">
+                    <span class="prop-row-label">执行模型</span>
+                    <select id="composerModelSelect" class="ag-select" style="width:192px;max-width:192px;">
                       ${buildModelSelectOptionsHtml(c.modelSelect)}
                     </select>
                   </div>
                   <div class="prop-row">
                     <span class="prop-row-label">思考强度</span>
-                    <select id="composerEffortSelect" class="ag-select" ${composerEffortDisabled ? 'disabled' : ''}>
+                    <select id="composerEffortSelect" class="ag-select" style="width:192px;max-width:192px;" ${composerEffortDisabled ? 'disabled' : ''}>
                       ${buildEffortSelectOptionsHtml(c.modelSelect, c.reasoningEffort)}
                     </select>
                   </div>
-                </div>
-              </div>
-
-              <div class="side-group-card">
-                <div class="side-group-title">规范、分支与调度</div>
-                <div class="prop-list">
                   <div class="prop-row">
-                    <span class="prop-row-label">关联规范</span>
-                    <select id="composerSpecSelect" class="ag-select">
-                      <option value="" ${!c.specPath ? 'selected' : ''}>不绑定</option>
-                      ${specFiles
-                        .map(
-                          (sf) =>
-                            `<option value="${esc(sf)}" ${c.specPath === sf ? 'selected' : ''}>${esc(sf)}</option>`
-                        )
-                        .join('')}
-                    </select>
-                  </div>
-                  <div class="prop-row">
-                    <span class="prop-row-label">代码目录</span>
-                    <select id="composerIsoSelect" class="ag-select">
+                    <span class="prop-row-label">代码隔离</span>
+                    <select id="composerIsoSelect" class="ag-select" style="width:192px;max-width:192px;">
                       <option value="worktree" ${c.isolationMode === 'worktree' ? 'selected' : ''}>独立分支 (Worktree)</option>
                       <option value="direct" ${c.isolationMode === 'direct' ? 'selected' : ''}>项目原目录</option>
                     </select>
                   </div>
-                  <div class="prop-row">
-                    <span class="prop-row-label">执行对话</span>
-                    <select id="composerConvSelect" class="ag-select">
-                      <option value="">新建独立对话</option>
-                      ${sessions
-                        .map(
-                          (s) =>
-                            `<option value="${esc(s.id)}" ${c.targetConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
-                        )
-                        .join('')}
-                    </select>
-                  </div>
-                  <div class="prop-row">
-                    <span class="prop-row-label">定时重复</span>
-                    <select id="composerCronSelect" class="ag-select">
-                      ${buildCronSelectOptionsHtml(c.cronExpr)}
-                    </select>
-                  </div>
                 </div>
               </div>
 
+              <!-- Group 2: Module & Domain Tags (Always Visible) -->
               <div class="side-group-card">
-                <div class="side-group-title">前置依赖 (${c.blockedBy.length})</div>
+                <div class="side-group-title">
+                  <span>模块与领域标签</span>
+                  <span style="font-size:11.5px;font-weight:400;color:var(--ag-text-tertiary);">${c.tags.length}/6</span>
+                </div>
+
+                <div class="side-field-stack">
+                  <label for="composerModuleInput">所属模块</label>
+                  <input
+                    id="composerModuleInput"
+                    type="text"
+                    list="composerModuleDatalist"
+                    class="ag-input ag-input-full"
+                    style="height:34px;font-size:13px;background:var(--tb-control-bg);"
+                    maxlength="24"
+                    placeholder="如 auth / ui（留空自动推导）"
+                    value="${esc(c.module || '')}"
+                  />
+                  <datalist id="composerModuleDatalist">
+                    ${getKnownModulesForWorkspace(c.workspacePath)
+                      .map((m) => `<option value="${esc(m)}"></option>`)
+                      .join('')}
+                  </datalist>
+                </div>
+
+                <div class="side-field-stack">
+                  <label>领域标签</label>
+                  ${renderTagPickerHtml(c.tags, 'composer')}
+                </div>
+              </div>
+
+              <!-- Group 3: Collapsible Advanced Settings -->
+              <div class="side-group-card">
+                <button type="button" class="composer-adv-toggle" data-toggle-composer-adv="1" style="${showAdv ? 'padding-bottom:8px;border-bottom:1px solid var(--ag-border-secondary);' : ''}">
+                  <span>高级选项（规范 / 依赖 / 定时）</span>
+                  <span style="font-size:12px;font-weight:500;color:${advConfiguredCount > 0 ? 'var(--ag-info-fg)' : 'var(--ag-text-tertiary)'};">
+                    ${advConfiguredCount > 0 ? `已配 ${advConfiguredCount} 项 · ` : ''}${showAdv ? '收起 ▴' : '展开 ▾'}
+                  </span>
+                </button>
                 ${
-                  c.blockedBy.length > 0
-                    ? `<div class="dep-pills">
-                         ${c.blockedBy
-                           .map(
-                             (depId) => `
-                           <span class="dep-pill">
-                             <span class="issue-key">${esc(depId)}</span>
-                             <span style="cursor:pointer;opacity:0.7;" data-composer-rm-dep="${esc(depId)}">✕</span>
-                           </span>`
-                           )
-                           .join('')}
+                  showAdv
+                    ? `<div class="prop-list">
+                         <div class="prop-row">
+                           <span class="prop-row-label">关联规范</span>
+                           <select id="composerSpecSelect" class="ag-select" style="width:192px;max-width:192px;">
+                             <option value="" ${!c.specPath ? 'selected' : ''}>不绑定</option>
+                             ${specFiles
+                               .map(
+                                 (sf) =>
+                                   `<option value="${esc(sf)}" ${c.specPath === sf ? 'selected' : ''}>${esc(sf)}</option>`
+                               )
+                               .join('')}
+                           </select>
+                         </div>
+                         <div class="prop-row">
+                           <span class="prop-row-label">执行对话</span>
+                           <select id="composerConvSelect" class="ag-select" style="width:192px;max-width:192px;">
+                             <option value="">新建独立对话</option>
+                             ${sessions
+                               .map(
+                                 (s) =>
+                                   `<option value="${esc(s.id)}" ${c.targetConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
+                               )
+                               .join('')}
+                           </select>
+                         </div>
+                         <div class="prop-row">
+                           <span class="prop-row-label">定时重复</span>
+                           <select id="composerCronSelect" class="ag-select" style="width:192px;max-width:192px;">
+                             ${buildCronSelectOptionsHtml(c.cronExpr)}
+                           </select>
+                         </div>
+                       </div>
+
+                       <div class="side-field-stack" style="padding-top:6px;border-top:1px solid var(--ag-border-secondary);">
+                         <label>前置依赖 (${c.blockedBy.length})</label>
+                         ${
+                           c.blockedBy.length > 0
+                             ? `<div class="dep-pills">
+                                  ${c.blockedBy
+                                    .map(
+                                      (depId) => `
+                                    <span class="dep-pill">
+                                      <span class="issue-key">${esc(depId)}</span>
+                                      <span style="cursor:pointer;opacity:0.7;" data-composer-rm-dep="${esc(depId)}">✕</span>
+                                    </span>`
+                                    )
+                                    .join('')}
+                                </div>`
+                             : ''
+                         }
+                         <select id="composerAddDepSelect" class="ag-select">
+                           <option value="">+ 选择需先完成的同项目任务…</option>
+                           ${candidateDeps
+                             .map((d) => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.title)}</option>`)
+                             .join('')}
+                         </select>
+                       </div>
+
+                       <div class="side-field-stack" style="padding-top:6px;border-top:1px solid var(--ag-border-secondary);">
+                         <label for="composerPromptInput">附加独立 Agent 指令（可选）</label>
+                         <textarea
+                           id="composerPromptInput"
+                           class="ag-textarea"
+                           style="min-height:68px;padding:9px 11px;font-size:13px;background:var(--tb-control-bg);"
+                           placeholder="如：修改后务必运行指定截图对比脚本…"
+                         >${esc(c.prompt || '')}</textarea>
                        </div>`
                     : ''
                 }
-                <select id="composerAddDepSelect" class="ag-select" style="max-width:none;width:100%;height:35px;background-color:var(--tb-control-bg);">
-                  <option value="">+ 选择需先完成的同项目任务…</option>
-                  ${candidateDeps
-                    .map((d) => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.title)}</option>`)
-                    .join('')}
-                </select>
               </div>
             </aside>
           </div>
 
+          <!-- Zone 4: Full-Width Unified Footer -->
           <div class="modal-footer">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ag-text-secondary);cursor:pointer;">
-              <input type="checkbox" id="composerRunNowChk" style="width:15px;height:15px;" ${c.runImmediately ? 'checked' : ''} />
-              <span>创建后立即发起对话执行</span>
-            </label>
+            <span style="font-size:12.5px;color:var(--ag-text-tertiary);">
+              快捷键：<strong style="color:var(--ag-text-secondary);font-weight:600;">⌘ + Enter</strong> 创建任务 · <strong style="color:var(--ag-text-secondary);font-weight:600;">⇧ + ⌘ + Enter</strong> 创建并执行
+            </span>
             <div style="display:flex;align-items:center;gap:10px;">
-              <span style="font-size:12px;color:var(--ag-text-tertiary);margin-right:4px;">⌘ + Enter 提交</span>
               <button type="button" class="btn btn-outline btn-md" id="cancelCreateBtn">取消</button>
               <button type="button" class="btn btn-primary btn-md" id="submitCreateBtn">创建任务</button>
+              <button type="button" class="btn btn-run-now btn-md" id="submitCreateAndRunBtn" title="创建卡片并立即拉起后台对话开始执行">
+                <svg viewBox="0 0 24 24" fill="currentColor" style="width:11.5px;height:11.5px;"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <span>创建并立即执行</span>
+              </button>
             </div>
           </div>
         `;
         TaskboardMarkdown.runPostRender(modal);
       }
 
-      async function submitComposerTask() {
+      async function submitComposerTask(overrideRunImmediately = null) {
         const c = state.composer;
         if (!c) return;
         syncComposerDomInputs();
         const pendingChk = document.getElementById('composerNewChkInput')?.value.trim();
-        if (pendingChk) c.checklist.push(pendingChk);
+        if (pendingChk) appendChecklistLinesToComposer(pendingChk);
+        c.checklist = c.checklist.map((item) => String(item || '').trim()).filter(Boolean);
+
         const pendingTag = document.getElementById('composerCustomTagInput')?.value.trim();
         if (pendingTag) c.tags = addTagToList(c.tags, pendingTag);
 
@@ -5681,13 +6470,16 @@
           return showToast('请输入任务标题');
         }
 
+        const runNow =
+          overrideRunImmediately !== null ? Boolean(overrideRunImmediately) : Boolean(c.runImmediately);
+
         try {
           const res = await callUiAction('create_task', {
             workspacePath: c.workspacePath,
             module: c.module ? c.module.trim() : undefined,
             templateId: c.templateId || undefined,
             title,
-            tags: c.tags || [],
+            tags: c.tags && c.tags.length > 0 ? c.tags : undefined,
             description: c.description,
             prompt: c.prompt,
             specPath: c.specPath || '',
@@ -5702,7 +6494,6 @@
             checklist: c.checklist,
           });
           document.getElementById('createBackdrop').classList.add('hidden');
-          const runNow = c.runImmediately;
           state.composer = null;
 
           if (runNow && res.task) {
@@ -5715,7 +6506,7 @@
             }
           }
           await refreshSnapshot(true);
-          showToast(`已创建任务 ${res.task.id}`);
+          showToast(runNow ? `已创建并开始执行 ${res.task.id}` : `已创建任务 ${res.task.id}`);
         } catch (err) {
           showToast(err.message);
         }
@@ -7719,6 +8510,7 @@
       async function pollDigestTick() {
         if (state.pollInFlight) return;
         if (state.dragTaskId || state.pointerPressed) return;
+        if (document.activeElement?.id === 'quickAddTaskInput') return;
         if (state.preferences?.autoRefreshBoard === false) return;
         if (document.visibilityState === 'hidden') return;
         if (!state.lastDigest) return;
@@ -8303,6 +9095,17 @@
           return;
         }
 
+        const quickExpand = e.target.closest('[data-quick-add-expand]');
+        if (quickExpand) {
+          e.stopPropagation();
+          const draft = document.getElementById('quickAddTaskInput')?.value || state.quickAddDraft || '';
+          state.quickAddDraft = '';
+          const inp = document.getElementById('quickAddTaskInput');
+          if (inp) inp.value = '';
+          openCreateModal('', draft);
+          return;
+        }
+
         const openTabBtn = e.target.closest('[data-open-task]');
         if (openTabBtn) {
           e.stopPropagation();
@@ -8318,7 +9121,31 @@
             else state.selectedIds.add(id);
             renderBoardOrSettings(true);
           } else {
-            openTaskModal(card.dataset.cardId, 'overview');
+            const clickedTask = state.tasks.find((x) => x.id === card.dataset.cardId);
+            const smartTab =
+              clickedTask?.status === 'review'
+                ? isTaskAwaitingPlan(clickedTask)
+                  ? 'plan'
+                  : 'diff'
+                : 'overview';
+            openTaskModal(card.dataset.cardId, smartTab);
+          }
+        }
+      });
+
+      document.querySelector('.workspace-body').addEventListener('input', (e) => {
+        if (e.target.id === 'quickAddTaskInput') {
+          state.quickAddDraft = e.target.value;
+        }
+      });
+
+      document.querySelector('.workspace-body').addEventListener('keydown', async (e) => {
+        if (e.target.id === 'quickAddTaskInput') {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            await submitQuickAddTask(Boolean(e.metaKey || e.ctrlKey));
+          } else if (e.key === 'Escape') {
+            e.target.blur();
           }
         }
       });
@@ -8337,6 +9164,14 @@
 
         const c = state.composer;
         if (!c) return;
+
+        const advToggle = e.target.closest('[data-toggle-composer-adv]');
+        if (advToggle) {
+          syncComposerDomInputs();
+          c.showAdvanced = !c.showAdvanced;
+          renderCreateModal();
+          return;
+        }
 
         const tplPill = e.target.closest('[data-pick-tpl]');
         if (tplPill) {
@@ -8362,6 +9197,38 @@
           syncComposerDomInputs();
           c.track = trackBtn.dataset.pickTrack;
           renderCreateModal();
+          return;
+        }
+
+        const prioBtn = e.target.closest('[data-pick-prio]');
+        if (prioBtn) {
+          syncComposerDomInputs();
+          c.priority = prioBtn.dataset.pickPrio;
+          renderCreateModal();
+          return;
+        }
+
+        const presetChkBtn = e.target.closest('[data-preset-chk]');
+        if (presetChkBtn) {
+          syncComposerDomInputs();
+          const text = String(presetChkBtn.dataset.presetChk || '').trim();
+          if (text) {
+            const existIdx = c.checklist.findIndex((item) => String(item).trim().toLowerCase() === text.toLowerCase());
+            if (existIdx >= 0) {
+              c.checklist.splice(existIdx, 1);
+            } else {
+              c.checklist.push(text);
+            }
+            renderCreateModal();
+          }
+          return;
+        }
+
+        if (e.target.id === 'composerClearChkBtn') {
+          syncComposerDomInputs();
+          c.checklist = [];
+          renderCreateModal();
+          document.getElementById('composerNewChkInput')?.focus();
           return;
         }
 
@@ -8406,9 +9273,11 @@
           const inp = document.getElementById('composerNewChkInput');
           const val = inp?.value.trim();
           if (val) {
-            c.checklist.push(val);
+            appendChecklistLinesToComposer(val);
             renderCreateModal();
             document.getElementById('composerNewChkInput')?.focus();
+          } else {
+            inp?.focus();
           }
           return;
         }
@@ -8427,8 +9296,38 @@
           return;
         }
 
-        if (e.target.id === 'submitCreateBtn') {
-          await submitComposerTask();
+        if (e.target.closest('#submitCreateAndRunBtn')) {
+          await submitComposerTask(true);
+          return;
+        }
+
+        if (e.target.closest('#submitCreateBtn')) {
+          await submitComposerTask(false);
+        }
+      });
+
+      document.getElementById('createBackdrop').addEventListener('input', (e) => {
+        const c = state.composer;
+        if (!c) return;
+        if (e.target.matches('.composer-chk-item-input[data-edit-chk-idx]')) {
+          const idx = Number(e.target.dataset.editChkIdx);
+          if (Number.isInteger(idx) && idx >= 0 && idx < c.checklist.length) {
+            c.checklist[idx] = e.target.value;
+          }
+        }
+      });
+
+      document.getElementById('createBackdrop').addEventListener('paste', (e) => {
+        const c = state.composer;
+        if (!c || e.target.id !== 'composerNewChkInput') return;
+        const pasted = e.clipboardData?.getData('text') || '';
+        if (pasted.includes('\n')) {
+          e.preventDefault();
+          syncComposerDomInputs();
+          const currentVal = e.target.value.trim();
+          appendChecklistLinesToComposer(currentVal ? `${currentVal}\n${pasted}` : pasted);
+          renderCreateModal();
+          document.getElementById('composerNewChkInput')?.focus();
         }
       });
 
@@ -8453,8 +9352,6 @@
           }
         } else if (e.target.id === 'composerEffortSelect') {
           c.reasoningEffort = e.target.value;
-        } else if (e.target.id === 'composerPrioSelect') {
-          c.priority = e.target.value;
         } else if (e.target.id === 'composerSpecSelect') {
           c.specPath = e.target.value;
         } else if (e.target.id === 'composerIsoSelect') {
@@ -8478,14 +9375,12 @@
             c.blockedBy.push(e.target.value);
           }
           renderCreateModal();
-        } else if (e.target.id === 'composerRunNowChk') {
-          c.runImmediately = Boolean(e.target.checked);
         }
       });
 
       document.getElementById('createBackdrop').addEventListener('keydown', async (e) => {
         if (!state.composer) return;
-        if (e.key === 'Enter' && e.target.id === 'composerCustomTagInput') {
+        if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && e.target.id === 'composerCustomTagInput') {
           e.preventDefault();
           syncComposerDomInputs();
           const val = e.target.value.trim();
@@ -8496,20 +9391,25 @@
           }
           return;
         }
-        if (e.key === 'Enter' && e.target.id === 'composerNewChkInput') {
+        if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && e.target.id === 'composerNewChkInput') {
           e.preventDefault();
           syncComposerDomInputs();
           const val = e.target.value.trim();
           if (val) {
-            state.composer.checklist.push(val);
+            appendChecklistLinesToComposer(val);
             renderCreateModal();
             document.getElementById('composerNewChkInput')?.focus();
           }
           return;
         }
+        if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && e.target.matches('.composer-chk-item-input')) {
+          e.preventDefault();
+          document.getElementById('composerNewChkInput')?.focus();
+          return;
+        }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          await submitComposerTask();
+          await submitComposerTask(Boolean(e.shiftKey));
         }
       });
 

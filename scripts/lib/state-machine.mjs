@@ -862,7 +862,7 @@ export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
       `任务 ${taskId}（「${title}」，项目目录：${ws}）配置为 **${chosenDesc}** 执行。` +
       `${extraBlock}` +
       `\n请调用 \`invoke_subagent\` 委派给插件内置子代理 \`${subagentName}\` 处理该任务：` +
-      `让子代理在项目 ${ws} 下先调用 \`taskboard_get("${taskId}")\` 查看详情${specHint}，再调用 \`taskboard_claim\` 认领并完成任务。` +
+      `让子代理在项目 ${ws} 下直接调用 \`taskboard_claim({ taskId: "${taskId}" })\`（一次返回完整任务需求、验收清单、分支目录与规范${specHint}，无需先调 taskboard_get），完成后调用 \`taskboard_submit_report\`（支持 \`checkAll: true\` 一次性勾选已验证清单）提交结果。` +
       `${uiBlock}`
     );
   }
@@ -870,7 +870,7 @@ export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
   return (
     `请处理项目 ${ws} 下的任务 ${taskId}：「${title}」${specHint}。` +
     `${extraBlock}` +
-    `先调用 taskboard_get("${taskId}") 查看详情与验收清单，再调用 taskboard_claim 认领并按项目规范开始处理。` +
+    `直接调用 taskboard_claim({ taskId: "${taskId}" }) 即可一次获取任务需求说明、验收清单、分支目录与项目规范（无需重复调用 taskboard_get）；完成后调用 taskboard_submit_report（支持 checkAll: true 一次勾选全部已验证清单）提交结果。` +
     `${uiBlock}`
   );
 }
@@ -995,8 +995,8 @@ export function pinWorkspace(db, wsPath) {
   return discoverProjectsAndSessions(db);
 }
 
-export function checkDependenciesMet(db, taskId) {
-  const prefs = getPreferences(db);
+export function checkDependenciesMet(db, taskId, prefsOverride = null) {
+  const prefs = prefsOverride || getPreferences(db);
   const rows = db
     .prepare(
       `SELECT t.id, t.title, t.status, t.track, t.plan_approved
@@ -1019,6 +1019,293 @@ export function checkDependenciesMet(db, taskId) {
     )
     .map((r) => ({ id: String(r.id), title: String(r.title), status: String(r.status) }));
   return { met: blockers.length === 0, blockers, allDeps };
+}
+
+const CODE_FILE_EXT_RE =
+  /\.(?:m?js|cjs|jsx|m?ts|tsx|vue|svelte|html?|css|scss|less|py|go|rs|java|kt|kts|swift|dart|rb|php|c|cc|cpp|h|hpp|cs|sql|sh|ya?ml|toml|json|md)$/i;
+const GENERIC_DIR_SEGMENTS = new Set([
+  'src',
+  'lib',
+  'app',
+  'apps',
+  'packages',
+  'services',
+  'scripts',
+  'components',
+  'pages',
+  'views',
+  'modules',
+  'features',
+  'routes',
+  'controllers',
+  'models',
+  'utils',
+  'helpers',
+  'common',
+  'shared',
+  'internal',
+  'pkg',
+  'cmd',
+  'test',
+  'tests',
+  '__tests__',
+  'docs',
+  'specs',
+  'spec',
+]);
+const GENERIC_FILE_STEMS = new Set([
+  'index',
+  'main',
+  'app',
+  'mod',
+  'init',
+  'types',
+  'utils',
+  'helpers',
+  'constants',
+  'config',
+  'agents',
+  'readme',
+]);
+
+export function extractCodeAnchors(text = '', explicitFiles = []) {
+  const seen = new Set();
+  const out = [];
+  const pushClean = (raw, allowAgentsMd = false) => {
+    const clean = String(raw || '')
+      .trim()
+      .replace(/^[`'"(\[<]+|[`'".,;:)\]>]+$/g, '')
+      .replace(/^\.?\/+/g, '')
+      .replace(/\\/g, '/');
+    if (!clean || clean.includes('://') || clean.startsWith('..')) return;
+    if (!CODE_FILE_EXT_RE.test(clean)) return;
+    if (!allowAgentsMd && clean.toLowerCase() === 'agents.md') return;
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  };
+
+  if (Array.isArray(explicitFiles)) {
+    for (const f of explicitFiles) {
+      pushClean(f, true);
+      if (out.length >= 8) return out;
+    }
+  }
+
+  const src = String(text || '');
+  if (src) {
+    const tokenRe = /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}|\b[A-Za-z0-9_-]{2,40}\.(?:mjs|cjs|jsx|tsx|ts|js|vue|svelte|html|css|scss|py|go|rs|kt|swift|dart|java|sql)\b/g;
+    let m;
+    while ((m = tokenRe.exec(src)) !== null) {
+      pushClean(m[0], false);
+      if (out.length >= 8) break;
+    }
+  }
+  return out;
+}
+
+function inferModuleFromAnchors(title = '', files = []) {
+  const bracket = String(title || '').trim().match(/^[\[【]([A-Za-z0-9_.-]{2,18})[\]】]/);
+  if (bracket) {
+    return normalizeModuleName(bracket[1]);
+  }
+  for (const fp of files) {
+    const parts = String(fp).split('/').filter(Boolean);
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const seg = parts[i].toLowerCase();
+      if (!GENERIC_DIR_SEGMENTS.has(seg) && /^[a-z0-9][a-z0-9_-]{1,18}$/i.test(seg)) {
+        return normalizeModuleName(seg);
+      }
+    }
+    const base = parts[parts.length - 1] || '';
+    const stem = base.replace(/\.[^.]+$/, '').replace(/\.(?:test|spec)$/i, '').toLowerCase();
+    if (stem && !GENERIC_FILE_STEMS.has(stem) && /^[a-z0-9][a-z0-9_-]{1,18}$/i.test(stem)) {
+      return normalizeModuleName(stem);
+    }
+  }
+  return '';
+}
+
+function inferTagsFromContext(title = '', description = '', files = []) {
+  const inferred = [];
+  const add = (t) => {
+    if (!inferred.includes(t) && inferred.length < 3) inferred.push(t);
+  };
+  const joinedFiles = files.join(' ').toLowerCase();
+  const hay = `${title} ${description}`.toLowerCase();
+
+  if (
+    /\.(?:tsx|jsx|vue|svelte|css|scss|less)\b/.test(joinedFiles) ||
+    /(?:^|\/|\b)(?:app\.html|ui|views|pages|components)(?:\/|\b)/.test(joinedFiles) ||
+    /(界面|弹窗|样式|布局|看板|卡片|按钮|主题|暗色|交互|前端|\bui\b)/.test(hay)
+  ) {
+    add('UI');
+  }
+  if (/(修复|报错|异常|崩溃|卡死|竞态|闪退|泄露|漏掉|\bfix\b|\bbug\b|\bcrash\b)/.test(hay)) {
+    add('缺陷修复');
+  }
+  if (
+    /(?:\.(?:test|spec)\.|(?:^|\/)tests?\/)/.test(joinedFiles) ||
+    /(单元测试|回归测试|测试用例|\be2e\b)/.test(hay)
+  ) {
+    add('测试/验收');
+  }
+  if (
+    files.length > 0 &&
+    files.every((f) => /\.(?:md|mdx)$/i.test(f)) &&
+    !inferred.length
+  ) {
+    add('文档/规范');
+  }
+  return inferred;
+}
+
+function extractBriefExcerpt(rawText = '', maxLen = 76) {
+  const lines = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
+  let inFence = false;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^(?:```|~~~)/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !trimmed) continue;
+    if (/^#{1,6}\s+/.test(trimmed)) continue;
+    if (/^>\s*涉及文件[:：]/.test(trimmed)) continue;
+    const cleaned = trimmed
+      .replace(/^(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, '')
+      .replace(/^>\s*/, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/^(?:涉及文件\s*\/\s*入口|核心功能与交互变化|验证命令\s*\/\s*断言|现象与复现路径|可疑文件\s*\/\s*触发点|回归验证方式|目标模块\s*\/\s*文件|不可改变的外部契约|回归测试命令|目标组件\s*\/\s*样式文件|视觉与交互调整点|待排查现象\s*\/\s*线索)[:：]\s*$/, '')
+      .trim();
+    if (!cleaned || cleaned === '-' || cleaned.startsWith('（在此')) continue;
+    return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+  }
+  return '';
+}
+
+function summarizeGitStats(rawGitStatsJson, reportFiles = []) {
+  let filesChanged = 0;
+  let insertions = 0;
+  let deletions = 0;
+  let commitsCount = 0;
+  if (rawGitStatsJson) {
+    try {
+      const repos = typeof rawGitStatsJson === 'string' ? JSON.parse(rawGitStatsJson) : rawGitStatsJson;
+      if (Array.isArray(repos)) {
+        for (const r of repos) {
+          if (Array.isArray(r?.commits)) commitsCount += r.commits.length;
+          const stat = String(r?.diffStat || '');
+          const m = stat.match(/(\d+)\s+files?\s+changed(?:,\s*(\d+)\s+insertions?\(\+\))?(?:,\s*(\d+)\s+deletions?\(-\))?/i);
+          if (m) {
+            filesChanged += Number(m[1] || 0);
+            insertions += Number(m[2] || 0);
+            deletions += Number(m[3] || 0);
+          } else if (Array.isArray(r?.dirtyFiles) && r.dirtyFiles.length > 0) {
+            filesChanged += r.dirtyFiles.length;
+          }
+        }
+      }
+    } catch {}
+  }
+  if (filesChanged === 0 && Array.isArray(reportFiles) && reportFiles.length > 0) {
+    filesChanged = reportFiles.length;
+  }
+  if (filesChanged === 0 && insertions === 0 && deletions === 0 && commitsCount === 0) {
+    return null;
+  }
+  return { filesChanged, insertions, deletions, commitsCount };
+}
+
+function batchCheckDependenciesMet(db, taskIds, prefs) {
+  const resultMap = new Map();
+  const uniqueIds = [...new Set((Array.isArray(taskIds) ? taskIds : []).map((id) => String(id)).filter(Boolean))];
+  for (const id of uniqueIds) {
+    resultMap.set(id, { met: true, blockers: [], allDeps: [] });
+  }
+  if (uniqueIds.length === 0) return resultMap;
+
+  const rowsByTask = new Map();
+  const chunkSize = 200;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT d.task_id, t.id, t.title, t.status, t.track, t.plan_approved
+         FROM task_dependencies d
+         JOIN tasks t ON t.id = d.depends_on_id
+         WHERE d.task_id IN (${placeholders})`
+      )
+      .all(...chunk);
+    for (const r of rows) {
+      const tid = String(r.task_id);
+      if (!rowsByTask.has(tid)) rowsByTask.set(tid, []);
+      rowsByTask.get(tid).push(r);
+    }
+  }
+
+  for (const [tid, depRows] of rowsByTask.entries()) {
+    const allDeps = depRows.map((r) => ({ id: String(r.id), title: String(r.title), status: String(r.status) }));
+    if (!prefs.enableDependencies) {
+      resultMap.set(tid, { met: true, blockers: [], allDeps });
+    } else {
+      const blockers = depRows
+        .filter(
+          (r) =>
+            r.status !== 'done' &&
+            !(r.status === 'review' && !(r.track === 'slow' && !Number(r.plan_approved)))
+        )
+        .map((r) => ({ id: String(r.id), title: String(r.title), status: String(r.status) }));
+      resultMap.set(tid, { met: blockers.length === 0, blockers, allDeps });
+    }
+  }
+  return resultMap;
+}
+
+function batchLoadLatestExecutionSummaries(db, taskIds) {
+  const summaryMap = new Map();
+  const uniqueIds = [...new Set((Array.isArray(taskIds) ? taskIds : []).map((id) => String(id)).filter(Boolean))];
+  if (uniqueIds.length === 0) return summaryMap;
+
+  const chunkSize = 200;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT task_id, state, report_json, git_stats_json, started_at, finished_at
+         FROM executions
+         WHERE task_id IN (${placeholders})
+         ORDER BY started_at DESC`
+      )
+      .all(...chunk);
+    for (const r of rows) {
+      const tid = String(r.task_id);
+      if (summaryMap.has(tid)) continue;
+      let report = null;
+      if (r.report_json) {
+        try {
+          report = JSON.parse(String(r.report_json));
+        } catch {}
+      }
+      const reportFiles = Array.isArray(report?.files) ? report.files.map(String).filter(Boolean) : [];
+      summaryMap.set(tid, {
+        state: String(r.state || ''),
+        startedAt: r.started_at ? Number(r.started_at) : null,
+        finishedAt: r.finished_at ? Number(r.finished_at) : null,
+        reportSummary: report?.summary ? extractBriefExcerpt(String(report.summary), 82) : '',
+        reportFiles,
+        artifactCount: Array.isArray(report?.artifacts) ? report.artifacts.length : 0,
+        diffSummary: summarizeGitStats(r.git_stats_json, reportFiles),
+      });
+    }
+  }
+  return summaryMap;
 }
 
 function syncDependencies(db, taskId, workspacePath, blockedBy) {
@@ -1134,15 +1421,32 @@ export function createTask(db, input) {
         ? JSON.parse(String(tpl.dod_json))
         : [];
   const checklist = normalizeChecklist(baseChecklist);
+  const explicitFiles = Array.isArray(input.files)
+    ? input.files.map((f) => String(f || '').trim()).filter(Boolean)
+    : [];
+  let descriptionText =
+    input.description !== undefined ? String(input.description) : String(tpl?.description || '');
+  const codeAnchors = extractCodeAnchors(`${title}\n${descriptionText}`, explicitFiles);
+  if (explicitFiles.length > 0) {
+    const missingInDesc = explicitFiles.filter((f) => !descriptionText.includes(f));
+    if (missingInDesc.length > 0) {
+      const fileBanner = `> 涉及文件：${missingInDesc.map((f) => `\`${f}\``).join(' · ')}`;
+      descriptionText = descriptionText.trim() ? `${fileBanner}\n\n${descriptionText}` : fileBanner;
+    }
+  }
+
+  const rawExplicitTags = input.tags !== undefined ? normalizeTags(input.tags) : parseTagsJson(tpl?.tags_json);
   const tags =
-    input.tags !== undefined
-      ? normalizeTags(input.tags)
-      : parseTagsJson(tpl?.tags_json);
+    rawExplicitTags.length > 0
+      ? rawExplicitTags
+      : normalizeTags(inferTagsFromContext(title, descriptionText, codeAnchors));
   const now = Date.now();
 
-  const moduleKey = deriveModuleIssueKey(input.module ?? input.moduleKey ?? '', specPath || '');
+  const inferredAnchorMod = inferModuleFromAnchors(title, codeAnchors);
+  const effectiveModuleInput = String(input.module ?? input.moduleKey ?? '').trim() || inferredAnchorMod;
+  const moduleKey = deriveModuleIssueKey(effectiveModuleInput, specPath || '');
   const moduleName =
-    normalizeModuleName(input.module ?? input.moduleKey ?? '') ||
+    normalizeModuleName(effectiveModuleInput) ||
     normalizeModuleName(moduleKey) ||
     inferTaskModule('', specPath || '');
 
@@ -1160,7 +1464,7 @@ export function createTask(db, input) {
       workspacePath,
       moduleName,
       title,
-      input.description !== undefined ? String(input.description) : String(tpl?.description || ''),
+      descriptionText,
       input.prompt !== undefined ? String(input.prompt) : String(tpl?.prompt || ''),
       specPath,
       track,
@@ -1238,92 +1542,134 @@ export function listTasks(db, filter = {}) {
     }
   }
 
+  const tagFilterKey = filter.tag ? normalizeTagName(filter.tag).toLowerCase() : '';
+  if (tagFilterKey) {
+    const escapedLike = tagFilterKey.replace(/[%_\\]/g, '\\$&');
+    clauses.push("LOWER(COALESCE(tags_json, '[]')) LIKE ? ESCAPE '\\'");
+    params.push(`%"${escapedLike}"%`);
+  }
+
   const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Number(filter.limit) || 300, 1), 1000);
+  const isSearching = Boolean((filter.query && String(filter.query).trim()) || tagFilterKey);
+  const prioritizeActiveOverDone = !isSearching && !filter.status;
+  const doneCap = prefs.doneColumnLimit || 50;
+  const sqlLimit = prioritizeActiveOverDone
+    ? Math.min(Math.max(limit + doneCap, 400), 1500)
+    : tagFilterKey
+      ? Math.min(limit * 2, 1500)
+      : limit;
+
   const rows = db
     .prepare(
       `SELECT * FROM tasks ${whereSql}
        ORDER BY
+         ${prioritizeActiveOverDone ? "CASE WHEN status = 'done' THEN 1 ELSE 0 END ASC," : ''}
          CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END ASC,
          updated_at DESC
        LIMIT ?`
     )
-    .all(...params, limit);
+    .all(...params, sqlLimit);
 
   let doneSeen = 0;
-  const tagFilterKey = filter.tag ? normalizeTagName(filter.tag).toLowerCase() : '';
-  const isSearching = Boolean((filter.query && String(filter.query).trim()) || tagFilterKey);
+  const filteredRows = [];
+  for (const row of rows) {
+    if (tagFilterKey) {
+      const rowTags = parseTagsJson(row.tags_json);
+      if (!rowTags.some((t) => t.toLowerCase() === tagFilterKey)) continue;
+    }
+    if (prioritizeActiveOverDone && row.status === 'done') {
+      doneSeen += 1;
+      if (doneSeen > doneCap) continue;
+    }
+    filteredRows.push(row);
+    if (filteredRows.length >= limit) break;
+  }
 
-  return rows
-    .filter((row) => {
-      if (tagFilterKey) {
-        const rowTags = parseTagsJson(row.tags_json);
-        if (!rowTags.some((t) => t.toLowerCase() === tagFilterKey)) return false;
-      }
-      if (!isSearching && !filter.status && row.status === 'done') {
-        doneSeen += 1;
-        return doneSeen <= (prefs.doneColumnLimit || 50);
-      }
-      return true;
-    })
-    .map((row) => {
-      const checklist = JSON.parse(String(row.dod_json || '[]'));
-      const tags = parseTagsJson(row.tags_json);
-      const checkedCount = checklist.filter((d) => d.checked).length;
-      const depCheck = checkDependenciesMet(db, String(row.id));
-      const derivedPreviewBranch = deriveBranchName(row, {
-        preset: prefs.branchPreset,
-        prefix: prefs.branchPrefix,
-      });
-      const modelMeta = resolveTaskModelDisplay(row);
+  const visibleIds = filteredRows.map((r) => String(r.id));
+  const depMap = batchCheckDependenciesMet(db, visibleIds, prefs);
+  const execMap = batchLoadLatestExecutionSummaries(db, visibleIds);
 
-      return {
-        id: row.id,
-        workspacePath: row.workspace_path,
-        projectName: path.basename(String(row.workspace_path)) || row.workspace_path,
-        module: String(row.module || ''),
-        title: row.title,
-        tags,
-        specPath: row.spec_path || null,
-        hasLessons: Boolean(row.lessons_note),
-        track: row.track,
-        modelTier: modelMeta.modelTier,
-        modelName: modelMeta.modelName,
-        reasoningEffort: modelMeta.reasoningEffort,
-        modelSelectValue: modelMeta.selectValue,
-        modelDisplay: modelMeta.modelDisplay,
-        isAutoModel: modelMeta.isAuto,
-        modelTooltip: modelMeta.modelTooltip,
-        status: row.status,
-        priority: row.priority,
-        isolationMode: row.isolation_mode,
-        branchName: row.branch_name || derivedPreviewBranch,
-        branchPinned: Boolean(row.branch_name),
-        hasWorktree: hasActiveWorktreeMap(row.worktree_map_json),
-        planApproved: Boolean(row.plan_approved),
-        hasPlan: Boolean(row.plan_markdown),
-        awaitingPlanApproval: isAwaitingPlanApproval(row),
-        checklistChecked: checkedCount,
-        checklistTotal: checklist.length,
-        checklistSummary: `${checkedCount}/${checklist.length}`,
-        waitingHuman: row.waiting_human === null ? null : Boolean(row.waiting_human),
-        waitingReason: row.waiting_reason,
-        activeConversationId: row.active_conversation_id,
-        targetConversationId: row.target_conversation_id,
-        cronExpr: row.cron_expr,
-        externalKey: row.external_key,
-        remoteStatus: row.remote_status,
-        completedSource: row.completed_source || null,
-        completedNote: row.completed_note || '',
-        completedAt: row.completed_at || null,
-        dependenciesMet: depCheck.met,
-        blockedBy: depCheck.blockers,
-        allDependencies: depCheck.allDeps,
-        version: row.version,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
+  return filteredRows.map((row) => {
+    const taskIdStr = String(row.id);
+    const checklist = JSON.parse(String(row.dod_json || '[]'));
+    const tags = parseTagsJson(row.tags_json);
+    const checkedCount = checklist.filter((d) => d.checked).length;
+    const depCheck = depMap.get(taskIdStr) || { met: true, blockers: [], allDeps: [] };
+    const latestExec = execMap.get(taskIdStr) || null;
+    const awaitingPlan = isAwaitingPlanApproval(row);
+    const anchors =
+      latestExec?.reportFiles?.length > 0
+        ? latestExec.reportFiles.slice(0, 3)
+        : extractCodeAnchors(`${row.title}\n${row.description || ''}`).slice(0, 3);
+
+    let briefExcerpt = '';
+    if (awaitingPlan && row.plan_markdown) {
+      briefExcerpt = extractBriefExcerpt(String(row.plan_markdown), 78);
+    } else if ((row.status === 'review' || row.status === 'done') && latestExec?.reportSummary) {
+      briefExcerpt = latestExec.reportSummary;
+    } else if (row.description) {
+      briefExcerpt = extractBriefExcerpt(String(row.description), 74);
+    }
+
+    const derivedPreviewBranch = deriveBranchName(row, {
+      preset: prefs.branchPreset,
+      prefix: prefs.branchPrefix,
     });
+    const modelMeta = resolveTaskModelDisplay(row);
+
+    return {
+      id: row.id,
+      workspacePath: row.workspace_path,
+      projectName: path.basename(String(row.workspace_path)) || row.workspace_path,
+      module: String(row.module || ''),
+      title: row.title,
+      tags,
+      targetFiles: anchors,
+      briefExcerpt,
+      diffSummary: latestExec?.diffSummary || null,
+      artifactCount: latestExec?.artifactCount || 0,
+      activeStartedAt: row.status === 'in_progress' && latestExec?.state === 'running' ? latestExec.startedAt : null,
+      specPath: row.spec_path || null,
+      hasLessons: Boolean(row.lessons_note),
+      track: row.track,
+      modelTier: modelMeta.modelTier,
+      modelName: modelMeta.modelName,
+      reasoningEffort: modelMeta.reasoningEffort,
+      modelSelectValue: modelMeta.selectValue,
+      modelDisplay: modelMeta.modelDisplay,
+      isAutoModel: modelMeta.isAuto,
+      modelTooltip: modelMeta.modelTooltip,
+      status: row.status,
+      priority: row.priority,
+      isolationMode: row.isolation_mode,
+      branchName: row.branch_name || derivedPreviewBranch,
+      branchPinned: Boolean(row.branch_name),
+      hasWorktree: hasActiveWorktreeMap(row.worktree_map_json),
+      planApproved: Boolean(row.plan_approved),
+      hasPlan: Boolean(row.plan_markdown),
+      awaitingPlanApproval: awaitingPlan,
+      checklistChecked: checkedCount,
+      checklistTotal: checklist.length,
+      checklistSummary: `${checkedCount}/${checklist.length}`,
+      waitingHuman: row.waiting_human === null ? null : Boolean(row.waiting_human),
+      waitingReason: row.waiting_reason,
+      activeConversationId: row.active_conversation_id,
+      targetConversationId: row.target_conversation_id,
+      cronExpr: row.cron_expr,
+      externalKey: row.external_key,
+      remoteStatus: row.remote_status,
+      completedSource: row.completed_source || null,
+      completedNote: row.completed_note || '',
+      completedAt: row.completed_at || null,
+      dependenciesMet: depCheck.met,
+      blockedBy: depCheck.blockers,
+      allDependencies: depCheck.allDeps,
+      version: row.version,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  });
 }
 
 export function getTaskDetail(db, taskId) {
@@ -1944,25 +2290,48 @@ export function updateChecklist(db, input) {
         checked: false,
       });
     } else if (input.action === 'check') {
-      const item = checklist.find((d) => d.id === input.itemId);
-      if (!item) throw new BoardError('ITEM_NOT_FOUND', `未找到检查项：${input.itemId}`);
       const evidence = String(input.evidence || '').trim();
-      if (actor === 'agent' && !evidence) {
-        throw new BoardError(
-          'EVIDENCE_REQUIRED',
-          `勾选检查项 (${item.id}) 时请填写具体的测试或验证结果说明 (evidence)。`
-        );
+      const targetIds = input.checkAll
+        ? checklist.map((d) => d.id)
+        : Array.isArray(input.itemIds) && input.itemIds.length > 0
+          ? input.itemIds.map(String)
+          : input.itemId
+            ? [String(input.itemId)]
+            : [];
+      if (targetIds.length === 0 && !input.checkAll) {
+        throw new BoardError('INVALID_INPUT', '请指定 itemId、itemIds 或 checkAll: true。');
       }
-      item.checked = true;
-      item.evidence = evidence || item.evidence;
-      item.checkedBy = actor;
-      item.checkedAt = Date.now();
+      const nowTs = Date.now();
+      for (const tid of targetIds) {
+        const item = checklist.find((d) => d.id === tid);
+        if (!item) throw new BoardError('ITEM_NOT_FOUND', `未找到检查项：${tid}`);
+        if (actor === 'agent' && !evidence) {
+          throw new BoardError(
+            'EVIDENCE_REQUIRED',
+            `勾选检查项 (${item.id}) 时请填写具体的测试或验证结果说明 (evidence)。`
+          );
+        }
+        item.checked = true;
+        item.evidence = evidence || item.evidence;
+        item.checkedBy = actor;
+        item.checkedAt = nowTs;
+      }
     } else if (input.action === 'uncheck') {
-      const item = checklist.find((d) => d.id === input.itemId);
-      if (!item) throw new BoardError('ITEM_NOT_FOUND', `未找到检查项：${input.itemId}`);
-      item.checked = false;
-      item.checkedBy = actor;
-      item.checkedAt = Date.now();
+      const targetIds =
+        Array.isArray(input.itemIds) && input.itemIds.length > 0
+          ? input.itemIds.map(String)
+          : input.itemId
+            ? [String(input.itemId)]
+            : [];
+      if (targetIds.length === 0) throw new BoardError('INVALID_INPUT', '请指定要取消勾选的 itemId。');
+      const nowTs = Date.now();
+      for (const tid of targetIds) {
+        const item = checklist.find((d) => d.id === tid);
+        if (!item) throw new BoardError('ITEM_NOT_FOUND', `未找到检查项：${tid}`);
+        item.checked = false;
+        item.checkedBy = actor;
+        item.checkedAt = nowTs;
+      }
     } else if (input.action === 'remove') {
       checklist = checklist.filter((d) => d.id !== input.itemId);
     } else {
@@ -1988,7 +2357,7 @@ export function submitExecutionReport(db, input, options = {}) {
     throw new BoardError('INVALID_REPORT', '提交执行报告时，改动摘要与验证说明均为必填项。');
   }
 
-  return withTransaction(db, () => {
+  const txResult = withTransaction(db, () => {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
 
@@ -1998,6 +2367,26 @@ export function submitExecutionReport(db, input, options = {}) {
 
     if (row.track === 'slow' && !row.plan_approved) {
       throw new BoardError('PLAN_NOT_APPROVED', '该任务的修改方案尚未确认，请先提交方案。');
+    }
+
+    const now = Date.now();
+    const checklist = JSON.parse(String(row.dod_json || '[]'));
+    const inlineCheckIds = input.checkAll
+      ? checklist.map((d) => d.id)
+      : Array.isArray(input.checkedItemIds)
+        ? input.checkedItemIds.map(String)
+        : [];
+    if (inlineCheckIds.length > 0 && checklist.length > 0) {
+      const defaultEvidence = String(input.evidence || verification).replace(/\s+/g, ' ').trim().slice(0, 240);
+      const idSet = new Set(inlineCheckIds);
+      for (const item of checklist) {
+        if (idSet.has(String(item.id)) && !item.checked) {
+          item.checked = true;
+          item.evidence = defaultEvidence || item.evidence || '已随执行报告验证通过';
+          item.checkedBy = 'agent';
+          item.checkedAt = now;
+        }
+      }
     }
 
     const mirrorMap = row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null;
@@ -2032,7 +2421,6 @@ export function submitExecutionReport(db, input, options = {}) {
       specUpdated: Boolean(input.specUpdated),
     };
 
-    const now = Date.now();
     const runningExec = db
       .prepare("SELECT id FROM executions WHERE task_id = ? AND state = 'running' ORDER BY started_at DESC LIMIT 1")
       .get(taskId);
@@ -2081,7 +2469,7 @@ export function submitExecutionReport(db, input, options = {}) {
         nextStatus = 'pending';
       } else {
         nextCronExpr = null;
-        const resetChecklist = JSON.parse(String(row.dod_json || '[]')).map((d) => ({
+        const resetChecklist = checklist.map((d) => ({
           id: d.id,
           text: d.text,
           checked: false,
@@ -2111,6 +2499,7 @@ export function submitExecutionReport(db, input, options = {}) {
     db.prepare(
       `UPDATE tasks
        SET status = ?,
+           dod_json = ?,
            cron_expr = ?,
            lessons_note = CASE WHEN ? != '' THEN ? ELSE lessons_note END,
            active_conversation_id = NULL,
@@ -2119,7 +2508,7 @@ export function submitExecutionReport(db, input, options = {}) {
            version = version + 1,
            updated_at = ?
        WHERE id = ?`
-    ).run(nextStatus, nextCronExpr, lessonsLearned, lessonsLearned, now, taskId);
+    ).run(nextStatus, JSON.stringify(checklist), nextCronExpr, lessonsLearned, lessonsLearned, now, taskId);
 
     return {
       task: getTaskDetail(db, taskId),
@@ -2127,6 +2516,41 @@ export function submitExecutionReport(db, input, options = {}) {
       spawnedNextTaskId,
     };
   });
+
+  if (input.autoComplete && txResult.task.status === 'review') {
+    try {
+      const compRes = agentCompleteTask(
+        db,
+        {
+          taskId,
+          confirmationNote: input.confirmationNote,
+          appendLessonToAgents: Boolean(input.appendLessonToAgents),
+          lessonText: input.lessonsLearned,
+          mergeWorktree: input.mergeWorktree,
+          cleanupWorktree: input.cleanupWorktree,
+          conversationId: input.conversationId,
+        },
+        options
+      );
+      return {
+        ...txResult,
+        task: compRes.task,
+        autoCompleted: true,
+        completedSource: compRes.completedSource,
+        mergeOutcome: compRes.mergeOutcome,
+        specSyncOutcome: compRes.specSyncOutcome,
+      };
+    } catch (err) {
+      return {
+        ...txResult,
+        task: getTaskDetail(db, taskId),
+        autoCompleted: false,
+        autoCompleteDeferredReason: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  return txResult;
 }
 
 export function flagHumanOrComment(db, input) {
