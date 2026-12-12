@@ -587,7 +587,18 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
   const capturedSnapshots = [];
 
   if (doMerge) {
-    for (const entry of mirrorMap.repos) {
+    // Check every mirror before merging any of them. Rebasing would invalidate the verified commit.
+    if (options.verifiedHeads) {
+      for (const [index, entry] of mirrorMap.repos.entries()) {
+        const verified = options.verifiedHeads[index];
+        const current = runGit(['rev-parse', entry.branchName], entry.sourceRepoPath);
+        if (!verified || !current.ok || current.stdout.trim() !== verified ||
+            !runGit(['merge-base', '--is-ancestor', 'HEAD', verified], entry.sourceRepoPath).ok) {
+          throw new BoardError('ACCEPTANCE_BLOCKED', '分支已变化，请先同步主分支并重新验证：' + entry.relPath);
+        }
+      }
+    }
+    for (const [index, entry] of mirrorMap.repos.entries()) {
       const branchAlive = Boolean(entry.branchName && gitRefExists(entry.sourceRepoPath, entry.branchName));
       const wtExists = Boolean(entry.worktreePath && fs.existsSync(entry.worktreePath));
 
@@ -643,6 +654,9 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
         Boolean(targetHead) &&
         runGit(['merge-base', '--is-ancestor', targetHead, entry.branchName], entry.sourceRepoPath).ok;
 
+      if (!isLinearDescendant && options.verifiedHeads) {
+        throw new BoardError('ACCEPTANCE_BLOCKED', '主分支已推进，请同步后重新验证。');
+      }
       if (!isLinearDescendant) {
         if (!fs.existsSync(entry.worktreePath) || !targetHead) {
           conflicts.push({
@@ -664,7 +678,7 @@ export function mergeAndCleanupWorktree(mirrorMap, options = {}) {
         }
       }
 
-      const ffMergeRes = runGit(['merge', '--ff-only', entry.branchName], entry.sourceRepoPath);
+      const ffMergeRes = runGit(['merge', '--ff-only', options.verifiedHeads?.[index] || entry.branchName], entry.sourceRepoPath);
       if (!ffMergeRes.ok) {
         conflicts.push({
           repo: entry.relPath,

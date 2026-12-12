@@ -944,6 +944,19 @@ export function openBoardDb(dataDir) {
   const db = NativeDatabaseSync ? new NativeDatabaseSync(dbPath) : new SqliteCliFallback(dbPath);
   db.exec(SCHEMA_SQL);
   ensureMigrationsAndSeeds(db, dbPath);
+  db.exec(`CREATE TABLE IF NOT EXISTS task_acceptance (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    data TEXT NOT NULL
+  )`);
+  const legacy = db.prepare(`SELECT id, waiting_reason, updated_at FROM tasks
+    WHERE waiting_human = 1 AND status NOT IN ('done','archived')
+      AND NOT EXISTS (SELECT 1 FROM task_acceptance a WHERE a.task_id = tasks.id)`).all();
+  for (const row of legacy) {
+    const request = { key: 'default', reason: row.waiting_reason || '旧版人工协助', state: 'open',
+      openedAt: row.updated_at, updatedAt: row.updated_at };
+    db.prepare('INSERT OR IGNORE INTO task_acceptance(task_id, data) VALUES (?, ?)')
+      .run(row.id, JSON.stringify({ strict: false, requests: [request], run: null }));
+  }
   return { db, dbPath, assetsDir };
 }
 

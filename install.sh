@@ -34,7 +34,9 @@ if [ -d "$INSTALL_DIR/.git" ]; then
   git -C "$INSTALL_DIR" pull --ff-only origin "$BRANCH"
 else
   if [ -d "$INSTALL_DIR" ]; then
-    BACKUP_DIR="${INSTALL_DIR}.bak.$(date +%Y%m%d-%H%M%S)"
+    BACKUP_PARENT="${TASKBOARD_BACKUP_DIR:-$HOME/.gemini/cache/taskboard-backups}"
+    mkdir -p "$BACKUP_PARENT"
+    BACKUP_DIR="$BACKUP_PARENT/$(basename "$INSTALL_DIR").bak.$(date +%Y%m%d-%H%M%S)"
     echo "[taskboard] Backing up existing directory to $BACKUP_DIR..."
     mv "$INSTALL_DIR" "$BACKUP_DIR"
   fi

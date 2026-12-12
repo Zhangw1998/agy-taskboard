@@ -57,7 +57,25 @@ export interface WorktreeMirrorMap {
   createdAt: number;
 }
 
+export interface ItemEvidence {
+  itemId: string;
+  gateId: string;
+  detail: string;
+}
+
+export interface AcceptanceRun {
+  runId: string;
+  stamp: string | null;
+  at: number;
+  required: string[];
+  verdict: 'passed' | 'pending' | 'failed';
+  items: Array<{ id: string; text: string; gateId?: string; detail?: string; passed: boolean }>;
+  gates: Array<{ id: string; name: string; command: string; required: boolean; passed: boolean;
+    exitCode: number; durationMs: number; timedOut?: boolean }>;
+}
+
 export interface ExecutionReport {
+  acceptance?: AcceptanceRun;
   summary: string;
   files: string[];
   verification: string;

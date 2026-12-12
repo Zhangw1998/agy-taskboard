@@ -474,7 +474,14 @@ export const TOOL_DEFINITIONS = [
         },
         checkAll: {
           type: 'boolean',
-          description: '推荐：传 true 时自动使用 verification 作为证据一次性勾选全部未完检查项，省去逐条调用 taskboard_checklist',
+          description: '普通任务可传 true，自动使用 verification 作为证据一次性勾选全部未完检查项，省去逐条调用 taskboard_checklist',
+        },
+        itemEvidence: {
+          type: 'array',
+          description: '严格任务逐项提交。每项需独立说明，关联实际运行成功的门禁 ID。',
+          items: { type: 'object', required: ['itemId', 'gateId', 'detail'], properties: {
+            itemId: { type: 'string' }, gateId: { type: 'string' }, detail: { type: 'string' },
+          } },
         },
         checkedItemIds: {
           type: 'array',
@@ -599,8 +606,9 @@ export const TOOL_DEFINITIONS = [
       required: ['taskId'],
       properties: {
         taskId: { type: 'string' },
-        waitingForHuman: { type: 'boolean', description: 'true 等待用户协助；false 解除等待' },
+        waitingForHuman: { type: 'boolean', description: 'true 等待用户协助；false 表示已就绪待复验' },
         restoreAutoDetect: { type: 'boolean', description: 'true 恢复默认状态' },
+        requestKey: { type: 'string', description: '同一协调缺口使用相同编号，默认 default。就绪后按此编号传 waitingForHuman=false，仍须重新提交验证报告。' },
         waitingReason: { type: 'string' },
         comment: { type: 'string' },
         conversationId: { type: 'string' },
@@ -628,6 +636,7 @@ export const TOOL_DEFINITIONS = [
             'checklist_toggle',
             'checklist_add',
             'checklist_remove',
+            'coordination_ready',
             'add_comment',
             'approve_plan',
             'complete_task',
@@ -750,9 +759,14 @@ export async function handleToolCall(name, args = {}) {
       if (t.planApproved && t.planMarkdown && t.planMarkdown.trim()) {
         contextSections.push(`【已确认修改方案】\n${t.planMarkdown.trim()}`);
       }
+      if (t.acceptance.strict) {
+        contextSections.push('【严格验收】必需门禁：' + t.acceptance.required.join('、') +
+          '。提交报告时使用 itemEvidence 数组，每项提供 itemId、gateId 和独立 detail，checkAll 不能代替。');
+      }
+      if (t.acceptance.holds.length) contextSections.push('【阻塞】' + t.acceptance.holds.join('；'));
       if (Array.isArray(t.checklist) && t.checklist.length > 0) {
         contextSections.push(
-          `【验收清单（可在 taskboard_submit_report 中传 checkAll: true 一次勾选）】\n` +
+          `【验收清单】\n` +
             t.checklist.map((c) => `${c.checked ? '[x]' : '[ ]'} ${c.id}: ${c.text}`).join('\n')
         );
       }
@@ -825,7 +839,7 @@ export async function handleToolCall(name, args = {}) {
         : '';
       const gateSummary = res.qualityGates?.ran
         ? res.qualityGates.requiredPassed
-          ? `\n- 机器质量门禁：全部通过（${res.qualityGates.results.map((r) => `${r.name} ${(r.durationMs / 1000).toFixed(1)}s`).join(' · ')}）`
+          ? `\n- 机器质量门禁：必需项通过（${res.qualityGates.results.map((r) => `${r.name} ${(r.durationMs / 1000).toFixed(1)}s`).join(' · ')}）`
           : `\n- ⚠️ 机器质量门禁未通过：${res.qualityGates.results
               .filter((r) => !r.passed)
               .map((r) => `${r.name} (exit=${r.exitCode})`)
@@ -839,7 +853,10 @@ export async function handleToolCall(name, args = {}) {
       let policyHint = '';
       if (res.task.status === 'review') {
         const isUi = isUiTaggedTask(res.task.tags || []);
-        if (res.qualityGates?.ran && !res.qualityGates.requiredPassed) {
+        const blockers = [...res.task.acceptance.reasons, ...res.task.acceptance.holds];
+        if (blockers.length) {
+          policyHint = '尚不可完结：' + blockers.join('；');
+        } else if (res.qualityGates?.ran && !res.qualityGates.requiredPassed) {
           policyHint = '因必需质量门禁未通过，已阻断自动完结，请修复报错并重新验证。';
         } else if (prefs.agentCompletePolicy === 'auto_on_pass') {
           policyHint = isUi
@@ -984,6 +1001,10 @@ export async function handleToolCall(name, args = {}) {
               }),
             })
           );
+        case 'coordination_ready':
+          return textResult(JSON.stringify({ task: flagHumanOrComment(db, {
+            taskId: p.taskId, ifVersion: p.ifVersion, requestKey: p.requestKey, waitingForHuman: false,
+          }) }));
         case 'add_comment':
           if (p.wakeAgent) {
             return textResult(
@@ -1128,7 +1149,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.10.0',
+            version: '0.11.0',
           },
         },
       };

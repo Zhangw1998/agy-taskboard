@@ -153,6 +153,17 @@ export function loadProjectConfig(workspacePath, worktreeRoot = '') {
     ? raw.qualityGates.map(normalizeGateDef).filter(Boolean).slice(0, 12)
     : [];
 
+  let acceptance = null;
+  if (raw.acceptance !== undefined) {
+    const ids = raw.acceptance?.requiredGates;
+    const tags = raw.acceptance?.whenTags;
+    const valid = Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.trim()) &&
+      (tags === undefined || (Array.isArray(tags) && tags.every(t => typeof t === 'string' && t.trim())));
+    acceptance = {
+      requiredGates: valid ? ids.map(id => id.trim()) : [],
+      whenTags: valid && tags ? tags.map(t => t.trim().toLowerCase()) : [],
+    };
+  }
   const uiRaw = raw.uiVerification && typeof raw.uiVerification === 'object' ? raw.uiVerification : {};
   const riskRaw = raw.diffRisk && typeof raw.diffRisk === 'object' ? raw.diffRisk : {};
 
@@ -175,6 +186,7 @@ export function loadProjectConfig(workspacePath, worktreeRoot = '') {
       prompt: String(uiRaw.prompt || '').trim(),
       artifactGroups: normalizeArtifactGroups(uiRaw.artifactGroups),
     },
+    acceptance,
     qualityGates,
     diffRisk: {
       maxFiles: Math.min(Math.max(Number(riskRaw.maxFiles) || DEFAULT_DIFF_RISK_CONFIG.maxFiles, 1), 200),
@@ -266,7 +278,7 @@ export function runProjectQualityGates(projectConfig, workingDir, taskTags = [])
       });
     } catch (err) {
       const exitCode = typeof err?.status === 'number' ? err.status : 1;
-      const timedOut = Boolean(err?.killed || err?.signal === 'SIGTERM');
+      const timedOut = Boolean(err?.code === 'ETIMEDOUT' || err?.killed || err?.signal === 'SIGTERM');
       const combined = [err?.stdout ? String(err.stdout) : '', err?.stderr ? String(err.stderr) : '']
         .filter(Boolean)
         .join('\n');

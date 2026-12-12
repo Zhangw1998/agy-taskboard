@@ -77,6 +77,49 @@ agy plugin install ./agy-taskboard
 1. **看板设置页配置**：在「设置 → Spec 与模型规则」中填写全局 **UI 任务附加验收指令**，或开启「提交报告后自动派发 AI 独立复审」。
 2. **本地规则覆盖**：在插件目录创建 `rules/AGENTS.local.md`（已加入 `.gitignore`，不会污染开源仓库）补充个人专属约束。
 
+## 0.11.0 · 逐项验收与协调
+
+普通项目保留原有 `checkAll` 操作。已配置的必需门禁仍须通过，失败和缺失会阻止自动完结、详情完结、拖到已完成及批量验收。普通清单的人工强制完成选项不能覆盖必需门禁。历史已完成卡不会批量重开。
+
+### 只为试点卡开启严格验收
+
+把以下内容合并进项目的 `.taskboard.json`，将命令换成项目已有的测试命令。仅在可信的 Git 项目使用。门禁会在提交报告时实际运行。
+
+```json
+{
+  "acceptance": { "whenTags": ["pilot"], "requiredGates": ["test"] },
+  "qualityGates": [
+    { "id": "test", "name": "单元测试", "command": "npm test", "whenTags": ["pilot"] }
+  ]
+}
+```
+
+- `acceptance.whenTags` 命中任一标签即生效，省略或空数组适用于整个项目。`requiredGates` 必须非空，引用的 ID 必须唯一并实际运行。严格卡一旦启用，移除标签或配置不会将其降级。其他适用的必需门禁仍需通过。
+- 认领后，从 `taskboard_claim` 读取清单编号和必需门禁。提交报告时为清单每项传独立观察，示例如下。说明由执行者提供，插件核对编号、非空且不重复的说明和本轮门禁执行结果。命令必须真正覆盖相应断言。插件无法单凭说明证明实际使用了真机或测试服。
+- 报告与清单、任务要求、配置、Git HEAD、已跟踪文件改动及非忽略的新文件绑定。命令执行期间源码变化、工作区无法核对、重开任务时需要重新验证。输出文件应放在 Git 已忽略的构建目录。严格卡的合并要求已验证提交可快进，主分支分叉时需先同步再复验。
+- 同一份报告的结果可在任务详情的「验收与协调」和「报告与 Diff」中查看。旧项目备份可导入。恢复的进行中任务需要重新提交，不能直接沿用另一工作区的通过结论。
+
+```json
+{
+  "taskId": "DEMO-1",
+  "summary": "修复列表翻页失败处理",
+  "verification": "运行分页与重试测试",
+  "itemEvidence": [
+    { "itemId": "chk-1", "gateId": "test", "detail": "分页失败用例保留首批 20 个 ID" },
+    { "itemId": "chk-2", "gateId": "test", "detail": "重试用例得到 21 个不同 ID" }
+  ],
+  "autoComplete": true
+}
+```
+
+### 缺少资源时
+
+使用 `taskboard_flag_human`，传 `waitingForHuman: true`、`waitingReason` 与稳定的 `requestKey`（默认 `default`）。同一编号更新同一条未结请求，不同编号可并存。发现时向用户说明影响、所需条件和恢复方式。重新领取、提交部分报告和重启不会清除未结请求。
+
+资源到位后，在详情点击「资源已就绪，待复验」或使用同一编号传 `waitingForHuman: false`。这会废止本轮验收凭据。由执行者继续或重新认领，重跑并提交报告，通过后关闭对应请求。尚未就绪的请求继续阻止完结。此版本只记录状态和提示，不在后台自行唤醒会话或发送站外通知。
+
+运行回归测试使用 `node --test tests/*.test.mjs`，测试只使用临时项目与临时任务库。
+
 ## 主要 MCP 工具
 
 | 工具名 | 作用 |
@@ -90,7 +133,7 @@ agy plugin install ./agy-taskboard
 | `taskboard_submit_report` | 提交执行报告、自动执行 `.taskboard.json` 质量门禁与 Diff 红线扫描、归档截图并进入待确认 |
 | `taskboard_submit_review` | 由独立只读 `code-reviewer` 子代理提交结构化代码复审结论与问题列表 |
 | `taskboard_complete` | 按策略校验报告、机器质量门禁与 100% 清单后正式完结并可选合并分支/写入 `AGENTS.md` |
-| `taskboard_flag_human` | 标记或解除「需人工协助」并记录留言 |
+| `taskboard_flag_human` | 按编号标记需协助或就绪待复验，记录留言 |
 
 ## 目录结构
 

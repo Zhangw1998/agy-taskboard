@@ -1,3 +1,4 @@
+import { acceptanceDetail, assertCompletion, beforeChecks, collectProof, coordinate, startCycle } from './acceptance.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1500,6 +1501,7 @@ export function createTask(db, input) {
       syncDependencies(db, taskId, workspacePath, input.blockedBy);
     }
 
+    startCycle(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId));
     return getTaskDetail(db, taskId);
   });
 }
@@ -1819,6 +1821,7 @@ export function getTaskDetail(db, taskId) {
     unresolvedBlockers: depCheck.blockers,
     comments,
     executions,
+    acceptance: acceptanceDetail(db, row),
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1963,6 +1966,14 @@ export function updateTask(db, input) {
         ? JSON.stringify(normalizeTags(input.tags))
         : String(row.tags_json || '[]');
 
+    if (nextStatus === 'done' && row.status !== 'done') {
+      if (input.blockedBy !== undefined || input.tags !== undefined || input.checklist !== undefined ||
+          title !== row.title || description !== row.description || prompt !== row.prompt ||
+          specPath !== row.spec_path || track !== row.track) {
+        throw new BoardError('INVALID_INPUT', '请将任务要求的变更与验收分开提交。');
+      }
+      assertCompletion(db, row);
+    }
     if (Array.isArray(input.blockedBy)) {
       syncDependencies(db, taskId, String(row.workspace_path), input.blockedBy);
     }
@@ -2006,6 +2017,10 @@ export function updateTask(db, input) {
       taskId
     );
 
+    if ((nextStatus !== row.status && ['pending', 'in_progress', 'archived'].includes(nextStatus)) ||
+        (row.status === 'done' && nextStatus !== 'done')) {
+      startCycle(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId));
+    }
     return getTaskDetail(db, taskId);
   });
 }
@@ -2024,6 +2039,8 @@ export function uiMoveTaskStatus(db, input) {
   return withTransaction(db, () => {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+    assertVersion(Number(row.version), input.ifVersion, taskId);
+    if (toStatus === 'done' && row.status !== 'done') assertCompletion(db, row);
     if (row.status === toStatus) return getTaskDetail(db, taskId);
 
     const now = Date.now();
@@ -2077,6 +2094,10 @@ export function uiMoveTaskStatus(db, input) {
        WHERE id = ?`
     ).run(toStatus, activeConv, waitingHuman, waitingReason, completedSource, completedNote, completedAt, now, taskId);
 
+    if ((toStatus !== row.status && ['pending', 'in_progress', 'archived'].includes(toStatus)) ||
+        (row.status === 'done' && toStatus !== 'done')) {
+      startCycle(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId));
+    }
     return getTaskDetail(db, taskId);
   });
 }
@@ -2251,6 +2272,7 @@ export function claimTask(db, input) {
        VALUES (?, ?, ?, ?, ?, 'running', ?)`
     ).run(execId, taskId, conversationId, effectiveRole, runtimeModelName, now);
 
+    startCycle(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId));
     const activeSpecPath = row.spec_path || 'AGENTS.md';
     let specPreview = null;
     try {
@@ -2417,6 +2439,7 @@ export function submitExecutionReport(db, input, options = {}) {
   const effectiveWorkingDir = activeWorktreeRoot || String(preRow.workspace_path || '');
   const taskTags = parseTagsJson(preRow.tags_json);
   const projectConfig = loadProjectConfig(String(preRow.workspace_path || ''), activeWorktreeRoot);
+  const before = beforeChecks(db, preRow);
   const qualityGates = runProjectQualityGates(projectConfig, effectiveWorkingDir, taskTags);
 
   const rawGitEvidence = collectWorktreeEvidence(preMirrorMap, {
@@ -2474,6 +2497,7 @@ export function submitExecutionReport(db, input, options = {}) {
   const txResult = withTransaction(db, () => {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+    assertVersion(Number(row.version), preRow.version, taskId);
     if (row.status !== 'in_progress') {
       throw new BoardError('INVALID_STATE', `仅进行中的任务可提交执行报告（当前状态：${row.status}）。`);
     }
@@ -2519,7 +2543,9 @@ export function submitExecutionReport(db, input, options = {}) {
       options.assetsDir
     );
 
+    const acceptance = collectProof(db, row, checklist, input, qualityGates, before, now);
     const report = {
+      acceptance,
       summary,
       files: Array.isArray(input.files) ? input.files.map(String) : [],
       verification,
@@ -2618,8 +2644,6 @@ export function submitExecutionReport(db, input, options = {}) {
            review_verdict = NULL,
            diff_summary_json = ?,
            active_conversation_id = NULL,
-           waiting_human = 0,
-           waiting_reason = NULL,
            version = version + 1,
            updated_at = ?
        WHERE id = ?`
@@ -2636,6 +2660,7 @@ export function submitExecutionReport(db, input, options = {}) {
       taskId
     );
 
+    if (nextStatus === 'pending') startCycle(db, row);
     const prefs = getPreferences(db);
     let autoReviewQueued = false;
     if (prefs.enableAutoCodeReview && nextStatus === 'review') {
@@ -2697,6 +2722,7 @@ export function flagHumanOrComment(db, input) {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
 
+    assertVersion(Number(row.version), input.ifVersion, taskId);
     const now = Date.now();
     if (input.waitingForHuman !== undefined) {
       const flagVal = input.waitingForHuman === null ? null : input.waitingForHuman ? 1 : 0;
@@ -2707,6 +2733,7 @@ export function flagHumanOrComment(db, input) {
       db.prepare(
         'UPDATE tasks SET waiting_human = ?, waiting_reason = ?, version = version + 1, updated_at = ? WHERE id = ?'
       ).run(flagVal, reason, now, taskId);
+      coordinate(db, row, input);
     }
 
     if (input.comment && String(input.comment).trim()) {
@@ -2780,6 +2807,7 @@ export function uiCompleteTask(db, input, options = {}) {
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
     assertVersion(Number(row.version), input.ifVersion, taskId);
 
+    const verifiedHeads = assertCompletion(db, row);
     const checklist = JSON.parse(String(row.dod_json || '[]'));
     const uncheckedCount = checklist.filter((d) => !d.checked).length;
     if (uncheckedCount > 0 && !input.forceIncompleteChecklist) {
@@ -2794,6 +2822,7 @@ export function uiCompleteTask(db, input, options = {}) {
     if (row.worktree_map_json) {
       const mirrorMap = JSON.parse(String(row.worktree_map_json));
       mergeOutcome = mergeAndCleanupWorktree(mirrorMap, {
+        verifiedHeads,
         merge: input.mergeWorktree !== false,
         cleanupWorktree: input.cleanupWorktree !== false,
         deleteBranch: Boolean(input.deleteBranch),
@@ -2916,8 +2945,6 @@ export function agentApprovePlan(db, input) {
       `UPDATE tasks
        SET plan_approved = 1,
            status = ?,
-           waiting_human = 0,
-           waiting_reason = NULL,
            version = version + 1,
            updated_at = ?
        WHERE id = ?`
@@ -2980,6 +3007,7 @@ export function agentCompleteTask(db, input, options = {}) {
     );
   }
 
+  const verifiedHeads = assertCompletion(db, row);
   const latestSucceededReport = db
     .prepare(
       "SELECT id, report_json FROM executions WHERE task_id = ? AND state = 'succeeded' AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1"
@@ -3060,6 +3088,7 @@ export function agentCompleteTask(db, input, options = {}) {
     }
 
     mergeOutcome = mergeAndCleanupWorktree(mirrorMap, {
+      verifiedHeads,
       merge: input.mergeWorktree !== false,
       cleanupWorktree: input.cleanupWorktree !== false,
       deleteBranch: Boolean(input.deleteBranch),
@@ -3104,7 +3133,8 @@ export function agentCompleteTask(db, input, options = {}) {
   return withTransaction(db, () => {
     const freshRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!freshRow) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
-    assertVersion(Number(freshRow.version), input.ifVersion, taskId);
+    assertVersion(Number(freshRow.version), row.version, taskId);
+    if (!activeWorktree) assertCompletion(db, freshRow);
 
     let specSyncOutcome = null;
     if (mergeOutcome?.capturedSnapshots?.length > 0) {
@@ -3494,7 +3524,7 @@ export function uiBatchOperate(db, input, options = {}) {
   return withTransaction(db, () => {
     let affected = 0;
     for (const id of ids) {
-      const row = db.prepare('SELECT id, status FROM tasks WHERE id = ?').get(id);
+      const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
       if (!row) continue;
 
       const isMovePending = op === 'move_pending' || op === 'move_todo';
@@ -3521,6 +3551,7 @@ export function uiBatchOperate(db, input, options = {}) {
         );
         affected += 1;
       } else if (isMovePending) {
+        startCycle(db, row);
         db.prepare(
           "UPDATE tasks SET status = 'pending', active_conversation_id = NULL, version = version + 1, updated_at = ? WHERE id = ?"
         ).run(now, id);
@@ -3639,6 +3670,7 @@ export function exportFullBackup(db) {
     tagCatalog: getTagCatalog(db),
     templates: db.prepare('SELECT * FROM task_templates WHERE builtin = 0').all(),
     tasks: db.prepare('SELECT * FROM tasks ORDER BY created_at ASC').all(),
+    acceptance: db.prepare('SELECT * FROM task_acceptance').all(),
     dependencies: db.prepare('SELECT * FROM task_dependencies').all(),
     comments: db.prepare('SELECT * FROM comments ORDER BY created_at ASC').all(),
     executions: db.prepare('SELECT * FROM executions ORDER BY started_at ASC').all(),
@@ -3739,6 +3771,18 @@ export function importFullBackup(db, payload, options = {}) {
         Number(t.created_at || Date.now()),
         Number(t.updated_at || Date.now())
       );
+    }
+    // A restored backup is history, never fresh proof for the current workspace.
+    for (const saved of Array.isArray(payload.acceptance) ? payload.acceptance : []) {
+      if (!payload.tasks.some(t => t.id === saved.task_id)) continue;
+      const record = JSON.parse(saved.data);
+      record.run = null;
+      const open = record.requests.filter(r => r.state === 'open');
+      if (record.requests.length) {
+        db.prepare('UPDATE tasks SET waiting_human = ?, waiting_reason = ? WHERE id = ?')
+          .run(open.length ? 1 : 0, open.map(r => r.reason).join('；') || null, saved.task_id);
+      }
+      db.prepare('INSERT OR REPLACE INTO task_acceptance(task_id, data) VALUES (?, ?)').run(saved.task_id, JSON.stringify(record));
     }
     return {
       previewOnly: false,

@@ -12,10 +12,15 @@
      - `track = "slow"` 且方案未确认：不改业务源码，结合源码调用链调用 `taskboard_submit_plan` 提交紧凑方案（涉及文件、核心思路、验证命令）；用户在对话明确同意且策略允许时可调用 `taskboard_approve_plan` 后再认领编码。
      - `track = "fast"` 或方案已确认：在指定目录内直击根因完成修改与测试（缺陷修复需排查相邻代码同类隐患；需求边界或接口变动同步更新关联 Spec）。
    - **第二步 · 一步提交报告与勾选清单（无需逐条刷 `taskboard_checklist`）**：
-     - 完成验证后调用 `taskboard_submit_report`，直接传入 `files`、`summary`（2–3 句讲清实质变化）、`verification`、可选 `howToVerify`（2–3 条人工快速核对指引），并设置 **`checkAll: true`**（或 `checkedItemIds`）一次性勾选已验证清单！若项目配置了 `.taskboard.json` 中的 `qualityGates`，系统会自动实跑机器质量门禁与 Diff 红线扫描，必需门禁未通过时须先修复再重新提交。
+     - 完成验证后调用 `taskboard_submit_report`，直接传入 `files`、`summary`（2–3 句讲清实质变化）、`verification`、可选 `howToVerify`（2–3 条人工快速核对指引），普通任务可设置 **`checkAll: true`**（或 `checkedItemIds`）一次性勾选已验证清单！若项目配置了 `.taskboard.json` 中的 `qualityGates`，系统会自动实跑机器质量门禁与 Diff 红线扫描，必需门禁未通过时须先修复再重新提交。
      - **带 `UI` 标签的任务**：按项目 `AGENTS.md` / Spec / `.taskboard.json` 规范运行 UI 检查或视觉对比，将关键界面截图/视觉对比图按 `"说明::路径"`（或 `{ label, path, category: "diff" | "screenshot" }`）写入 `artifacts` 供看板直接看图验收。
 3. **受控验收分流（禁止用 `taskboard_update` 直接改 `done`）**：
    - 在 `auto_on_pass` 策略下：**不含 `UI` 标签、机器质量门禁全绿、且未被评为高风险或复审建议修改**的常规任务可在 `taskboard_submit_report` 中直接传 `autoComplete: true` 一步合并完结，不堆积在 `review`（待确认）。
    - **带 `UI` 标签的任务**、**高风险/质量门禁异常/AI 独立复审（`code-reviewer`）建议修改**的任务，或 `chat_confirmed` / `ui_only` 模式下：停留在 `review`（待确认）等待用户确认；用户在对话明确确认后，可调用 `taskboard_complete`（填入 `confirmationNote`）完结，并按需将真正有长期复用价值的根因约束写入 `lessonsLearned`。
 
 > 提示：个人或特定项目的补充流程规则可写入同目录 `rules/AGENTS.local.md`（已加入 `.gitignore`）。
+
+## 严格验收与协调
+
+- 认领时若显示「严格验收」，在 `taskboard_submit_report` 的 `itemEvidence` 逐项提交 `itemId`、匹配的必需 `gateId` 和具体可核对的 `detail`。只填实际验证过的断言。批量勾选无法代替逐项证据。
+- 发现必须由人决定或协调的缺口，立即向用户说明依据、影响、建议与恢复条件，用 `taskboard_flag_human` 传稳定的 `requestKey`、`waitingForHuman: true` 及 `waitingReason`。继续不受影响的工作。收到就绪信号后用原编号标记 false，重新执行并提交验证报告。资源就绪本身不代表验收完成。
