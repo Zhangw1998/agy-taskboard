@@ -1461,6 +1461,16 @@ export function createTask(db, input) {
     inferTaskModule('', specPath || '');
 
   return withTransaction(db, () => {
+    const externalSource = String(input.externalSourceId || '').trim();
+    const externalKey = String(input.externalKey || '').trim();
+    if (Boolean(externalSource) !== Boolean(externalKey)) {
+      throw new BoardError('INVALID_INPUT', '请同时填写外部来源和原始编号。');
+    }
+    if (externalSource) {
+      const existing = db.prepare('SELECT id FROM tasks WHERE external_source_id=? AND external_key=?')
+        .get(externalSource, externalKey);
+      if (existing) throw new BoardError('DUPLICATE_SOURCE', '该反馈已关联任务 ' + existing.id + '，请打开原任务。');
+    }
     const taskId = allocateNextTaskId(db, workspacePath, matchedProj?.name || '', moduleKey);
 
     db.prepare(
@@ -1490,8 +1500,8 @@ export function createTask(db, input) {
       input.targetConversationId ? String(input.targetConversationId).trim() : null,
       input.cronExpr ? String(input.cronExpr).trim() : null,
       cronPolicy,
-      input.externalSourceId ? String(input.externalSourceId) : null,
-      input.externalKey ? String(input.externalKey) : null,
+      externalSource || null,
+      externalKey || null,
       input.remoteStatus ? String(input.remoteStatus) : null,
       now,
       now
@@ -1503,6 +1513,66 @@ export function createTask(db, input) {
 
     startCycle(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId));
     return getTaskDetail(db, taskId);
+  });
+}
+
+// The board windows completed cards. The overview needs every non-archived ID,
+// without loading reports, attachments, git status or full task descriptions.
+export function listOverviewTasks(db, filter = {}) {
+  const params = [];
+  let where = "t.status <> 'archived'";
+  if (filter.workspacePath && filter.workspacePath !== '__ALL__') {
+    const ws = resolveWorkspaceForSession(db, filter.workspacePath, filter.conversationId);
+    if (!ws) return [];
+    where += ' AND t.workspace_path = ?';
+    params.push(path.resolve(ws));
+  }
+  const rows = db.prepare(`
+    SELECT t.id, t.workspace_path, t.title, t.module, t.status, t.priority, t.tags_json,
+           t.spec_path, t.plan_approved, length(t.plan_markdown) > 0 AS has_plan,
+           t.created_at, t.updated_at, t.version, t.model_name, t.waiting_human,
+           substr(t.waiting_reason,1,200) AS reason, t.external_source_id, t.external_key,
+           t.quality_gate_status, t.review_verdict, t.active_conversation_id IS NOT NULL AS assigned,
+           json_extract(a.data,'$.strict') AS strict,
+           json_extract(a.data,'$.run.verdict') AS last_verdict,
+           EXISTS(SELECT 1 FROM json_each(a.data,'$.requests') AS r
+                  WHERE json_extract(r.value,'$.state') = 'ready') AS retest
+      FROM tasks t LEFT JOIN task_acceptance a ON a.task_id = t.id
+     WHERE ${where}
+     ORDER BY t.updated_at DESC, t.id
+  `).all(...params);
+  const dependencies = batchCheckDependenciesMet(db, rows.map(r => r.id), getPreferences(db));
+  return rows.map(r => {
+    const tags = parseTagsJson(r.tags_json);
+    const names = new Set(tags.map(tag => tag.toLowerCase()));
+    const strict = Boolean(r.strict);
+    const dep = dependencies.get(r.id);
+    const blockedBy = strict ? dep.allDeps.filter(d => d.status !== 'done') : dep.blockers;
+    const isOpen = r.status !== 'done';
+    const awaitingPlanApproval = r.status === 'review' && !!r.has_plan && !r.plan_approved;
+    const externalBug = names.has('外部 bug') || names.has('外部bug') ||
+      !!(r.external_key && (names.has('缺陷修复') || names.has('bug')));
+    const waitingHuman = isOpen && !!r.waiting_human;
+    const needsRetest = isOpen && Boolean(r.retest);
+    const needsAttention = isOpen && (waitingHuman || awaitingPlanApproval);
+    const failedCheck = isOpen && (r.quality_gate_status === 'failed' ||
+      r.review_verdict === 'request_changes' || r.last_verdict === 'failed');
+    return {
+      id: r.id, title: r.title, module: r.module, tags, status: r.status, priority: r.priority,
+      workspacePath: r.workspace_path, projectName: path.basename(r.workspace_path),
+      specPath: r.spec_path, modelDisplay: r.model_name || '', version: r.version,
+      createdAt: r.created_at, updatedAt: r.updated_at, awaitingPlanApproval,
+      waitingHuman, waitingReason: waitingHuman ? r.reason : null, needsAttention, needsRetest,
+      dependenciesMet: !blockedBy.length, dependencyIds: blockedBy.map(d => d.id),
+      externalSourceId: r.external_source_id, externalKey: r.external_key, externalBug,
+      newModule: names.has('新模块'), unavailable: names.has('功能不可用'),
+      batchReviewEligible: r.status === 'review' && !needsAttention && !blockedBy.length &&
+        !needsRetest && !failedCheck && !names.has('功能不可用') && !names.has('待验证') &&
+        (!strict || r.last_verdict === 'passed'),
+      failedCheck, needsVerification: isOpen && (needsRetest || names.has('待验证') ||
+        (strict && r.last_verdict !== 'passed') || (r.status === 'review' && !awaitingPlanApproval)),
+      assigned: Boolean(r.assigned),
+    };
   });
 }
 
@@ -1676,6 +1746,7 @@ export function listTasks(db, filter = {}) {
       activeConversationId: row.active_conversation_id,
       targetConversationId: row.target_conversation_id,
       cronExpr: row.cron_expr,
+      externalSourceId: row.external_source_id,
       externalKey: row.external_key,
       remoteStatus: row.remote_status,
       completedSource: row.completed_source || null,
@@ -3469,11 +3540,19 @@ export function uiCompleteModuleReviewTasks(db, input = {}, options = {}) {
     )
     .all(...params);
 
+  const selected = Array.isArray(input.taskIds) ? new Set(input.taskIds.map(String)) : null;
+  if (selected) {
+    const eligible = new Set(listOverviewTasks(db, input).filter(t => t.batchReviewEligible).map(t => t.id));
+    if ([...selected].some(id => !eligible.has(id))) {
+      throw new BoardError('REVIEW_CHANGED', '任务状态或验收条件已变更，请刷新总览后重新确认。');
+    }
+  }
   const excludeUi = Boolean(input.excludeUi);
   const candidateIds = [];
   let skippedUiCount = 0;
 
   for (const row of rows) {
+    if (selected && !selected.has(row.id)) continue;
     if (isAwaitingPlanApproval(row)) continue;
     if (excludeUi && isUiTaggedTask(row.tags_json)) {
       skippedUiCount += 1;
@@ -3734,6 +3813,9 @@ export function importFullBackup(db, payload, options = {}) {
         completed_at = excluded.completed_at,
         updated_at = excluded.updated_at`
     );
+    const restoreSource = db.prepare(
+      'UPDATE tasks SET external_source_id = ?, external_key = ?, remote_status = ? WHERE id = ?'
+    );
     for (const t of payload.tasks) {
       if (!t?.id || !t?.workspace_path || !t?.title) continue;
       const completedSource = VALID_COMPLETED_SOURCES.has(t.completed_source) ? t.completed_source : null;
@@ -3771,6 +3853,9 @@ export function importFullBackup(db, payload, options = {}) {
         Number(t.created_at || Date.now()),
         Number(t.updated_at || Date.now())
       );
+      if ('external_source_id' in t || 'external_key' in t) {
+        restoreSource.run(t.external_source_id ?? null, t.external_key ?? null, t.remote_status ?? null, t.id);
+      }
     }
     // A restored backup is history, never fresh proof for the current workspace.
     for (const saved of Array.isArray(payload.acceptance) ? payload.acceptance : []) {

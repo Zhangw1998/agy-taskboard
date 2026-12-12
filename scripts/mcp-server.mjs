@@ -25,6 +25,7 @@ import {
   initWorkspaceAgentsSpec,
   isUiTaggedTask,
   listTasks,
+  listOverviewTasks,
   listTemplates,
   pinWorkspace,
   readReportArtifactsPreview,
@@ -333,6 +334,8 @@ export const TOOL_DEFINITIONS = [
         status: { type: 'string', enum: ['pending'], default: 'pending' },
         priority: { type: 'string', enum: ['urgent', 'normal', 'low'] },
         isolationMode: { type: 'string', enum: ['worktree', 'direct'] },
+        externalSourceId: { type: 'string', description: '外部来源系统名，需与 externalKey 配对，外部缺陷请同时打「外部 Bug」标签' },
+        externalKey: { type: 'string', description: '来源系统中的唯一编号，如 ANDROID-337' },
         branchName: { type: 'string', description: '可选自定义 Git 分支名' },
         checklist: {
           type: 'array',
@@ -934,6 +937,7 @@ export async function handleToolCall(name, args = {}) {
               projects: discoverProjectsAndSessions(db),
               modelCatalog: getModelCatalog(db),
               tasks: listTasks(db, p),
+              overviewTasks: listOverviewTasks(db, p),
               templates: listTemplates(db),
               tagCatalog: getTagCatalog(db),
               preferences: prefs,
@@ -950,6 +954,7 @@ export async function handleToolCall(name, args = {}) {
               modelCatalog: getModelCatalog(db),
               tagCatalog: getTagCatalog(db),
               tasks: listTasks(db, p),
+              overviewTasks: listOverviewTasks(db, p),
             })
           );
         }
@@ -1086,6 +1091,7 @@ export async function handleToolCall(name, args = {}) {
             JSON.stringify({
               tagCatalog: upsertTagDefinition(db, p),
               tasks: listTasks(db, {}),
+              overviewTasks: listOverviewTasks(db),
               templates: listTemplates(db),
             })
           );
@@ -1094,6 +1100,7 @@ export async function handleToolCall(name, args = {}) {
             JSON.stringify({
               tagCatalog: deleteTagDefinition(db, p),
               tasks: listTasks(db, {}),
+              overviewTasks: listOverviewTasks(db),
               templates: listTemplates(db),
             })
           );
@@ -1149,7 +1156,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.11.0',
+            version: '0.12.0',
           },
         },
       };

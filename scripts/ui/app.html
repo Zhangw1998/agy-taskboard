@@ -1826,6 +1826,40 @@
       color: var(--ag-text-tertiary);
     }
 
+    .ov-wrap, .ov-choices, .ov-pager { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+    .ov-impact, .ov-category, .ov-entry, button.ov-kpi-card {
+      font:inherit; text-align:left; color:var(--ag-text-primary); cursor:pointer;
+    }
+    .ov-impact { min-width:0; flex:1 1 260px; background:none; border:none; padding:1px; }
+    .ov-impact strong { color:var(--ag-danger-fg); font-size:13px; }
+    .ov-impact span { display:block; margin-top:4px; color:var(--ag-text-secondary);
+      font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ov-impact:hover strong { text-decoration:underline; }
+    .ov-queue { display:grid; grid-template-columns:168px minmax(0,1fr); }
+    .ov-categories { padding:8px; display:flex; flex-direction:column; gap:2px; }
+    .ov-category { display:flex; align-items:center; justify-content:space-between;
+      padding:6px 10px; gap:8px; font-size:12px; background:none; border:none; border-radius:7px; }
+    .ov-category b { font-variant-numeric:tabular-nums; }
+    .ov-category[aria-pressed="true"] { color:var(--ag-info-fg); background:var(--ag-info-bg); font-weight:650; }
+    .ov-results { min-width:0; background:var(--ag-bg-primary); padding:0 12px 6px; }
+    .ov-caption, .ov-pager { font-size:12px; line-height:1.5; color:var(--ag-text-secondary); padding:9px 6px; }
+    .ov-pager { justify-content:flex-end; }
+    .ov-entry { width:100%; display:flex; align-items:center; gap:10px; padding:8px 6px;
+      background:none; border:none; border-top:1px solid var(--ag-border-secondary); }
+    .ov-entry:hover, .ov-category:hover { background:var(--ag-bg-hover); }
+    .ov-entry-body { flex:1; min-width:0; display:grid; gap:3px; font-size:13px; line-height:1.45; }
+    .ov-entry-body b { font-weight:550; overflow-wrap:anywhere; }
+    .ov-entry-body small { font-size:11px; color:var(--ag-text-tertiary); overflow-wrap:anywhere; }
+    .ov-cause { font-size:12px; color:var(--ag-text-secondary); overflow-wrap:anywhere; }
+    @media(max-width:780px) {
+      .overview-container { padding:10px; }
+      .ov-queue { grid-template-columns:minmax(0,1fr); }
+      .ov-categories { flex-direction:row; flex-wrap:wrap; gap:3px; }
+      .ov-category { padding:6px; }
+      .ov-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+      button.ov-kpi-card { min-width:0; padding:10px; }
+    }
+
     .ov-bottom-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
@@ -4038,6 +4072,9 @@
       const state = {
         view: 'board',
         layout: 'overview',
+        overviewTasks: null,
+        overviewGroup: 'open',
+        overviewPage: 0,
         settingsTab: 'templates',
         selectedProject: '__ALL__',
         searchQuery: '',
@@ -4997,8 +5034,12 @@
         } catch {}
       }
 
+      function currentRows() {
+        return state.layout === 'overview' && state.overviewTasks ? state.overviewTasks : state.tasks;
+      }
+
       function getProjectScopedTasks() {
-        return state.tasks.filter((t) => {
+        return currentRows().filter((t) => {
           if (state.selectedProject !== '__ALL__' && t.workspacePath !== state.selectedProject) {
             return false;
           }
@@ -5009,7 +5050,7 @@
       function getKnownModulesForWorkspace(workspacePath = '') {
         const seen = new Set();
         const list = [];
-        for (const t of state.tasks || []) {
+        for (const t of currentRows() || []) {
           if (workspacePath && workspacePath !== '__ALL__' && t.workspacePath !== workspacePath) continue;
           const m = String(t.module || '').trim();
           if (!m) continue;
@@ -5024,7 +5065,7 @@
 
       function getFilteredTasks() {
         const q = state.searchQuery.trim().toLowerCase();
-        const filtered = state.tasks.filter((t) => {
+        const filtered = currentRows().filter((t) => {
           if (state.selectedProject !== '__ALL__' && t.workspacePath !== state.selectedProject) {
             return false;
           }
@@ -5047,7 +5088,7 @@
             return false;
           }
           if (q) {
-            const hay = `${t.id} ${t.module || ''} ${t.title} ${(t.tags || []).join(' ')} ${t.projectName} ${t.modelDisplay || ''} ${t.specPath || ''} ${t.externalKey || ''}`.toLowerCase();
+            const hay = `${t.id} ${t.module || ''} ${t.title} ${(t.tags || []).join(' ')} ${t.projectName} ${t.modelDisplay || ''} ${t.specPath || ''} ${t.externalSourceId || ''} ${t.externalKey || ''}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
@@ -5159,7 +5200,7 @@
               allTagNames.push(item.name);
             }
           }
-          for (const t of state.tasks || []) {
+          for (const t of currentRows() || []) {
             for (const tag of t.tags || []) {
               const k = tag.toLowerCase();
               if (!seenTagKeys.has(k)) {
@@ -5284,6 +5325,98 @@
       /* =====================================================================
          Overview Dashboard View (Global KPIs + Module Progress Cards)
          ===================================================================== */
+      function overviewGroups(tasks) {
+        const open = tasks.filter(t => t.status !== 'done');
+        const rank = t => t.unavailable ? 0 : t.needsAttention ? 1 : t.failedCheck ? 2 :
+          t.needsRetest ? 3 : t.status === 'in_progress' ? 4 : 5;
+        const pending = [...open].sort((a, b) => rank(a) - rank(b));
+        return [
+          ['open', '未完成', pending],
+          ['running', '进行中', open.filter(t => t.status === 'in_progress')],
+          ['pending', '待处理', open.filter(t => t.status === 'pending')],
+          ['review', '待确认', open.filter(t => t.status === 'review')],
+          ['attention', '待我协调', open.filter(t => t.needsAttention)],
+          ['dependency', '等前置', open.filter(t => !t.dependenciesMet)],
+          ['bugs', '外部 Bug', open.filter(t => t.externalBug)],
+          ['new', '新模块', open.filter(t => t.newModule)],
+          ['unavailable', '功能不可用', tasks.filter(t => t.unavailable)],
+          ['verify', '待验证', open.filter(t => t.needsVerification)],
+          ['failed', '检查异常', open.filter(t => t.failedCheck)],
+          ['done', '已完成', tasks.filter(t => t.status === 'done')],
+        ];
+      }
+
+      function renderOverviewQueue(tasks) {
+        const groups = overviewGroups(tasks);
+        const [key, label, rows] = groups.find(g => g[0] === state.overviewGroup) || groups[0];
+        const pages = Math.max(1, Math.ceil(rows.length / 6));
+        const page = Math.min(pages - 1, state.overviewPage);
+        const sourceKnown = tasks.some(t => t.externalSourceId && t.externalKey);
+        const hints = {
+          open: '优先展示已登记不可用、待协调和检查异常的任务。分类可重叠。',
+          running: '以任务领取状态为准，不代表会话始终在线。',
+          unavailable: '依据「功能不可用」标签。请在复验恢复后移除，关闭卡片不会自动清除。',
+          verify: '包括待复验、严格验收未通过、待验收的任务及「待验证」标签。',
+          failed: '最近门禁失败、复审退修或报告未通过，仍需核实用户影响。',
+          attention: '等待人工协助或方案确认。仅依赖前置任务的卡片另列。',
+          dependency: '完成前置任务后重新检查，等待依赖不等于需要人工介入。',
+          bugs: sourceKnown ? '仅统计已关联的缺陷和「外部 Bug」标签。不自动同步外部系统。' :
+            '本范围没有登记来源编号，外部反馈总量未知。可手动关联来源和编号。',
+          new: '依据「新模块」标签。点击查看范围、依赖和验收清单。',
+          done: '仅说明卡片已完成。实际功能可用性需查看对应环境和版本的验收记录。',
+        };
+        const taskRow = t => {
+          const markers = [
+            t.unavailable && '功能不可用', t.needsRetest && '待复验',
+            t.failedCheck && '检查异常', t.newModule && '新模块', t.externalBug && '外部 Bug',
+            t.externalKey && [t.externalSourceId, t.externalKey].filter(Boolean).join(' / '),
+            t.awaitingPlanApproval && '待确认方案',
+            t.waitingHuman && (t.waitingReason || '等待协调'),
+            t.dependencyIds?.length && '等待 ' + t.dependencyIds.join('、'),
+            t.status === 'in_progress' && (t.assigned ? t.modelDisplay || '已绑定会话' : '未绑定会话'),
+          ].filter(Boolean);
+          const context = [t.id, state.selectedProject === '__ALL__' && t.projectName, t.module,
+            t.priority === 'urgent' && '紧急'].filter(Boolean).join(' · ');
+          return `<button type="button" data-open-task="${esc(t.id)}" data-open-tab="${t.awaitingPlanApproval ? 'plan' : 'overview'}" class="ov-entry">
+            <span class="ov-entry-body"><small>${esc(context)}</small>
+              <b>${esc(t.title)}</b>
+              ${markers.length ? `<span class="ov-cause">${esc(markers.join(' · '))}</span>` : ''}
+            </span>${renderStatusPillHtml(t.status, t.awaitingPlanApproval)}
+          </button>`;
+        };
+        const tab = ([id, name, items]) =>
+          `<button type="button" class="ov-category" data-ov-group="${id}" aria-pressed="${key === id}">${name}<b>${items.length}</b></button>`;
+        const summary = groups.find(([id]) => id === 'unavailable')[2];
+        const concern = summary.length ? summary.slice(0, 3).map(t => esc(t.title)).join('、') +
+          (summary.length > 3 ? ' 等' : '') : '暂无明确标记，未登记的功能可用性未知';
+        return `<section class="ov-panel">
+          <div class="ov-panel-head ov-wrap">
+            <button type="button" class="ov-impact" data-ov-group="unavailable">
+              <strong>已登记不可用 · ${summary.length} 张卡</strong><span>${concern}</span>
+            </button>
+            <div class="ov-choices">
+              <button class="btn btn-xs btn-outline" data-ov-create="功能不可用">+ 登记不可用</button>
+              <button class="btn btn-xs btn-outline" data-ov-create="外部 Bug">+ 外部 Bug</button>
+              <button class="btn btn-xs btn-outline" data-ov-create="新模块">+ 新模块</button>
+            </div>
+          </div>
+          <div class="ov-queue">
+            <div class="ov-categories">${groups.map(tab).join('')}</div>
+            <div class="ov-results">
+              <div class="ov-caption">${esc(hints[key] || label + ' · 点击任务查看验收与协调详情。')}</div>
+              ${rows.length ? rows.slice(page * 6, page * 6 + 6).map(taskRow).join('') :
+                `<div class="col-empty">当前范围暂无「${label}」记录</div>`}
+              ${pages > 1 ? `<div class="ov-pager">
+                <button class="btn btn-xs btn-outline" data-ov-page="${page-1}" ${!page ? 'disabled' : ''}>上一页</button>
+                ${page+1} / ${pages}
+                <button class="btn btn-xs btn-outline" data-ov-page="${page+1}" ${page+1===pages ? 'disabled' : ''}>下一页</button>
+              </div>` : ''}
+            </div>
+          </div>
+        </section>`;
+      }
+
+
       function renderOverviewView(tasks) {
         const container = document.getElementById('overviewView');
         const total = tasks.length;
@@ -5292,10 +5425,8 @@
         const planPendingCount = tasks.filter((t) => isTaskAwaitingPlan(t)).length;
         const inProgressCount = tasks.filter((t) => t.status === 'in_progress').length;
         const pendingCount = tasks.filter((t) => t.status === 'pending').length;
-        const attentionCount = tasks.filter(
-          (t) => t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)
-        ).length;
-        const donePct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+        const attentionCount = tasks.filter(t => t.needsAttention).length;
+        const donePct = total ? (doneCount / total * 100).toFixed(1) + '%' : '—';
 
         // Group tasks by module
         const isUiCard = (t) =>
@@ -5317,7 +5448,7 @@
               total: 0,
               done: 0,
               review: 0,
-              reviewReady: 0,
+              reviewIds: [],
               reviewUi: 0,
               inProgress: 0,
               pending: 0,
@@ -5330,13 +5461,13 @@
           if (t.status === 'done') bucket.done += 1;
           else if (t.status === 'review') {
             bucket.review += 1;
-            if (!isTaskAwaitingPlan(t)) {
-              bucket.reviewReady += 1;
+            if (t.batchReviewEligible) {
+              bucket.reviewIds.push(t.id);
               if (isUiCard(t)) bucket.reviewUi += 1;
             }
           } else if (t.status === 'in_progress') bucket.inProgress += 1;
           else bucket.pending += 1;
-          if (t.status !== 'done' && (t.waitingHuman || !t.dependenciesMet)) bucket.attention += 1;
+          if (t.unavailable || t.needsAttention || t.failedCheck || t.needsRetest || (t.status !== 'done' && !t.dependenciesMet)) bucket.attention += 1;
           if (Number(t.updatedAt || 0) > bucket.lastUpdatedAt) bucket.lastUpdatedAt = Number(t.updatedAt || 0);
         }
 
@@ -5348,19 +5479,6 @@
           if ((aOpen > 0) !== (bOpen > 0)) return aOpen > 0 ? -1 : 1;
           return b.total - a.total || a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
         });
-
-        // Priority attention queue (waitingHuman -> plan pending -> review -> in_progress)
-        const attentionScore = (t) => {
-          if (t.waitingHuman) return 0;
-          if (isTaskAwaitingPlan(t)) return 1;
-          if (t.status === 'review') return 2;
-          if (t.status === 'in_progress') return 3;
-          return 9;
-        };
-        const focusTasks = tasks
-          .filter((t) => t.status !== 'done' && (t.waitingHuman || t.status === 'review' || t.status === 'in_progress'))
-          .sort((a, b) => attentionScore(a) - attentionScore(b) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
-          .slice(0, 12);
 
         // Domain tag distribution
         const tagStats = new Map();
@@ -5393,29 +5511,28 @@
 
             <!-- KPI Strip -->
             <div class="ov-kpi-grid">
-              <div class="ov-kpi-card" data-ov-jump-layout="kanban">
-                <div class="ov-kpi-label"><span>总体完成进度</span><span class="mono-id">${donePct}%</span></div>
-                <div class="ov-kpi-value">${doneCount} <span style="font-size:14px;font-weight:500;color:var(--ag-text-tertiary);">/ ${total}</span></div>
-                <div class="ov-seg-bar">
-                  ${total > 0 ? `<div class="ov-seg-done" style="width:${(doneCount / total) * 100}%"></div><div class="ov-seg-review" style="width:${(reviewCount / total) * 100}%"></div><div class="ov-seg-progress" style="width:${(inProgressCount / total) * 100}%"></div><div class="ov-seg-pending" style="width:${(pendingCount / total) * 100}%"></div>` : ''}
-                </div>
-              </div>
-              <div class="ov-kpi-card" data-ov-jump-layout="list" data-ov-sort="status_asc">
-                <div class="ov-kpi-label"><span>待确认</span><span class="status-dot dot-review"></span></div>
-                <div class="ov-kpi-value" style="color:var(--ag-purple-fg, #a78bfa);">${reviewCount}</div>
-                <div class="ov-kpi-sub">${reviewCount > 0 ? (planPendingCount > 0 ? `含 ${planPendingCount} 项方案待确认 · 点击查看` : '点击进入列表查看待确认任务') : '暂无待确认任务'}</div>
-              </div>
-              <div class="ov-kpi-card" data-ov-jump-layout="kanban">
-                <div class="ov-kpi-label"><span>进行中</span><span class="status-dot dot-in_progress"></span></div>
-                <div class="ov-kpi-value" style="color:var(--ag-info-fg, #60a5fa);">${inProgressCount}</div>
-                <div class="ov-kpi-sub">待处理 ${pendingCount} 项</div>
-              </div>
-              <div class="ov-kpi-card" data-ov-jump-human="1">
-                <div class="ov-kpi-label"><span>需人工协助 / 阻塞</span><span class="status-dot dot-plan_pending"></span></div>
-                <div class="ov-kpi-value" style="color:${attentionCount > 0 ? 'var(--ag-warn-fg, #fbbf24)' : 'var(--ag-text-primary)'};">${attentionCount}</div>
-                <div class="ov-kpi-sub">${attentionCount > 0 ? '点击快速筛选需人工介入项' : '当前无阻塞或挂起任务'}</div>
-              </div>
+              <button class="ov-kpi-card" data-ov-group="done">
+                <span class="ov-kpi-label">任务完成率 · 不含归档</span>
+                <span class="ov-kpi-value">${donePct}</span>
+                <span class="ov-kpi-sub">已完成 ${doneCount} / ${total} 张卡</span>
+              </button>
+              <button class="ov-kpi-card" data-ov-group="open">
+                <span class="ov-kpi-label">未完成任务</span>
+                <span class="ov-kpi-value">${total - doneCount}</span>
+                <span class="ov-kpi-sub">待处理 ${pendingCount} · 待确认 ${reviewCount}</span>
+              </button>
+              <button class="ov-kpi-card" data-ov-group="running">
+                <span class="ov-kpi-label">进行中</span>
+                <span class="ov-kpi-value" style="color:var(--ag-info-fg)">${inProgressCount}</span>
+                <span class="ov-kpi-sub">查看任务和执行会话</span>
+              </button>
+              <button class="ov-kpi-card" data-ov-group="attention">
+                <span class="ov-kpi-label">待我协调</span>
+                <span class="ov-kpi-value" style="color:var(--ag-warning-fg)">${attentionCount}</span>
+                <span class="ov-kpi-sub">等人工协助 ${tasks.filter(t => t.waitingHuman).length} · 方案确认 ${planPendingCount}</span>
+              </button>
             </div>
+            ${renderOverviewQueue(tasks)}
 
             <!-- Module Progress Cards -->
             <div>
@@ -5460,8 +5577,8 @@
                                 <span>更新于 ${fmtTime(m.lastUpdatedAt)}</span>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                                   ${
-                                    m.reviewReady > 0
-                                      ? `<button type="button" class="btn btn-xs btn-primary" data-ov-complete-module="${esc(m.filterValue)}" data-ov-module-label="${esc(m.label)}" data-ov-review-count="${m.reviewReady}" data-ov-ui-count="${m.reviewUi}" title="一键批量验收并合并该模块下所有待确认任务">一键验收 (${m.reviewReady})</button>`
+                                    m.reviewIds.length > 0
+                                      ? `<button type="button" class="btn btn-xs btn-primary" data-ov-complete-module="${esc(m.filterValue)}" data-ov-module-label="${esc(m.label)}" data-ov-review-ids="${esc(JSON.stringify(m.reviewIds))}" data-ov-ui-count="${m.reviewUi}" title="仅验收当前筛选中无已知阻塞的待确认任务">一键验收 (${m.reviewIds.length})</button>`
                                       : ''
                                   }
                                   <button type="button" class="btn btn-xs btn-outline" data-ov-drill-module="${esc(m.filterValue)}" data-ov-target="kanban">看板</button>
@@ -5476,41 +5593,7 @@
               }
             </div>
 
-            <!-- Bottom Focus Panels -->
             <div class="ov-bottom-grid">
-              <div class="ov-panel">
-                <div class="ov-panel-head">
-                  <span>待我关注（待确认 / 进行中 / 需协助）</span>
-                  <span style="font-size:12px;font-weight:400;color:var(--ag-text-tertiary);">点击直接打开确认</span>
-                </div>
-                <div class="ov-panel-body">
-                  ${
-                    focusTasks.length === 0
-                      ? `<div style="padding:20px 10px;font-size:13px;color:var(--ag-text-tertiary);text-align:center;">太棒了，当前没有待确认或挂起任务</div>`
-                      : focusTasks
-                          .map((t) => {
-                            const awaitingPlan = isTaskAwaitingPlan(t);
-                            const openTab = awaitingPlan ? 'plan' : t.status === 'review' ? 'diff' : 'overview';
-                            return `
-                              <div class="ov-task-row" data-open-task="${esc(t.id)}" data-open-tab="${openTab}">
-                                <div class="ov-task-row-main">
-                                  <span class="issue-key" style="flex-shrink:0;">${esc(t.id)}</span>
-                                  ${t.module ? `<span class="module-pill">${esc(t.module)}</span>` : ''}
-                                  <span class="ov-task-row-title" title="${esc(t.title)}">${esc(t.title)}</span>
-                                </div>
-                                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                                  ${t.waitingHuman ? `<span class="tag tag-warn">需协助</span>` : ''}
-                                  ${renderStatusPillHtml(t.status, awaitingPlan)}
-                                </div>
-                              </div>
-                            `;
-                          })
-                          .join('')
-                  }
-                </div>
-              </div>
-
-              <div style="display:flex;flex-direction:column;gap:14px;">
                 <div class="ov-panel">
                   <div class="ov-panel-head">
                     <span>领域标签分布</span>
@@ -5561,7 +5644,6 @@
                     }
                   </div>
                 </div>
-              </div>
             </div>
           </div>
         `;
@@ -5965,16 +6047,17 @@
         return added;
       }
 
-      function openCreateModal(presetTplId = '', initialTitle = '') {
+      function openCreateModal(presetTplId = '', initialTitle = '', overviewTag = '') {
         const defaultWs =
           state.selectedProject !== '__ALL__'
             ? state.selectedProject
             : state.projects[0]?.path || '';
         const proj = state.projects.find((p) => p.path === defaultWs);
         const defModel = getDefaultModelSelectValue();
-        const initialTags = state.tagFilter ? [state.tagFilter] : [];
+        const initialTags = overviewTag ? [overviewTag] : state.tagFilter ? [state.tagFilter] : [];
 
         state.composer = {
+          overviewTag,
           workspacePath: defaultWs,
           module: state.moduleFilter && state.moduleFilter !== '__UNASSIGNED__' ? state.moduleFilter : '',
           templateId: '',
@@ -5990,6 +6073,8 @@
           isolationMode: state.preferences.defaultIsolation || 'worktree',
           priority: state.priorityFilter || 'normal',
           tags: initialTags,
+          externalSourceId: '',
+          externalKey: '',
           specPath: proj?.defaultSpecPath || '',
           targetConversationId: '',
           cronExpr: '',
@@ -6078,7 +6163,7 @@
           c.description = '';
           c.prompt = '';
           c.checklist = [];
-          c.tags = state.tagFilter ? [state.tagFilter] : [];
+          c.tags = c.overviewTag ? [c.overviewTag] : state.tagFilter ? [state.tagFilter] : [];
           return;
         }
 
@@ -6105,7 +6190,7 @@
         c.description = tpl.description || '';
         c.prompt = tpl.prompt || '';
         c.checklist = [...(tpl.checklist || [])];
-        c.tags = [...(tpl.tags || [])];
+        c.tags = [...new Set([c.overviewTag, ...(tpl.tags || [])].filter(Boolean))];
       }
 
       function syncComposerDomInputs() {
@@ -6115,6 +6200,12 @@
         if (tEl) c.title = tEl.value;
         const mEl = document.getElementById('composerModuleInput');
         if (mEl) c.module = mEl.value;
+        const source = document.getElementById('composerExternalSource');
+        const key = document.getElementById('composerExternalKey');
+        if (source && key) {
+          c.externalSourceId = source.value.trim();
+          c.externalKey = key.value.trim();
+        }
         const edEl = document.getElementById('composerMainTextarea');
         if (edEl && c.editorMode !== 'preview') {
           c.description = edEl.value;
@@ -6397,6 +6488,13 @@
                   <label>领域标签</label>
                   ${renderTagPickerHtml(c.tags, 'composer')}
                 </div>
+                ${c.tags.some(tag => /^外部\s*bug$/i.test(tag)) ?
+                  `<div class="side-field-stack">
+                    <label for="composerExternalSource">外部来源 · 手动登记</label>
+                    <input class="ag-input ag-input-full" id="composerExternalSource" placeholder="如客服工单" maxlength="80" value="${esc(c.externalSourceId)}">
+                    <label for="composerExternalKey">原始编号</label>
+                    <input class="ag-input ag-input-full" id="composerExternalKey" placeholder="如 ANDROID-337" maxlength="120" value="${esc(c.externalKey)}">
+                  </div>` : ''}
               </div>
 
               <!-- Group 3: Collapsible Advanced Settings -->
@@ -6512,6 +6610,8 @@
         if (pendingTag) c.tags = addTagToList(c.tags, pendingTag);
 
         const title = c.title.trim();
+        const isExternalBug = c.tags.some(tag => /^外部\s*bug$/i.test(tag));
+        if (isExternalBug && (!c.externalSourceId || !c.externalKey)) return showToast('请填写来源和原始编号，便于去重。');
         if (!c.workspacePath) return showToast('请先选择所属项目');
         if (!title) {
           document.getElementById('composerTitleInput')?.focus();
@@ -6526,6 +6626,8 @@
             workspacePath: c.workspacePath,
             module: c.module ? c.module.trim() : undefined,
             templateId: c.templateId || undefined,
+            externalSourceId: isExternalBug ? c.externalSourceId : undefined,
+            externalKey: isExternalBug ? c.externalKey : undefined,
             title,
             tags: c.tags && c.tags.length > 0 ? c.tags : undefined,
             description: c.description,
@@ -6570,7 +6672,7 @@
         // 0ms 即时反馈：先展示轻量弹窗骨架，避免 RPC 往返期间像没点到
         const backdrop = document.getElementById('detailBackdrop');
         const modal = document.getElementById('detailModal');
-        const summary = state.tasks.find((x) => x.id === taskId);
+        const summary = currentRows().find((x) => x.id === taskId);
         if (backdrop && modal) {
           modal.innerHTML = `
             <div class="detail-hero-header">
@@ -7207,6 +7309,7 @@
             <div class="detail-split">
               <!-- Left Primary Content Canvas -->
               <div class="detail-main">
+                ${t.externalKey ? `<div class="workflow-callout">来源 · ${esc(t.externalSourceId)} / ${esc(t.externalKey)}</div>` : ''}
                 ${renderAcceptance(t)}
                 ${
                   t.waitingHuman && !t.acceptance?.requests?.some(r => r.state === 'open')
@@ -8633,7 +8736,7 @@
           `;
         } else if (state.settingsTab === 'data') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.11.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.12.0';
           const shaText = upd.currentSha ? ` (${upd.currentSha})` : '';
           const modeLabel = upd.installMode === 'git' ? 'Git 仓库模式' : '目录安装模式';
           const statusLine = upd.error
@@ -8719,6 +8822,7 @@
           if (snap.modelCatalog) state.modelCatalog = snap.modelCatalog;
           if (Array.isArray(snap.tagCatalog)) state.tagCatalog = snap.tagCatalog;
           state.tasks = snap.tasks || [];
+          state.overviewTasks = snap.overviewTasks || null;
           renderBoardOrSettings(preserveScroll);
           updateLiveDotVisual(true);
         } catch (err) {
@@ -8746,6 +8850,7 @@
         }
 
         state.tasks = nextTasks;
+        state.overviewTasks = snap.overviewTasks || null;
         if (changedIds.length > 0) {
           for (const cid of changedIds) state.justSyncedIds.add(cid);
           setTimeout(() => {
@@ -8840,7 +8945,7 @@
         try {
           const initRes = await sendRpc('ui/initialize', {
             protocolVersion: '2025-06-18',
-            appInfo: { name: 'Taskboard', version: '0.11.0' },
+            appInfo: { name: 'Taskboard', version: '0.12.0' },
             appCapabilities: {},
           });
           applyHostContext(initRes?.hostContext || initRes);
@@ -8853,6 +8958,7 @@
           state.projects = data.projects || [];
           if (data.modelCatalog) state.modelCatalog = data.modelCatalog;
           state.tasks = data.tasks || [];
+          state.overviewTasks = data.overviewTasks || null;
           state.templates = data.templates || [];
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
@@ -9034,6 +9140,8 @@
           return;
         }
         state.selectedProject = val;
+        state.overviewPage = 0;
+        state.overviewGroup = 'open';
         state.selectedIds.clear();
         renderBoardOrSettings(false);
       });
@@ -9158,6 +9266,19 @@
       });
 
       document.querySelector('.workspace-body').addEventListener('click', async (e) => {
+        const group = e.target.closest('[data-ov-group]');
+        const page = e.target.closest('[data-ov-page]');
+        if (group || page) {
+          if (group) state.overviewGroup = group.dataset.ovGroup;
+          state.overviewPage = page ? Number(page.dataset.ovPage) : 0;
+          renderOverviewView(getFilteredTasks());
+          return;
+        }
+        const create = e.target.closest('[data-ov-create]');
+        if (create) {
+          openCreateModal('', '', create.dataset.ovCreate);
+          return;
+        }
         const ovClear = e.target.closest('[data-ov-clear-filters]');
         if (ovClear) {
           state.moduleFilter = '';
@@ -9176,7 +9297,8 @@
           e.stopPropagation();
           const modVal = ovCompleteMod.dataset.ovCompleteModule || '';
           const modLabel = ovCompleteMod.dataset.ovModuleLabel || modVal;
-          const reviewCount = Number(ovCompleteMod.dataset.ovReviewCount || 0);
+          const taskIds = JSON.parse(ovCompleteMod.dataset.ovReviewIds || '[]');
+          const reviewCount = taskIds.length;
           const uiCount = Number(ovCompleteMod.dataset.ovUiCount || 0);
           const checkboxes = [];
           if (uiCount > 0) {
@@ -9189,7 +9311,7 @@
           const dlg = await openAppDialog({
             mode: 'confirm',
             title: `一键验收模块：${modLabel}`,
-            message: `将批量验收模块「${modLabel}」下 ${reviewCount} 张待确认任务，按线性方式依次合并并清理独立分支（若某张卡遇冲突会自动跳过并保留在待确认列）。`,
+            message: `将批量验收模块「${modLabel}」当前筛选下的 ${reviewCount} 张待确认任务，按线性方式依次合并并清理独立分支（若某张卡遇冲突会自动跳过并保留在待确认列）。`,
             checkboxes,
             confirmText: `合并并完成 (${reviewCount})`,
             altText: '仅标记完成（不合并分支）',
@@ -9204,9 +9326,10 @@
             const res = await callUiAction('complete_module_review', {
               workspacePath: state.selectedProject,
               module: modVal,
+              taskIds,
               mergeWorktree: dlg.action !== 'alt',
               excludeUi: Boolean(dlg.options?.excludeUi),
-              forceIncompleteChecklist: true,
+              forceIncompleteChecklist: false,
             });
             await refreshSnapshot(true);
             const failCnt = Array.isArray(res?.failed) ? res.failed.length : 0;
@@ -9847,6 +9970,7 @@
             const res = await callUiAction('upsert_tag', { name, color });
             state.tagCatalog = res.tagCatalog || state.tagCatalog;
             if (Array.isArray(res.tasks)) state.tasks = res.tasks;
+          if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
             state.lastTagFilterSig = '';
             renderSettingsPane();
             showToast(`已添加标签「${name}」`);
@@ -9878,6 +10002,7 @@
             const res = await callUiAction('upsert_tag', { oldName, name: nextName, color: nextColor });
             state.tagCatalog = res.tagCatalog || state.tagCatalog;
             if (Array.isArray(res.tasks)) state.tasks = res.tasks;
+          if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
             if (Array.isArray(res.templates)) state.templates = res.templates;
             if (state.tagFilter && state.tagFilter.toLowerCase() === oldName.toLowerCase()) {
               state.tagFilter = nextName;
@@ -9919,6 +10044,7 @@
             const res = await callUiAction('delete_tag', { name: targetName, removeFromTasks });
             state.tagCatalog = res.tagCatalog || state.tagCatalog;
             if (Array.isArray(res.tasks)) state.tasks = res.tasks;
+          if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
             if (Array.isArray(res.templates)) state.templates = res.templates;
             if (removeFromTasks && state.tagFilter && state.tagFilter.toLowerCase() === targetName.toLowerCase()) {
               state.tagFilter = '';
