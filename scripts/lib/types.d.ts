@@ -19,6 +19,12 @@ export type AgentCompletePolicy = 'ui_only' | 'chat_confirmed' | 'auto_on_pass';
 
 export type CompletedSource = 'ui' | 'agent_confirmed' | 'agent_auto';
 
+export type RiskLevel = 'low' | 'medium' | 'high';
+
+export type QualityGateStatus = 'passed' | 'failed' | 'none';
+
+export type ReviewVerdict = 'approve' | 'request_changes' | 'comment';
+
 export interface ChecklistItem {
   id: string;
   text: string;

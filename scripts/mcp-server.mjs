@@ -12,6 +12,7 @@ import {
   createTask,
   deleteTagDefinition,
   deleteTemplate,
+  enqueueCodeReviewDispatch,
   enqueueTaskDispatch,
   exportFullBackup,
   flagHumanOrComment,
@@ -33,6 +34,7 @@ import {
   savePreferences,
   saveTemplate,
   scanWorktreeHealth,
+  submitCodeReview,
   submitExecutionReport,
   submitPlan,
   uiApprovePlan,
@@ -46,9 +48,12 @@ import {
   updateTask,
   upsertTagDefinition,
 } from './lib/state-machine.mjs';
+import { loadProjectConfig } from './lib/project-config.mjs';
+import { applyPluginUpdate, checkForPluginUpdate, getCachedUpdateStatus } from './lib/updater.mjs';
 import { discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const UI_RESOURCE_URI = 'ui://taskboard/app.html';
 const UI_HTML_PATH = path.join(__dirname, 'ui', 'app.html');
 const UI_VENDOR_MD_PATH = path.join(__dirname, 'ui', 'vendor', 'markdown-it.min.js');
@@ -492,6 +497,11 @@ export const TOOL_DEFINITIONS = [
           type: 'boolean',
           description: 'autoComplete 一步完结时是否同步将 lessonsLearned 写入 AGENTS.md',
         },
+        howToVerify: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：2–3 条面向人工验收的快速核对指引（如打开某页面检查某行为，或运行某命令确认输出）',
+        },
         artifacts: {
           type: 'array',
           items: { type: 'string' },
@@ -547,6 +557,41 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'taskboard_submit_review',
+    description:
+      '提交独立只读代码复审结论（由 code-reviewer 子代理调用）：记录 verdict（approve / request_changes / comment）、摘要与结构化问题列表，展示在看板「报告与 Diff」顶部辅助人工验收。',
+    inputSchema: {
+      type: 'object',
+      required: ['taskId', 'verdict', 'summary'],
+      properties: {
+        taskId: { type: 'string' },
+        verdict: {
+          type: 'string',
+          enum: ['approve', 'request_changes', 'comment'],
+          description: '复审结论：approve=通过，request_changes=建议修改，comment=补充提醒',
+        },
+        summary: { type: 'string', description: '2–4 句直击要害的代码审查总结' },
+        issues: {
+          type: 'array',
+          description: '可选：具体问题列表',
+          items: {
+            type: 'object',
+            required: ['message'],
+            properties: {
+              severity: { type: 'string', enum: ['blocker', 'major', 'minor'] },
+              file: { type: 'string' },
+              line: { type: 'integer' },
+              message: { type: 'string' },
+              suggestion: { type: 'string' },
+            },
+          },
+        },
+        reviewer: { type: 'string' },
+        conversationId: { type: 'string' },
+      },
+    },
+  },
+  {
     name: 'taskboard_flag_human',
     description: '标记或解除需人工协助状态，或追加任务留言（请勿填入密钥或密码）。',
     inputSchema: {
@@ -588,6 +633,7 @@ export const TOOL_DEFINITIONS = [
             'complete_task',
             'reject_review',
             'dispatch_now',
+            'dispatch_code_review',
             'batch_op',
             'complete_module_review',
             'read_diff',
@@ -605,6 +651,8 @@ export const TOOL_DEFINITIONS = [
             'export_backup',
             'import_backup',
             'scan_health',
+            'check_update',
+            'apply_update',
           ],
         },
         payload: { type: 'object' },
@@ -626,7 +674,7 @@ function textResult(text, extraMeta) {
   };
 }
 
-export function handleToolCall(name, args = {}) {
+export async function handleToolCall(name, args = {}) {
   switch (name) {
     case 'taskboard_open': {
       const items = listTasks(db, { workspacePath: args.workspacePath });
@@ -720,11 +768,20 @@ export function handleToolCall(name, args = {}) {
         ? `\n\n--- 关联项目规范 (${res.specPreview.specPath}) ---\n${res.specPreview.content}`
         : '\n提示：当前项目根目录尚未检测到 AGENTS.md，请按现有代码风格实施。';
       const prefs = getPreferences(db);
+      const projCfg = loadProjectConfig(
+        t.workspacePath,
+        t.worktreeMap?.rootWorktreeDir || ''
+      );
+      const effectiveUiPrompt = projCfg.uiVerification.prompt || prefs.uiVerificationPrompt || '';
       const uiVerifyHint = isUiTaggedTask(t.tags)
-        ? `\n${buildUiVerificationGuidance(t.specPath || '', prefs.uiVerificationPrompt || '')}`
+        ? `\n${buildUiVerificationGuidance(t.specPath || '', effectiveUiPrompt)}`
         : '';
+      const gateHint =
+        projCfg.qualityGates.length > 0
+          ? `\n【项目质量门禁】提交执行报告时将自动执行 ${projCfg.qualityGates.length} 项机器门禁：${projCfg.qualityGates.map((g) => `${g.name} (\`${g.command}\`)`).join('、')}。`
+          : '';
       return textResult(
-        `已认领任务 ${t.id}（执行记录 ${res.executionId}，模型：${t.modelDisplay}）。\n${wtInfo}${contextSections.join('\n\n')}${uiVerifyHint}${specBlock}`
+        `已认领任务 ${t.id}（执行记录 ${res.executionId}，模型：${t.modelDisplay}）。\n${wtInfo}${contextSections.join('\n\n')}${gateHint}${uiVerifyHint}${specBlock}`
       );
     }
 
@@ -766,13 +823,30 @@ export function handleToolCall(name, args = {}) {
       const deferNote = res.autoCompleteDeferredReason
         ? `\n自动完结未执行（已保留在待确认列）：${res.autoCompleteDeferredReason}`
         : '';
+      const gateSummary = res.qualityGates?.ran
+        ? res.qualityGates.requiredPassed
+          ? `\n- 机器质量门禁：全部通过（${res.qualityGates.results.map((r) => `${r.name} ${(r.durationMs / 1000).toFixed(1)}s`).join(' · ')}）`
+          : `\n- ⚠️ 机器质量门禁未通过：${res.qualityGates.results
+              .filter((r) => !r.passed)
+              .map((r) => `${r.name} (exit=${r.exitCode})`)
+              .join('、')}，请修复后重新提交报告。`
+        : '';
+      const riskLabel =
+        res.diffRisk?.level === 'high' ? '高风险' : res.diffRisk?.level === 'medium' ? '中风险' : '低风险';
+      const riskLine = res.diffRisk
+        ? `\n- Diff 风险评估：${riskLabel}（${res.diffRisk.filesCount} 文件，+${res.diffRisk.additions}/-${res.diffRisk.deletions}${res.diffRisk.findings.length ? `，${res.diffRisk.findings.length} 项代码红线提示` : ''}）`
+        : '';
       let policyHint = '';
       if (res.task.status === 'review') {
         const isUi = isUiTaggedTask(res.task.tags || []);
-        if (prefs.agentCompletePolicy === 'auto_on_pass') {
+        if (res.qualityGates?.ran && !res.qualityGates.requiredPassed) {
+          policyHint = '因必需质量门禁未通过，已阻断自动完结，请修复报错并重新验证。';
+        } else if (prefs.agentCompletePolicy === 'auto_on_pass') {
           policyHint = isUi
-            ? '当前任务带有 UI 标签：请停留在「待确认」列等待用户看图/交互确认。'
-            : '当前策略为 auto_on_pass（非 UI 任务）：若验收清单已全绿且满足合并策略，可调用 taskboard_complete（或下次直接在 submit_report 传 autoComplete: true）完结。';
+            ? '当前任务带有 UI 标签：请停留在「待确认」列等待用户看图/交互确认，用户确认后再调用 taskboard_complete。'
+            : res.diffRisk?.level === 'high'
+              ? '当前任务被评估为高风险：自动验收模式下请停留在「待确认」列等待人工确认。'
+              : '当前策略为 auto_on_pass（非 UI 常规任务）：若验收清单已全绿且满足合并策略，可调用 taskboard_complete（或下次直接在 submit_report 传 autoComplete: true）完结。';
         } else if (prefs.agentCompletePolicy === 'chat_confirmed') {
           policyHint = '请等待用户验收；若用户在对话中明确确认通过，可调用 taskboard_complete 代为完结。';
         } else {
@@ -780,7 +854,20 @@ export function handleToolCall(name, args = {}) {
         }
       }
       return textResult(
-        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${deferNote}${policyHint ? `\n${policyHint}` : ''}`
+        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${deferNote}${gateSummary}${riskLine}${policyHint ? `\n${policyHint}` : ''}`
+      );
+    }
+
+    case 'taskboard_submit_review': {
+      const res = submitCodeReview(db, args);
+      const verdictText =
+        res.codeReview.verdict === 'approve'
+          ? '通过'
+          : res.codeReview.verdict === 'request_changes'
+            ? '建议修改'
+            : '补充意见';
+      return textResult(
+        `已提交任务 ${res.task.id} 的独立代码复审结论（${verdictText}，问题数：${res.codeReview.issues.length}）。`
       );
     }
 
@@ -818,6 +905,11 @@ export function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify(getBoardDigest(db)));
         case 'bootstrap': {
           const dig = getBoardDigest(db);
+          const prefs = getPreferences(db);
+          const updateStatus = getCachedUpdateStatus(db, PLUGIN_ROOT);
+          if (prefs.autoCheckUpdates !== false) {
+            checkForPluginUpdate(db, PLUGIN_ROOT, { force: false }).catch(() => {});
+          }
           return textResult(
             JSON.stringify({
               dataDir: DATA_DIR,
@@ -827,7 +919,8 @@ export function handleToolCall(name, args = {}) {
               tasks: listTasks(db, p),
               templates: listTemplates(db),
               tagCatalog: getTagCatalog(db),
-              preferences: getPreferences(db),
+              preferences: prefs,
+              updateStatus,
             })
           );
         }
@@ -934,6 +1027,17 @@ export function handleToolCall(name, args = {}) {
             })
           );
         }
+        case 'dispatch_code_review': {
+          const enq = enqueueCodeReviewDispatch(db, String(p.taskId));
+          return textResult(
+            JSON.stringify({
+              queued: true,
+              queueId: enq.queueId,
+              action: enq.action,
+              dispatchPrompt: enq.dispatchPrompt,
+            })
+          );
+        }
         case 'batch_op':
           return textResult(JSON.stringify(uiBatchOperate(db, p, { assetsDir: ASSETS_DIR })));
         case 'complete_module_review':
@@ -980,6 +1084,17 @@ export function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify(importFullBackup(db, p.backup, { previewOnly: Boolean(p.previewOnly) })));
         case 'scan_health':
           return textResult(JSON.stringify(scanWorktreeHealth(db, Boolean(p.cleanUnused))));
+        case 'check_update': {
+          const updateStatus = await checkForPluginUpdate(db, PLUGIN_ROOT, { force: p.force !== false });
+          return textResult(JSON.stringify({ updateStatus }));
+        }
+        case 'apply_update': {
+          const res = await applyPluginUpdate(db, PLUGIN_ROOT, {
+            remote: p.remote,
+            branch: p.branch,
+          });
+          return textResult(JSON.stringify(res));
+        }
         default:
           throw new BoardError('UNKNOWN_UI_ACTION', `未知的界面操作：${args.action}`);
       }
@@ -990,7 +1105,7 @@ export function handleToolCall(name, args = {}) {
   }
 }
 
-function handleJsonRpc(msg) {
+async function handleJsonRpc(msg) {
   if (!msg || typeof msg !== 'object') return null;
   const { id, method, params } = msg;
   if (id === undefined || id === null) return null;
@@ -1013,7 +1128,7 @@ function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.9.1',
+            version: '0.10.0',
           },
         },
       };
@@ -1033,7 +1148,7 @@ function handleJsonRpc(msg) {
 
     if (method === 'tools/call') {
       try {
-        const result = handleToolCall(String(params?.name || ''), params?.arguments || {});
+        const result = await handleToolCall(String(params?.name || ''), params?.arguments || {});
         return { jsonrpc: '2.0', id, result };
       } catch (toolErr) {
         const code = toolErr instanceof BoardError ? `[${toolErr.code}] ` : '';
@@ -1147,16 +1262,22 @@ function startStdioServer() {
 
         const bodyStr = buffer.toString('utf8', headerEnd + 4, totalLen);
         buffer = buffer.subarray(totalLen);
-        const reply = handleJsonRpc(JSON.parse(bodyStr));
-        if (reply) send(reply);
+        Promise.resolve(handleJsonRpc(JSON.parse(bodyStr)))
+          .then((reply) => {
+            if (reply) send(reply);
+          })
+          .catch(() => {});
       } else {
         const nlIdx = buffer.indexOf('\n');
         if (nlIdx === -1) break;
         const line = buffer.toString('utf8', 0, nlIdx).trim();
         buffer = buffer.subarray(nlIdx + 1);
         if (!line) continue;
-        const reply = handleJsonRpc(JSON.parse(line));
-        if (reply) send(reply);
+        Promise.resolve(handleJsonRpc(JSON.parse(line)))
+          .then((reply) => {
+            if (reply) send(reply);
+          })
+          .catch(() => {});
       }
     }
   });

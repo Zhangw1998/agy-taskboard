@@ -79,7 +79,7 @@ test('1. 内置模板已去除八股空话清单，且出卡支持源码路径�
   db.close();
 });
 
-test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清单/留言，taskboard_submit_report 支持 checkAll + autoComplete', () => {
+test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清单/留言，taskboard_submit_report 支持 checkAll + autoComplete', async () => {
   const ws = makeTempDir('mcp-ws');
   initGitRepo(ws);
   fs.writeFileSync(path.join(ws, '.gitignore'), '.worktrees/\n', 'utf8');
@@ -88,11 +88,11 @@ test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清�
   execFileSync('git', ['add', '.'], { cwd: ws, stdio: 'ignore' });
   execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: ws, stdio: 'ignore' });
 
-  handleToolCall('taskboard_ui_action', {
+  await handleToolCall('taskboard_ui_action', {
     action: 'pin_workspace',
     payload: { workspacePath: ws },
   });
-  handleToolCall('taskboard_ui_action', {
+  await handleToolCall('taskboard_ui_action', {
     action: 'save_preferences',
     payload: {
       agentCompletePolicy: 'auto_on_pass',
@@ -101,7 +101,7 @@ test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清�
   });
 
   // Create a non-UI backend task with 2 concrete checklist items
-  const createRes = handleToolCall('taskboard_create', {
+  const createRes = await handleToolCall('taskboard_create', {
     workspacePath: ws,
     title: '新增减法工具函数并补充校验',
     files: ['math.js'],
@@ -113,17 +113,19 @@ test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清�
   assert.ok(idMatch, 'Should return created task ID');
   const taskId = idMatch[1];
 
-  handleToolCall('taskboard_flag_human', {
+  await handleToolCall('taskboard_flag_human', {
     taskId,
     comment: '注意保持 ESM 具名导出格式',
   });
 
   // Step 1 of 2: taskboard_claim returns description, checklist IDs, comments, worktree dir & AGENTS.md in ONE call!
-  const claimText = handleToolCall('taskboard_claim', {
-    taskId,
-    workspacePath: ws,
-    conversationId: 'conv-fast-loop',
-  }).content[0].text;
+  const claimText = (
+    await handleToolCall('taskboard_claim', {
+      taskId,
+      workspacePath: ws,
+      conversationId: 'conv-fast-loop',
+    })
+  ).content[0].text;
 
   assert.ok(claimText.includes('在 `math.js` 中导出 `sub(a, b)`'), 'Claim must include full description');
   assert.ok(claimText.includes('chk-1: math.js 导出 sub 函数'), 'Claim must include checklist item 1');
@@ -143,15 +145,17 @@ test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清�
   execFileSync('git', ['commit', '-m', `feat: add sub [${taskId}]`], { cwd: wtDir, stdio: 'ignore' });
 
   // Step 2 of 2: taskboard_submit_report checks all items AND merges/completes in ONE call!
-  const reportText = handleToolCall('taskboard_submit_report', {
-    taskId,
-    conversationId: 'conv-fast-loop',
-    summary: '已在 math.js 新增 sub 具名导出函数。',
-    files: ['math.js'],
-    verification: 'node --check math.js 通过',
-    checkAll: true,
-    autoComplete: true,
-  }).content[0].text;
+  const reportText = (
+    await handleToolCall('taskboard_submit_report', {
+      taskId,
+      conversationId: 'conv-fast-loop',
+      summary: '已在 math.js 新增 sub 具名导出函数。',
+      files: ['math.js'],
+      verification: 'node --check math.js 通过',
+      checkAll: true,
+      autoComplete: true,
+    })
+  ).content[0].text;
 
   assert.ok(reportText.includes('一步完成验收'), `Expected one-step completion message, got: ${reportText}`);
   assert.ok(fs.readFileSync(path.join(ws, 'math.js'), 'utf8').includes('export const sub'), 'Worktree branch merged');

@@ -166,6 +166,8 @@ export const DEFAULT_PREFERENCES = {
   agentCompletePolicy: 'chat_confirmed', // 'ui_only' | 'chat_confirmed' | 'auto_on_pass'
   allowAgentMergeWorktree: false,
   uiVerificationPrompt: '',
+  enableAutoCodeReview: false,
+  autoCheckUpdates: true,
   autoCaptureSessions: false,
 };
 
@@ -416,6 +418,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   completed_source TEXT,
   completed_note TEXT,
   completed_at INTEGER,
+  risk_level TEXT,
+  quality_gate_status TEXT,
+  review_verdict TEXT,
+  diff_summary_json TEXT,
   version INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -872,6 +878,10 @@ function ensureMigrationsAndSeeds(db, dbPath) {
   ensureColumn(db, 'executions', 'model_name', "TEXT NOT NULL DEFAULT ''");
 
   migrateTaskStatusToFourColumns(db, dbPath);
+  ensureColumn(db, 'tasks', 'risk_level', 'TEXT');
+  ensureColumn(db, 'tasks', 'quality_gate_status', 'TEXT');
+  ensureColumn(db, 'tasks', 'review_verdict', 'TEXT');
+  ensureColumn(db, 'tasks', 'diff_summary_json', 'TEXT');
   migrateLegacyRandomTaskIds(db);
   backfillTaskModules(db);
 

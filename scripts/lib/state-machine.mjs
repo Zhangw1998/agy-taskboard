@@ -31,6 +31,11 @@ import {
   readSpecContent,
 } from './spec.mjs';
 import {
+  analyzeDiffRisk,
+  loadProjectConfig,
+  runProjectQualityGates,
+} from './project-config.mjs';
+import {
   conversationExistsLocally,
   discoverProjectsAndSessions,
   resolveWorkspaceForSession,
@@ -965,6 +970,8 @@ export function savePreferences(db, patch = {}) {
       : DEFAULT_PREFERENCES.sortBy;
   }
   merged.uiVerificationPrompt = String(merged.uiVerificationPrompt ?? '').trim();
+  merged.enableAutoCodeReview = Boolean(merged.enableAutoCodeReview);
+  merged.autoCheckUpdates = merged.autoCheckUpdates !== false;
   delete merged.tapdAutoSyncMinutes;
   delete merged.tapdAutoTriage;
   delete merged.tapdMappings;
@@ -1375,7 +1382,8 @@ export function createTask(db, input) {
     specPath = specInfo.defaultSpecPath;
   }
 
-  const track = input.track || tpl?.track || prefs.defaultTrack || 'fast';
+  const projectConfig = loadProjectConfig(workspacePath);
+  const track = input.track || tpl?.track || projectConfig.defaultTrack || prefs.defaultTrack || 'fast';
   if (!VALID_TRACKS.has(track)) {
     throw new BoardError('INVALID_INPUT', `不支持的执行方式：${track}`);
   }
@@ -1401,7 +1409,8 @@ export function createTask(db, input) {
   if (!VALID_PRIORITIES.has(priority)) {
     throw new BoardError('INVALID_INPUT', `不支持的优先级：${priority}`);
   }
-  const isolationMode = input.isolationMode || tpl?.isolation_mode || prefs.defaultIsolation || 'worktree';
+  const isolationMode =
+    input.isolationMode || tpl?.isolation_mode || projectConfig.defaultIsolation || prefs.defaultIsolation || 'worktree';
   if (!VALID_ISOLATION.has(isolationMode)) {
     throw new BoardError('INVALID_INPUT', `不支持的代码目录策略：${isolationMode}`);
   }
@@ -1617,6 +1626,14 @@ export function listTasks(db, filter = {}) {
       prefix: prefs.branchPrefix,
     });
     const modelMeta = resolveTaskModelDisplay(row);
+    const storedDiffSummary = (() => {
+      try {
+        return row.diff_summary_json ? JSON.parse(String(row.diff_summary_json)) : null;
+      } catch {
+        return null;
+      }
+    })();
+    const mergedDiffSummary = latestExec?.diffSummary || storedDiffSummary || null;
 
     return {
       id: row.id,
@@ -1627,7 +1644,7 @@ export function listTasks(db, filter = {}) {
       tags,
       targetFiles: anchors,
       briefExcerpt,
-      diffSummary: latestExec?.diffSummary || null,
+      diffSummary: mergedDiffSummary,
       artifactCount: latestExec?.artifactCount || 0,
       activeStartedAt: row.status === 'in_progress' && latestExec?.state === 'running' ? latestExec.startedAt : null,
       specPath: row.spec_path || null,
@@ -1662,6 +1679,9 @@ export function listTasks(db, filter = {}) {
       completedSource: row.completed_source || null,
       completedNote: row.completed_note || '',
       completedAt: row.completed_at || null,
+      riskLevel: row.risk_level || null,
+      qualityGateStatus: row.quality_gate_status || null,
+      reviewVerdict: row.review_verdict || null,
       dependenciesMet: depCheck.met,
       blockedBy: depCheck.blockers,
       allDependencies: depCheck.allDeps,
@@ -1723,6 +1743,11 @@ export function getTaskDetail(db, taskId) {
   const depCheck = checkDependenciesMet(db, taskId);
   const specDiscovery = discoverProjectSpecs(String(row.workspace_path));
   const prefs = getPreferences(db);
+  const parsedWorktreeMap = row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null;
+  const projectConfig = loadProjectConfig(
+    String(row.workspace_path),
+    parsedWorktreeMap?.rootWorktreeDir || ''
+  );
   const previewBranch = deriveBranchName(row, {
     preset: prefs.branchPreset,
     prefix: prefs.branchPrefix,
@@ -1754,7 +1779,7 @@ export function getTaskDetail(db, taskId) {
     isolationMode: row.isolation_mode,
     branchName: row.branch_name || previewBranch,
     customBranchName: row.branch_name || '',
-    worktreeMap: row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null,
+    worktreeMap: parsedWorktreeMap,
     planMarkdown: row.plan_markdown,
     planApproved: Boolean(row.plan_approved),
     awaitingPlanApproval: isAwaitingPlanApproval(row),
@@ -1771,6 +1796,23 @@ export function getTaskDetail(db, taskId) {
     completedSource: row.completed_source || null,
     completedNote: row.completed_note || '',
     completedAt: row.completed_at || null,
+    riskLevel: row.risk_level || null,
+    qualityGateStatus: row.quality_gate_status || null,
+    reviewVerdict: row.review_verdict || null,
+    diffSummary: (() => {
+      try {
+        return row.diff_summary_json ? JSON.parse(String(row.diff_summary_json)) : null;
+      } catch {
+        return null;
+      }
+    })(),
+    projectConfig: {
+      exists: projectConfig.exists,
+      configPath: projectConfig.configPath,
+      parseError: projectConfig.parseError,
+      qualityGatesCount: projectConfig.qualityGates.length,
+      artifactGroups: projectConfig.uiVerification.artifactGroups,
+    },
     dependencies: depRows,
     downstreamTasks: downstreamRows,
     dependenciesMet: depCheck.met,
@@ -2357,10 +2399,81 @@ export function submitExecutionReport(db, input, options = {}) {
     throw new BoardError('INVALID_REPORT', '提交执行报告时，改动摘要与验证说明均为必填项。');
   }
 
+  // Pre-check & execute shell quality gates OUTSIDE the SQLite transaction so long builds never hold DB locks.
+  const preRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  if (!preRow) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+  if (preRow.status !== 'in_progress') {
+    throw new BoardError('INVALID_STATE', `仅进行中的任务可提交执行报告（当前状态：${preRow.status}）。`);
+  }
+  if (preRow.track === 'slow' && !preRow.plan_approved) {
+    throw new BoardError('PLAN_NOT_APPROVED', '该任务的修改方案尚未确认，请先提交方案。');
+  }
+
+  const preMirrorMap = preRow.worktree_map_json ? JSON.parse(String(preRow.worktree_map_json)) : null;
+  const activeWorktreeRoot =
+    hasActiveWorktreeMap(preMirrorMap) && preMirrorMap?.rootWorktreeDir && fs.existsSync(preMirrorMap.rootWorktreeDir)
+      ? String(preMirrorMap.rootWorktreeDir)
+      : '';
+  const effectiveWorkingDir = activeWorktreeRoot || String(preRow.workspace_path || '');
+  const taskTags = parseTagsJson(preRow.tags_json);
+  const projectConfig = loadProjectConfig(String(preRow.workspace_path || ''), activeWorktreeRoot);
+  const qualityGates = runProjectQualityGates(projectConfig, effectiveWorkingDir, taskTags);
+
+  const rawGitEvidence = collectWorktreeEvidence(preMirrorMap, {
+    taskId,
+    workspacePath: String(preRow.workspace_path || ''),
+  });
+  let combinedDiffText = '';
+  for (const entry of rawGitEvidence) {
+    const diffRes = getRepoDiff(preMirrorMap, {
+      repoRelPath: entry.relPath,
+      taskId,
+      workspacePath: String(preRow.workspace_path || ''),
+      recordedCommits: entry.commits,
+    });
+    if (diffRes?.diff) {
+      combinedDiffText += (combinedDiffText ? '\n' : '') + diffRes.diff;
+    }
+  }
+  const diffRisk = analyzeDiffRisk(combinedDiffText, {
+    diffRisk: projectConfig.diffRisk,
+    isUiTask: isUiTaggedTask(taskTags),
+  });
+  if (qualityGates.ran && !qualityGates.requiredPassed) {
+    diffRisk.level = 'high';
+    diffRisk.reasons.unshift('项目质量门禁执行失败，禁止自动完结');
+  }
+
+  const oneLineSummary =
+    summary
+      .split('\n')
+      .map((l) => l.replace(/^[#>*\-\d.\s]+/, '').trim())
+      .find(Boolean)
+      ?.slice(0, 120) || summary.slice(0, 120);
+
+  const filesCount = diffRisk.filesCount || (Array.isArray(input.files) ? input.files.length : 0);
+  const diffSummary = {
+    filesChanged: filesCount,
+    insertions: diffRisk.additions,
+    filesCount,
+    additions: diffRisk.additions,
+    deletions: diffRisk.deletions,
+    findingsCount: diffRisk.findings.length,
+    oneLineSummary,
+  };
+
+  const howToVerify = Array.isArray(input.howToVerify)
+    ? input.howToVerify.map((x) => String(x || '').trim()).filter(Boolean)
+    : typeof input.howToVerify === 'string' && input.howToVerify.trim()
+      ? input.howToVerify
+          .split('\n')
+          .map((x) => x.replace(/^[-*•\d.\s]+/, '').trim())
+          .filter(Boolean)
+      : [];
+
   const txResult = withTransaction(db, () => {
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
-
     if (row.status !== 'in_progress') {
       throw new BoardError('INVALID_STATE', `仅进行中的任务可提交执行报告（当前状态：${row.status}）。`);
     }
@@ -2388,12 +2501,7 @@ export function submitExecutionReport(db, input, options = {}) {
         }
       }
     }
-
     const mirrorMap = row.worktree_map_json ? JSON.parse(String(row.worktree_map_json)) : null;
-    const rawGitEvidence = collectWorktreeEvidence(mirrorMap, {
-      taskId,
-      workspacePath: String(row.workspace_path || ''),
-    });
     const gitEvidence = enrichGitEvidenceWithPatches(
       db,
       taskId,
@@ -2415,10 +2523,13 @@ export function submitExecutionReport(db, input, options = {}) {
       summary,
       files: Array.isArray(input.files) ? input.files.map(String) : [],
       verification,
+      howToVerify,
       artifacts: archivedArtifacts,
       risks: input.risks ? String(input.risks) : '无已知剩余风险',
       lessonsLearned,
       specUpdated: Boolean(input.specUpdated),
+      qualityGates,
+      diffRisk,
     };
 
     const runningExec = db
@@ -2502,17 +2613,44 @@ export function submitExecutionReport(db, input, options = {}) {
            dod_json = ?,
            cron_expr = ?,
            lessons_note = CASE WHEN ? != '' THEN ? ELSE lessons_note END,
+           risk_level = ?,
+           quality_gate_status = ?,
+           review_verdict = NULL,
+           diff_summary_json = ?,
            active_conversation_id = NULL,
            waiting_human = 0,
            waiting_reason = NULL,
            version = version + 1,
            updated_at = ?
        WHERE id = ?`
-    ).run(nextStatus, JSON.stringify(checklist), nextCronExpr, lessonsLearned, lessonsLearned, now, taskId);
+    ).run(
+      nextStatus,
+      JSON.stringify(checklist),
+      nextCronExpr,
+      lessonsLearned,
+      lessonsLearned,
+      diffRisk.level,
+      qualityGates.status,
+      JSON.stringify(diffSummary),
+      now,
+      taskId
+    );
+
+    const prefs = getPreferences(db);
+    let autoReviewQueued = false;
+    if (prefs.enableAutoCodeReview && nextStatus === 'review') {
+      try {
+        enqueueCodeReviewDispatch(db, taskId);
+        autoReviewQueued = true;
+      } catch {}
+    }
 
     return {
       task: getTaskDetail(db, taskId),
       gitEvidence,
+      qualityGates,
+      diffRisk,
+      autoReviewQueued,
       spawnedNextTaskId,
     };
   });
@@ -2844,13 +2982,28 @@ export function agentCompleteTask(db, input, options = {}) {
 
   const latestSucceededReport = db
     .prepare(
-      "SELECT id FROM executions WHERE task_id = ? AND state = 'succeeded' AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1"
+      "SELECT id, report_json FROM executions WHERE task_id = ? AND state = 'succeeded' AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1"
     )
     .get(taskId);
   if (!latestSucceededReport) {
     throw new BoardError(
       'EXECUTION_REPORT_REQUIRED',
       '该任务尚未提交成功状态的执行报告，请先调用 taskboard_submit_report 提交改动摘要与验证结果后再验收。'
+    );
+  }
+
+  let parsedLatestReport = null;
+  try {
+    parsedLatestReport = JSON.parse(String(latestSucceededReport.report_json || '{}'));
+  } catch {}
+  if (parsedLatestReport?.qualityGates?.ran && parsedLatestReport.qualityGates.requiredPassed === false) {
+    const failedNames = (parsedLatestReport.qualityGates.results || [])
+      .filter((r) => r.required && !r.passed)
+      .map((r) => r.name || r.id)
+      .join(', ');
+    throw new BoardError(
+      'QUALITY_GATE_FAILED',
+      `项目质量门禁未通过（${failedNames || '必需门禁失败'}），不允许 Agent 完结任务。请先修复门禁报错后重新提交执行报告。`
     );
   }
 
@@ -2874,6 +3027,11 @@ export function agentCompleteTask(db, input, options = {}) {
       throw new BoardError(
         'UI_HUMAN_REVIEW_REQUIRED',
         '当前任务带有 UI 标签，自动验收模式下仍保留在「待确认」列等待人工看图或交互确认（若用户已在对话中明确确认视觉效果，请传入 confirmationNote 后再调用 taskboard_complete）。'
+      );
+    } else if (row.risk_level === 'high' || row.review_verdict === 'request_changes') {
+      throw new BoardError(
+        'HIGH_RISK_HUMAN_REVIEW_REQUIRED',
+        '当前任务被评估为高风险或 AI 独立复审建议修改，自动验收模式下保留在「待确认」列等待人工确认（若用户已明确确认通过，请传入 confirmationNote 后再调用 taskboard_complete）。'
       );
     } else if (row.track === 'fast' || checklist.length > 0) {
       completedSource = 'agent_auto';
@@ -3031,11 +3189,20 @@ export function uiRejectWithFeedback(db, input) {
       ? `${String(row.description || '').trimEnd()}\n\n### 需求补充说明 (${new Date(now).toISOString().slice(0, 10)})\n- ${reason}`
       : String(row.description || '');
 
+    let specSyncOutcome = null;
+    if (input.appendRuleToAgents) {
+      const ruleText = String(input.ruleText || reason).trim();
+      if (ruleText) {
+        specSyncOutcome = appendLessonToAgentsMd(String(row.workspace_path), ruleText, taskId);
+      }
+    }
+
     db.prepare(
       `UPDATE tasks
        SET status = 'pending',
            description = ?,
            plan_approved = CASE WHEN ? THEN 0 ELSE plan_approved END,
+           review_verdict = NULL,
            active_conversation_id = NULL,
            version = version + 1,
            updated_at = ?
@@ -3077,8 +3244,121 @@ export function uiRejectWithFeedback(db, input) {
       dispatchId,
       dispatchPrompt,
       dispatchAction,
+      specSyncOutcome,
     };
   });
+}
+
+const VALID_REVIEW_VERDICTS = new Set(['approve', 'request_changes', 'comment']);
+const VALID_ISSUE_SEVERITIES = new Set(['blocker', 'major', 'minor']);
+
+export function submitCodeReview(db, input) {
+  const taskId = String(input.taskId || '').trim();
+  const verdict = String(input.verdict || '').trim().toLowerCase();
+  const summary = String(input.summary || '').trim();
+
+  if (!VALID_REVIEW_VERDICTS.has(verdict)) {
+    throw new BoardError('INVALID_INPUT', '复审结论 verdict 仅支持 approve / request_changes / comment。');
+  }
+  if (!summary) {
+    throw new BoardError('INVALID_INPUT', '请填写代码复审总结（summary）。');
+  }
+
+  const issues = Array.isArray(input.issues)
+    ? input.issues
+        .filter((it) => it && typeof it === 'object' && String(it.message || '').trim())
+        .slice(0, 30)
+        .map((it) => ({
+          severity: VALID_ISSUE_SEVERITIES.has(String(it.severity || '').toLowerCase())
+            ? String(it.severity).toLowerCase()
+            : 'major',
+          file: String(it.file || '').trim(),
+          line: it.line ? Number(it.line) : undefined,
+          message: String(it.message).trim(),
+          suggestion: String(it.suggestion || '').trim(),
+        }))
+    : [];
+
+  return withTransaction(db, () => {
+    const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+    if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+
+    const now = Date.now();
+    const codeReview = {
+      verdict,
+      summary,
+      issues,
+      reviewer: String(input.reviewer || 'code-reviewer'),
+      conversationId: input.conversationId ? String(input.conversationId) : null,
+      reviewedAt: now,
+    };
+
+    const latestExec = db
+      .prepare('SELECT id, report_json FROM executions WHERE task_id = ? ORDER BY started_at DESC LIMIT 1')
+      .get(taskId);
+    if (latestExec) {
+      let reportObj = {};
+      try {
+        reportObj = latestExec.report_json ? JSON.parse(String(latestExec.report_json)) : {};
+      } catch {}
+      reportObj.codeReview = codeReview;
+      db.prepare('UPDATE executions SET report_json = ? WHERE id = ?').run(JSON.stringify(reportObj), latestExec.id);
+    }
+
+    const nextRisk = verdict === 'request_changes' ? 'high' : row.risk_level || null;
+    db.prepare(
+      `UPDATE tasks
+       SET review_verdict = ?,
+           risk_level = ?,
+           version = version + 1,
+           updated_at = ?
+       WHERE id = ?`
+    ).run(verdict, nextRisk, now, taskId);
+
+    const verdictLabel =
+      verdict === 'approve' ? '通过' : verdict === 'request_changes' ? '建议修改' : '补充意见';
+    const issueCountText = issues.length > 0 ? `（指出 ${issues.length} 个问题）` : '';
+    db.prepare(
+      `INSERT INTO comments (id, task_id, author, conversation_id, body, delivered, created_at)
+       VALUES (?, ?, 'agent', ?, ?, 1, ?)`
+    ).run(
+      makeShortId('c'),
+      taskId,
+      input.conversationId || null,
+      `【AI 独立复审：${verdictLabel}${issueCountText}】${summary}`,
+      now
+    );
+
+    return {
+      task: getTaskDetail(db, taskId),
+      codeReview,
+    };
+  });
+}
+
+export function enqueueCodeReviewDispatch(db, taskId) {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(String(taskId || '').trim());
+  if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+
+  const ws = String(row.workspace_path || '');
+  const specHint = row.spec_path ? `（关联项目规范：${row.spec_path}）` : '';
+  const dispatchPrompt =
+    `请调用 \`invoke_subagent\` 委派给独立只读子代理 \`code-reviewer\` 对任务 ${row.id}（「${row.title}」，项目目录：${ws}${specHint}）进行代码复审：` +
+    `让子代理严格保持源码只读，调用 \`taskboard_get("${row.id}")\` 阅读改动摘要与规范，审阅实际 Git Diff（检查越界改动、异常/边界处理、架构规范与测试覆盖），最后调用 \`taskboard_submit_review\` 提交结构化复审结论。`;
+
+  const now = Date.now();
+  const res = db
+    .prepare(
+      `INSERT INTO dispatch_queue (action, task_id, workspace_path, target_conversation_id, prompt, status, created_at, updated_at)
+       VALUES ('new_conversation', ?, ?, NULL, ?, 'pending', ?, ?)`
+    )
+    .run(row.id, ws, dispatchPrompt, now, now);
+
+  return {
+    queueId: Number(res.lastInsertRowid),
+    action: 'new_conversation',
+    dispatchPrompt,
+  };
 }
 
 function uiCompleteTaskIdsSequentially(db, taskIds, opts = {}, extraOptions = {}) {
@@ -3532,8 +3812,10 @@ export function enqueueTaskDispatch(
       : targetConversationId || row.target_conversation_id || null;
   const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? rawTarget : null;
   const effectiveAction = effectiveTarget ? 'send_message' : 'new_conversation';
+  const projectConfig = loadProjectConfig(String(row.workspace_path || ''));
+  const uiPrompt = projectConfig.uiVerification.prompt || prefs.uiVerificationPrompt || '';
   const dispatchPrompt =
-    customPrompt || buildTaskDispatchPrompt(row, extraContext, { uiVerificationPrompt: prefs.uiVerificationPrompt });
+    customPrompt || buildTaskDispatchPrompt(row, extraContext, { uiVerificationPrompt: uiPrompt });
 
   const now = Date.now();
   const res = db

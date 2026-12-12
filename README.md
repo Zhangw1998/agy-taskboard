@@ -9,7 +9,11 @@
 - **内置 `markdown-it` 渲染与外部 Markdown 扩展**：离线内嵌 `markdown-it` 引擎渲染需求、方案、Spec 与执行报告（支持任务列表、表格、Diff 语法高亮），并在数据目录提供 `md-extensions/` 与 `window.TaskboardMarkdown` 扩展钩子。
 - **动态模型发现与思考强度联动**：运行时通过 `agy models` 与会话历史自动发现当前环境可用模型，并按模型动态适配思考强度（`auto` / `low` / `medium` / `high` / `xhigh` / `max`）；未指定时自动跟随当前会话。
 - **Git Worktree 隔离、持久化 Diff 归档与文件折叠审阅**：每个任务可在独立 `.worktrees/<taskId>` 分支目录并行开发，配合 `PreToolUse` 目录保护与 `Stop` 提交提醒；提交报告与合并分支时自动持久化归档 `.patch` 快照，即使分支清理后仍可通过摘要优先的文件折叠面板回看完整代码 Diff。
-- **受控的 Agent 验收、UI 分流与方案批准闭环**：提供 `taskboard_approve_plan` 与 `taskboard_complete` 正式工具，内置 3 档验收策略（`ui_only` / `chat_confirmed` / `auto_on_pass`）、`auto_on_pass` 下常规任务自动完结而 UI 任务停留 `review` 人工看图验收、Worktree 自动合并安全边界（冲突自动退回待确认并标记人工处理）、完结来源审计角标与一键撤回。
+- **受控的 Agent 验收、机器质量门禁与独立 AI 代码复审**：
+  - 支持项目级 `.taskboard.json` 配置 `qualityGates`，提交报告时由插件后端在 Worktree 内真实执行检查命令并记录退出码与耗时，必需门禁失败将阻断自动完结；
+  - 自动对 Diff 做毫秒级静态红线扫描与风险分级（低 / 中 / 高风险），并在卡片表面与「报告与 Diff」页置顶展示；
+  - 内置独立只读 `code-reviewer` 子代理与 `taskboard_submit_review` 工具，支持一键（或提交报告后自动）发起全新上下文代码复审；退回修改时支持一键将质量/架构意见沉淀写入项目 `AGENTS.md`。
+- **GitHub 一键安装与插件内置自动更新**：通过 `install.sh` 一行命令从 GitHub 安装为可快进升级的插件目录，看板内置 24 小时后台静默检查更新与一键安全更新（自动保留本地数据库与 `rules/AGENTS.local.md`）。
 - **UI 验证截图与视觉 Diff 画廊**：带 `UI` 标签的任务自动归档验证截图与视觉对比图，在详情页「报告与 Diff」标签按「视觉对比 / Diff」与「界面截图 / 预览」分组预览并支持灯箱放大。
 
 ## 环境要求
@@ -18,7 +22,17 @@
 - **Node.js** `>= 22`（优先使用内置 `node:sqlite`，缺失时自动回退至本机 `sqlite3` CLI）
 - **Git**（可选；非 Git 仓库或无初始提交的目录会自动降级为项目原目录直连模式）
 
-## 安装与更新
+## 安装与自动更新
+
+### 方式 1：GitHub 一行命令安装（推荐，天然支持一键更新）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Zhangw1998/agy-taskboard/main/install.sh | bash
+```
+
+安装完成后，看板会自动在后台每 24 小时检查一次 GitHub 新版本；也可在「设置 → 备份、更新与目录维护」中点击 **检查更新 / 立即更新**（更新过程严格保留本地任务数据库与 `rules/AGENTS.local.md`）。
+
+### 方式 2：手动克隆安装
 
 ```bash
 git clone https://github.com/Zhangw1998/agy-taskboard.git
@@ -32,11 +46,35 @@ agy plugin install ./agy-taskboard
 - `/spec`：梳理项目结构生成/更新 `AGENTS.md`，或将 Spec 文档拆解为带前置依赖的任务序列
 - `/triage-and-plan`：对 `backlog` 缺陷任务做只读根因定位与验收项补充
 
-## 个性化与团队流程定制
+## 项目级配置（`.taskboard.json`）与个性化定制
 
-插件默认保持框架无关与项目通用，如需叠加个人或团队专属研发门禁，支持两种无侵入方式：
+插件默认保持框架无关与项目通用，如需为特定项目配置机器质量门禁或自定义 UI 对比方案，只需在**该项目根目录**放置可选的 `.taskboard.json`（可随代码提交给团队共享）：
 
-1. **看板设置页配置（推荐）**：在「设置 → Spec 与模型规则」中填写 **UI 任务附加验收指令**（例如指定 Playwright、Storybook、Roborazzi 或自定义截图对比脚本，支持 `{specPath}` 占位符），留空则按各项目自身 `AGENTS.md` 通用执行。
+```json
+{
+  "defaultIsolation": "worktree",
+  "defaultTrack": "fast",
+  "qualityGates": [
+    { "id": "lint", "name": "Lint", "command": "npm run lint", "timeoutSec": 120, "required": true },
+    { "id": "test", "name": "Unit Tests", "command": "npm test", "timeoutSec": 180, "required": true }
+  ],
+  "uiVerification": {
+    "prompt": "运行项目 UI 回归命令，并将对比图与页面截图按 \"说明::路径\" 写入 artifacts。",
+    "artifactGroups": [
+      { "key": "heatmap", "icon": "🔍", "title": "视觉对比 / Diff" },
+      { "key": "device", "icon": "🖼️", "title": "界面截图 / 预览" }
+    ]
+  },
+  "diffRisk": {
+    "maxFiles": 12,
+    "maxChangedLines": 500,
+    "highRiskPaths": ["migrations/", "auth/", "schema", "package.json"]
+  }
+}
+```
+
+此外还支持两种全局定制方式：
+1. **看板设置页配置**：在「设置 → Spec 与模型规则」中填写全局 **UI 任务附加验收指令**，或开启「提交报告后自动派发 AI 独立复审」。
 2. **本地规则覆盖**：在插件目录创建 `rules/AGENTS.local.md`（已加入 `.gitignore`，不会污染开源仓库）补充个人专属约束。
 
 ## 主要 MCP 工具
@@ -49,8 +87,9 @@ agy plugin install ./agy-taskboard
 | `taskboard_claim` | 认领任务、加载规范上下文并按需准备 Git Worktree |
 | `taskboard_submit_plan` / `taskboard_approve_plan` | 提交结构化修改方案 / 按策略代为批准方案 |
 | `taskboard_checklist` | 管理与勾选验收清单（Agent 勾选必填验证证据） |
-| `taskboard_submit_report` | 提交执行报告、归档 UI 截图/对比图并进入待验收 |
-| `taskboard_complete` | 按策略校验报告与 100% 清单后正式完结并可选合并分支/写入 `AGENTS.md` |
+| `taskboard_submit_report` | 提交执行报告、自动执行 `.taskboard.json` 质量门禁与 Diff 红线扫描、归档截图并进入待确认 |
+| `taskboard_submit_review` | 由独立只读 `code-reviewer` 子代理提交结构化代码复审结论与问题列表 |
+| `taskboard_complete` | 按策略校验报告、机器质量门禁与 100% 清单后正式完结并可选合并分支/写入 `AGENTS.md` |
 | `taskboard_flag_human` | 标记或解除「需人工协助」并记录留言 |
 
 ## 目录结构

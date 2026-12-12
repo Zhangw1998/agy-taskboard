@@ -1425,6 +1425,13 @@
       font-weight: 500;
     }
 
+    .tag-danger {
+      background: var(--ag-danger-bg);
+      color: var(--ag-danger-fg);
+      border-color: transparent;
+      font-weight: 500;
+    }
+
     .tag-purple {
       background: var(--ag-purple-bg);
       color: var(--ag-purple-fg);
@@ -3821,6 +3828,9 @@
           </svg>
           <span id="liveSyncDot" class="live-sync-dot"></span>
         </button>
+        <button id="topbarUpdateBtn" type="button" class="btn btn-xs btn-outline hidden" title="发现 GitHub 新版本，点击前往更新" style="color:var(--ag-info-fg);border-color:var(--ag-info-fg);">
+          ↑ 有新版本
+        </button>
         <button id="openSettingsBtn" type="button" class="btn btn-icon" title="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
@@ -4072,8 +4082,11 @@
           agentCompletePolicy: 'chat_confirmed',
           allowAgentMergeWorktree: false,
           uiVerificationPrompt: '',
+          enableAutoCodeReview: false,
+          autoCheckUpdates: true,
           autoCaptureSessions: false,
         },
+        updateStatus: null,
         dataDir: '',
         lastDigest: '',
         lastProjectOptionsSig: '',
@@ -5065,6 +5078,15 @@
         document.getElementById('headerBoardControls').classList.toggle('hidden', inSettings);
         document.getElementById('headerSettingsControls').classList.toggle('hidden', !inSettings);
         document.getElementById('headerRightControls').classList.toggle('hidden', inSettings);
+        const updBtn = document.getElementById('topbarUpdateBtn');
+        if (updBtn) {
+          const hasUpd = Boolean(state.updateStatus?.hasUpdate);
+          updBtn.classList.toggle('hidden', !hasUpd);
+          if (hasUpd) {
+            const ver = state.updateStatus?.latestVersion ? `v${state.updateStatus.latestVersion}` : '新版本';
+            updBtn.textContent = `↑ ${ver}`;
+          }
+        }
 
         const sel = document.getElementById('projectSelect');
         const validPaths = new Set(state.projects.map((p) => p.path));
@@ -5759,8 +5781,34 @@
         const specShort = t.specPath ? t.specPath.split('/').pop() : '';
         const hasCustomSpec = Boolean(specShort && specShort.toLowerCase() !== 'agents.md');
         const showPinnedModel = state.preferences?.showModelOnCards !== false && !t.isAutoModel;
+        const isReviewDeliverable = t.status === 'review' && !awaitingPlan;
+        const gatePill =
+          t.qualityGateStatus === 'failed'
+            ? `<span class="tag tag-danger" title="项目机器质量门禁未通过">✕ 门禁失败</span>`
+            : isReviewDeliverable && t.qualityGateStatus === 'passed'
+              ? `<span class="tag tag-success" title="项目机器质量门禁全部通过">✓ 门禁通过</span>`
+              : '';
+        const riskPill =
+          isReviewDeliverable && t.riskLevel === 'high'
+            ? `<span class="tag tag-danger" title="高风险改动，建议重点审阅 Diff">高风险</span>`
+            : isReviewDeliverable && t.riskLevel === 'medium'
+              ? `<span class="tag tag-warn" title="中风险改动">中风险</span>`
+              : isReviewDeliverable && t.riskLevel === 'low'
+                ? `<span class="tag tag-success" title="低风险小改动">低风险</span>`
+                : '';
+        const reviewVerdictPill =
+          t.reviewVerdict === 'approve'
+            ? `<span class="tag tag-success" title="独立只读 AI 复审通过">AI复审通过</span>`
+            : t.reviewVerdict === 'request_changes'
+              ? `<span class="tag tag-danger" title="独立只读 AI 复审建议修改">AI建议修改</span>`
+              : t.reviewVerdict === 'comment'
+                ? `<span class="tag tag-info" title="独立只读 AI 复审有补充意见">AI有建议</span>`
+                : '';
         const quietPills = [
           t.waitingHuman && prioText ? `<span class="prio-badge ${prioClass}">${prioText}</span>` : '',
+          gatePill,
+          riskPill,
+          reviewVerdictPill,
           t.tags && t.tags.length > 0 ? renderDomainTagsHtml(t.tags, { maxVisible: 2 }) : '',
           showPinnedModel ? renderModelPillHtml(t) : '',
           t.status === 'done' ? renderCompletedSourceBadgeHtml(t) : '',
@@ -7058,6 +7106,7 @@
           `;
         } else if (t.status === 'review') {
           footerWorkflowHtml = `
+            <button type="button" class="btn btn-outline btn-md" id="btnRunCodeReview" title="派发独立只读 code-reviewer 子代理审阅当前代码 Diff">AI 独立复审</button>
             <button type="button" class="btn btn-outline btn-md" id="btnRejectCode">退回修改</button>
             ${hasActiveWt ? '<button type="button" class="btn btn-outline btn-md" id="btnCompleteNoMerge">标记完成（不合并）</button>' : ''}
             <button type="button" class="btn btn-primary btn-md" id="btnCompleteMerge">${hasActiveWt ? '合并分支并完成' : '确认完成验收'}</button>
@@ -7437,19 +7486,32 @@
             </div>
           `;
 
+          const projGroups = Array.isArray(t.projectConfig?.artifactGroups) ? t.projectConfig.artifactGroups : [];
+          const heatmapGroupCfg = projGroups.find((g) => g.key === 'heatmap') || {
+            key: 'heatmap',
+            icon: '🔍',
+            title: '视觉对比 / Diff',
+            emptyHint: '暂无视觉对比图',
+          };
+          const deviceGroupCfg = projGroups.find((g) => g.key === 'device') || {
+            key: 'device',
+            icon: '🖼️',
+            title: '界面截图 / 预览',
+            emptyHint: '暂无界面截图',
+          };
           const artifactGroupDefs = [
             {
               key: 'heatmap',
-              icon: '🔍',
-              title: '视觉对比 / Diff',
-              emptyHint: '暂无视觉对比图',
+              icon: heatmapGroupCfg.icon || '🔍',
+              title: heatmapGroupCfg.title || '视觉对比 / Diff',
+              emptyHint: heatmapGroupCfg.emptyHint || '暂无视觉对比图',
               items: heatmapImages,
             },
             {
               key: 'device',
-              icon: '🖼️',
-              title: '界面截图 / 预览',
-              emptyHint: '暂无界面截图',
+              icon: deviceGroupCfg.icon || '🖼️',
+              title: deviceGroupCfg.title || '界面截图 / 预览',
+              emptyHint: deviceGroupCfg.emptyHint || '暂无界面截图',
               items: deviceImages,
             },
           ];
@@ -7523,8 +7585,130 @@
                  </div>`
               : '';
 
+          const qg = report?.qualityGates;
+          const dr = report?.diffRisk;
+          const cr = report?.codeReview;
+
+          const qualityGatesHtml =
+            qg?.ran && Array.isArray(qg.results) && qg.results.length > 0
+              ? `<div class="section-card">
+                   <div class="section-card-head">
+                     <div class="section-card-title">
+                       <span class="section-accent-bar ${qg.requiredPassed ? 'accent-green' : 'accent-amber'}"></span>
+                       <span>机器质量门禁（真实执行结果）</span>
+                       <span class="tag ${qg.requiredPassed ? 'tag-success' : 'tag-danger'}">${qg.requiredPassed ? '全部通过' : '门禁失败'}</span>
+                     </div>
+                     <span style="font-size:12px;color:var(--ag-text-tertiary);">${qg.results.length} 项检查</span>
+                   </div>
+                   <div class="section-card-body" style="display:flex;flex-direction:column;gap:8px;">
+                     ${qg.results
+                       .map(
+                         (r) => `
+                       <div style="border:1px solid var(--ag-border-secondary);border-radius:8px;padding:9px 12px;background:var(--ag-bg-secondary);">
+                         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                           <div style="display:flex;align-items:center;gap:8px;">
+                             <span class="tag ${r.passed ? 'tag-success' : 'tag-danger'}">${r.passed ? '✓ PASS' : `✕ FAIL (${r.exitCode})`}</span>
+                             <strong style="font-size:13px;">${esc(r.name)}</strong>
+                             <code class="mono-id" style="font-size:11.5px;color:var(--ag-text-tertiary);">${esc(r.command)}</code>
+                           </div>
+                           <span style="font-size:12px;color:var(--ag-text-tertiary);">${(Number(r.durationMs || 0) / 1000).toFixed(1)}s${r.required ? '' : ' · 可选'}</span>
+                         </div>
+                         ${!r.passed && r.output ? `<div class="pre-block" style="margin-top:8px;max-height:180px;overflow:auto;font-size:11.5px;">${esc(r.output)}</div>` : ''}
+                       </div>`
+                       )
+                       .join('')}
+                   </div>
+                 </div>`
+              : '';
+
+          const diffRiskHtml =
+            dr && (dr.reasons?.length > 0 || dr.findings?.length > 0 || dr.filesCount > 0)
+              ? `<div class="section-card">
+                   <div class="section-card-head">
+                     <div class="section-card-title">
+                       <span class="section-accent-bar ${dr.level === 'high' ? 'accent-amber' : 'accent-blue'}"></span>
+                       <span>Diff 风险分级与静态红线扫描</span>
+                       <span class="tag ${dr.level === 'high' ? 'tag-danger' : dr.level === 'medium' ? 'tag-warn' : 'tag-success'}">${dr.level === 'high' ? '高风险' : dr.level === 'medium' ? '中风险' : '低风险'}</span>
+                     </div>
+                     <span class="mono-id" style="font-size:12px;color:var(--ag-text-secondary);">${dr.filesCount} 文件 · +${dr.additions} / -${dr.deletions}</span>
+                   </div>
+                   <div class="section-card-body" style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
+                     ${
+                       dr.reasons?.length
+                         ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">${dr.reasons.map((rs) => `<span class="tag tag-warn">${esc(rs)}</span>`).join('')}</div>`
+                         : '<div style="color:var(--ag-text-secondary);">未命中高风险文件或变更规模红线。</div>'
+                     }
+                     ${
+                       dr.findings?.length
+                         ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                              ${dr.findings
+                                .map(
+                                  (f) => `
+                                <div style="padding:7px 10px;border-radius:6px;border:1px solid var(--ag-border-secondary);background:var(--ag-bg-secondary);display:flex;flex-direction:column;gap:3px;">
+                                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <span class="tag ${f.severity === 'major' ? 'tag-danger' : 'tag-warn'}">${esc(f.label)}</span>
+                                    <span class="mono-id" style="font-size:11.5px;color:var(--ag-text-secondary);">${esc(f.file)}</span>
+                                  </div>
+                                  <code style="font-size:11.5px;color:var(--ag-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(f.snippet)}</code>
+                                </div>`
+                                )
+                                .join('')}
+                            </div>`
+                         : ''
+                     }
+                   </div>
+                 </div>`
+              : '';
+
+          const codeReviewHtml =
+            cr || t.status === 'review'
+              ? `<div class="section-card">
+                   <div class="section-card-head">
+                     <div class="section-card-title">
+                       <span class="section-accent-bar ${cr?.verdict === 'request_changes' ? 'accent-amber' : 'accent-purple'}"></span>
+                       <span>独立只读 AI 代码复审</span>
+                       ${
+                         cr
+                           ? `<span class="tag ${cr.verdict === 'approve' ? 'tag-success' : cr.verdict === 'request_changes' ? 'tag-danger' : 'tag-info'}">${cr.verdict === 'approve' ? '复审通过' : cr.verdict === 'request_changes' ? '建议修改' : '补充意见'}</span>`
+                           : '<span class="tag">尚未复审</span>'
+                       }
+                     </div>
+                     <button type="button" class="btn btn-xs btn-outline" id="btnRunCodeReviewInline">${cr ? '重新 AI 复审' : '发起 AI 独立复审'}</button>
+                   </div>
+                   <div class="section-card-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+                     ${
+                       cr
+                         ? `<div class="md-view">${renderMarkdownSafe(cr.summary)}</div>
+                            ${
+                              Array.isArray(cr.issues) && cr.issues.length > 0
+                                ? `<div style="display:flex;flex-direction:column;gap:6px;">
+                                     ${cr.issues
+                                       .map(
+                                         (iss) => `
+                                       <div style="padding:8px 11px;border-radius:7px;border:1px solid var(--ag-border-secondary);background:var(--ag-bg-secondary);display:flex;flex-direction:column;gap:4px;">
+                                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                           <span class="tag ${iss.severity === 'blocker' ? 'tag-danger' : iss.severity === 'major' ? 'tag-warn' : 'tag-info'}">${esc(iss.severity || 'major')}</span>
+                                           ${iss.file ? `<span class="mono-id" style="font-size:11.5px;color:var(--ag-text-secondary);">${esc(iss.file)}${iss.line ? `:${iss.line}` : ''}</span>` : ''}
+                                         </div>
+                                         <div style="color:var(--ag-text-primary);">${esc(iss.message)}</div>
+                                         ${iss.suggestion ? `<div style="font-size:12px;color:var(--ag-info-fg);">建议：${esc(iss.suggestion)}</div>` : ''}
+                                       </div>`
+                                       )
+                                       .join('')}
+                                   </div>`
+                                : '<div style="font-size:12.5px;color:var(--ag-success-fg);">独立复审未发现阻断性代码问题。</div>'
+                            }`
+                         : '<div style="color:var(--ag-text-tertiary);">点击右上角「发起 AI 独立复审」，将派发全新只读上下文的 <code>code-reviewer</code> 子代理审阅实际 Diff 并给出排雷建议。</div>'
+                     }
+                   </div>
+                 </div>`
+              : '';
+
           contentHtml = `
             <div class="detail-single-body">
+              ${qualityGatesHtml}
+              ${diffRiskHtml}
+              ${codeReviewHtml}
               ${
                 report
                   ? `<div class="section-card">
@@ -7536,6 +7720,16 @@
                          <span style="font-size:12.5px;color:var(--ag-text-secondary);">${execModelNote}</span>
                        </div>
                        <div class="section-card-body" style="display:flex;flex-direction:column;gap:12px;">
+                         ${
+                           Array.isArray(report.howToVerify) && report.howToVerify.length > 0
+                             ? `<div style="padding:10px 13px;border-radius:8px;background:var(--ag-info-bg);border:1px solid var(--ag-border-secondary);">
+                                  <div style="font-weight:600;font-size:13px;color:var(--ag-info-fg);margin-bottom:5px;">人工快速验收指引</div>
+                                  <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:13px;">
+                                    ${report.howToVerify.map((step) => `<li>${esc(step)}</li>`).join('')}
+                                  </ol>
+                                </div>`
+                             : ''
+                         }
                          <div>
                            <div style="font-weight:600;font-size:13.5px;margin-bottom:6px;">改动与调用链说明</div>
                            <div class="md-view">${renderMarkdownSafe(report.summary)}</div>
@@ -8227,6 +8421,16 @@
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
+                    <strong>提交报告后自动派发 AI 独立复审</strong>
+                    <span>开启后，任务进入「待确认」列时自动拉起全新只读 <code>code-reviewer</code> 子代理审阅 Diff 并给出排雷建议</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" data-pref-toggle="enableAutoCodeReview" ${p.enableAutoCodeReview ? 'checked' : ''} />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
                     <strong>自动将新对话记录到看板</strong>
                     <span>开启后，日常直接发起的对话也会自动生成任务记录</span>
                   </div>
@@ -8392,12 +8596,45 @@
             </div>
           `;
         } else if (state.settingsTab === 'data') {
+          const upd = state.updateStatus || {};
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.10.0';
+          const shaText = upd.currentSha ? ` (${upd.currentSha})` : '';
+          const modeLabel = upd.installMode === 'git' ? 'Git 仓库模式' : '目录安装模式';
+          const statusLine = upd.error
+            ? `上次检查失败：${upd.error}`
+            : upd.hasUpdate
+              ? `发现新版本：v${upd.latestVersion || ''}${upd.latestSha ? ` (${upd.latestSha})` : ''}`
+              : upd.checkedAt
+                ? `当前已是最新版本（上次检查：${fmtTime(upd.checkedAt)}）`
+                : '点击右侧按钮从 GitHub 检查最新版本';
           box.innerHTML = `
             <div class="settings-pane">
               <div class="section-header">
                 <div>
-                  <h2>备份与目录维护</h2>
+                  <h2>备份、更新与目录维护</h2>
                   <p>数据存储位置：<span class="mono-id">${esc(state.dataDir)}</span></p>
+                </div>
+              </div>
+              <div class="setting-group" style="margin-bottom:14px;">
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>插件版本与 GitHub 更新 <span class="tag ${upd.hasUpdate ? 'tag-info' : 'tag-success'}" style="margin-left:6px;">${esc(curVer)}${esc(shaText)}</span></strong>
+                    <span>${esc(modeLabel)} · ${esc(statusLine)}</span>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline" id="btnCheckUpdate">检查更新</button>
+                    <button type="button" class="btn ${upd.hasUpdate ? 'btn-primary' : 'btn-outline'}" id="btnApplyUpdate">${upd.hasUpdate ? '立即更新' : '强制拉取更新'}</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>自动检查 GitHub 新版本</strong>
+                    <span>每 24 小时后台静默检查一次新版本（离线自动跳过，绝不修改本地数据库与 AGENTS.local.md）</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" data-pref-toggle="autoCheckUpdates" ${p.autoCheckUpdates !== false ? 'checked' : ''} />
+                    <span class="slider"></span>
+                  </label>
                 </div>
               </div>
               <div class="setting-group">
@@ -8583,6 +8820,7 @@
           state.templates = data.templates || [];
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
+          if (data.updateStatus) state.updateStatus = data.updateStatus;
           state.layout = ['overview', 'kanban', 'list'].includes(state.preferences.defaultLayout)
             ? state.preferences.defaultLayout
             : 'overview';
@@ -8809,6 +9047,14 @@
       document.getElementById('refreshBtn').addEventListener('click', () => refreshSnapshot(true));
       document.getElementById('openSettingsBtn').addEventListener('click', () => {
         state.view = 'settings';
+        renderBoardOrSettings(false);
+      });
+      document.getElementById('topbarUpdateBtn')?.addEventListener('click', () => {
+        state.view = 'settings';
+        state.settingsTab = 'data';
+        document.querySelectorAll('#settingsNav button[data-tab]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === 'data');
+        });
         renderBoardOrSettings(false);
       });
       document.getElementById('backToBoardBtn').addEventListener('click', () => {
@@ -9691,6 +9937,46 @@
           showToast(val ? 'UI 验收指令已保存' : '已恢复通用默认 UI 验收指令');
           return;
         }
+        if (e.target.id === 'btnCheckUpdate') {
+          const btn = e.target;
+          btn.disabled = true;
+          btn.textContent = '检查中…';
+          try {
+            const res = await callUiAction('check_update', { force: true });
+            state.updateStatus = res.updateStatus || state.updateStatus;
+            renderHeader();
+            renderSettingsPane();
+            showToast(
+              state.updateStatus?.error
+                ? state.updateStatus.error
+                : state.updateStatus?.hasUpdate
+                  ? `发现新版本 v${state.updateStatus.latestVersion}`
+                  : '当前已是最新版本'
+            );
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '检查更新';
+            showToast(err.message);
+          }
+          return;
+        }
+        if (e.target.id === 'btnApplyUpdate') {
+          const btn = e.target;
+          btn.disabled = true;
+          btn.textContent = '更新中…';
+          try {
+            const res = await callUiAction('apply_update', {});
+            if (res.updateStatus) state.updateStatus = res.updateStatus;
+            renderHeader();
+            renderSettingsPane();
+            showToast(res.message || '插件已更新，请重载面板生效');
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '立即更新';
+            showToast(err.message);
+          }
+          return;
+        }
         if (e.target.id === 'btnExportBackup') {
           const res = await callUiAction('export_backup', {});
           const blob = new Blob([JSON.stringify(res.backup, null, 2)], { type: 'application/json' });
@@ -10183,6 +10469,7 @@
                 { key: 'wakeAgent', label: '立即唤醒 / 拉起会话执行修改', checked: true },
                 { key: 'forceNewConversation', label: '新开独立会话（不复用旧会话）', checked: false },
                 { key: 'syncToDescription', label: '同步追加至任务需求说明（并提醒维护 Spec）', checked: true },
+                { key: 'appendRuleToAgents', label: '将本次质量/架构意见沉淀写入项目 AGENTS.md', checked: false },
               ],
               confirmText: isPlanRevise ? '提交修改意见' : '退回修改',
             });
@@ -10191,12 +10478,14 @@
             const wakeAgent = dlg.options.wakeAgent !== false;
             const forceNewConversation = Boolean(dlg.options.forceNewConversation);
             const syncToDescription = dlg.options.syncToDescription !== false;
+            const appendRuleToAgents = Boolean(dlg.options.appendRuleToAgents);
             const res = await callUiAction('reject_review', {
               taskId,
               reason,
               wakeAgent,
               forceNewConversation,
               syncToDescription,
+              appendRuleToAgents,
             });
             state.activeTask = res.task;
             if (wakeAgent && res.dispatchAction === 'new_conversation' && res.dispatchPrompt) {
@@ -10204,7 +10493,25 @@
             }
             renderDetailModal(true);
             await refreshSnapshot(true);
-            showToast(wakeAgent ? '修改意见已发送并触发继续执行' : '已退回待处理并保存修改意见');
+            const ruleMsg = res.specSyncOutcome?.updated ? '，并已沉淀至 AGENTS.md' : '';
+            showToast((wakeAgent ? '修改意见已发送并触发继续执行' : '已退回待处理并保存修改意见') + ruleMsg);
+          } else if (e.target.id === 'btnRunCodeReview' || e.target.id === 'btnRunCodeReviewInline') {
+            const btn = e.target;
+            const prevText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = '派发复审中…';
+            try {
+              const enq = await callUiAction('dispatch_code_review', { taskId });
+              if (enq.dispatchPrompt) {
+                await launchBackgroundConversation(enq.dispatchPrompt);
+              }
+              showToast(`已派发独立只读 AI 复审：${taskId}`);
+            } catch (err) {
+              showToast(err.message);
+            } finally {
+              btn.disabled = false;
+              btn.textContent = prevText;
+            }
           } else if (e.target.id === 'btnAppendReportLesson') {
             const lessonText = String(state.activeTask?.executions?.[0]?.report?.lessonsLearned || state.activeTask?.lessonsNote || '').trim();
             if (!lessonText) return showToast('当前没有可写入的经验内容');
