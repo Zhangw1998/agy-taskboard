@@ -1,3 +1,5 @@
+import { consolidateFeatureRows } from './feature-migration.mjs';
+import { restoreFeatures } from './features.mjs';
 import { acceptanceDetail, assertCompletion, beforeChecks, collectProof, coordinate, startCycle } from './acceptance.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -416,7 +418,9 @@ export function getBoardDigest(db) {
     .prepare("SELECT COALESCE(MAX(updated_at), 0) AS max_ts FROM board_settings WHERE key = 'tagCatalog'")
     .get();
 
+  const features = db.prepare('SELECT COUNT(*) AS n, SUM(version) AS v FROM feature_records').get();
   const digest = [
+    `${features.n}:${features.v || 0}`,
     `${taskStat?.cnt || 0}:${taskStat?.max_ts || 0}:${taskStat?.sum_ver || 0}`,
     `${bindStat?.cnt || 0}:${bindStat?.max_ts || 0}`,
     `${commentStat?.cnt || 0}:${commentStat?.max_ts || 0}`,
@@ -1347,7 +1351,7 @@ function syncDependencies(db, taskId, workspacePath, blockedBy) {
   }
 }
 
-export function createTask(db, input) {
+export function createTask(db, input, inventoryRef = null) {
   const prefs = getPreferences(db);
   let tpl = null;
   if (input.templateId) {
@@ -1477,8 +1481,8 @@ export function createTask(db, input) {
       `INSERT INTO tasks (
         id, workspace_path, module, title, description, prompt, spec_path, track, model_tier, model_name, reasoning_effort, status, priority,
         isolation_mode, branch_name, dod_json, tags_json, target_conversation_id, cron_expr, cron_policy,
-        external_source_id, external_key, remote_status, version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+        external_source_id, external_key, remote_status, inventory_ref, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
     ).run(
       taskId,
       workspacePath,
@@ -1503,6 +1507,7 @@ export function createTask(db, input) {
       externalSource || null,
       externalKey || null,
       input.remoteStatus ? String(input.remoteStatus) : null,
+      inventoryRef,
       now,
       now
     );
@@ -1529,7 +1534,7 @@ export function listOverviewTasks(db, filter = {}) {
   }
   const rows = db.prepare(`
     SELECT t.id, t.workspace_path, t.title, t.module, t.status, t.priority, t.tags_json,
-           t.spec_path, t.plan_approved, length(t.plan_markdown) > 0 AS has_plan,
+           t.inventory_ref, t.spec_path, t.plan_approved, length(t.plan_markdown) > 0 AS has_plan,
            t.created_at, t.updated_at, t.version, t.model_name, t.waiting_human,
            substr(t.waiting_reason,1,200) AS reason, t.external_source_id, t.external_key,
            t.quality_gate_status, t.review_verdict, t.active_conversation_id IS NOT NULL AS assigned,
@@ -1564,7 +1569,7 @@ export function listOverviewTasks(db, filter = {}) {
       createdAt: r.created_at, updatedAt: r.updated_at, awaitingPlanApproval,
       waitingHuman, waitingReason: waitingHuman ? r.reason : null, needsAttention, needsRetest,
       dependenciesMet: !blockedBy.length, dependencyIds: blockedBy.map(d => d.id),
-      externalSourceId: r.external_source_id, externalKey: r.external_key, externalBug,
+      externalSourceId: r.external_source_id, externalKey: r.external_key, externalBug, inventoryRef: r.inventory_ref,
       newModule: names.has('新模块'), unavailable: names.has('功能不可用'),
       batchReviewEligible: r.status === 'review' && !needsAttention && !blockedBy.length &&
         !needsRetest && !failedCheck && !names.has('功能不可用') && !names.has('待验证') &&
@@ -3743,7 +3748,8 @@ export function deleteTemplate(db, templateId) {
 
 export function exportFullBackup(db) {
   return {
-    schema: 'taskboard-backup-v7',
+    schema: 'taskboard-backup-v9',
+    features: db.prepare('SELECT * FROM feature_records').all(),
     exportedAt: Date.now(),
     preferences: getPreferences(db),
     tagCatalog: getTagCatalog(db),
@@ -3767,6 +3773,7 @@ export function importFullBackup(db, payload, options = {}) {
   if (options.previewOnly) {
     return {
       previewOnly: true,
+      featureCount: Array.isArray(payload.features) ? consolidateFeatureRows(payload.features).length : 0,
       total: payload.tasks.length,
       newCount: toInsert.length,
       overwriteCount: toUpdate.length,
@@ -3868,6 +3875,13 @@ export function importFullBackup(db, payload, options = {}) {
           .run(open.length ? 1 : 0, open.map(r => r.reason).join('；') || null, saved.task_id);
       }
       db.prepare('INSERT OR REPLACE INTO task_acceptance(task_id, data) VALUES (?, ?)').run(saved.task_id, JSON.stringify(record));
+    }
+    const restoredIds = restoreFeatures(db, Array.isArray(payload.features) ? payload.features : []);
+    const restoreInventory = db.prepare('UPDATE tasks SET inventory_ref=? WHERE id=? AND workspace_path=?');
+    for (const t of payload.tasks) {
+      if (!t?.id || !t.workspace_path || !t.title || typeof t.inventory_ref !== 'string') continue;
+      const restoredId = t.inventory_ref.startsWith('feature:') && restoredIds.get(t.inventory_ref.slice(8));
+      restoreInventory.run(restoredId ? 'feature:' + restoredId : t.inventory_ref, t.id, t.workspace_path);
     }
     return {
       previewOnly: false,

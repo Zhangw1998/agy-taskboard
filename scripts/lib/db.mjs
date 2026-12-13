@@ -1,3 +1,4 @@
+import { consolidateFeatureRows } from './feature-migration.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -57,7 +58,7 @@ class SqliteCliFallback {
   exec(sql) {
     const trimmed = sql.trim().toUpperCase();
     if (
-      trimmed.startsWith('BEGIN') ||
+      (trimmed.startsWith('BEGIN') && !trimmed.includes(';')) ||
       trimmed === 'COMMIT' ||
       trimmed === 'ROLLBACK' ||
       trimmed.startsWith('SAVEPOINT ') ||
@@ -878,6 +879,10 @@ function ensureMigrationsAndSeeds(db, dbPath) {
   ensureColumn(db, 'executions', 'model_name', "TEXT NOT NULL DEFAULT ''");
 
   migrateTaskStatusToFourColumns(db, dbPath);
+  ensureColumn(db, 'tasks', 'inventory_ref', 'TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_open
+    ON tasks(workspace_path, inventory_ref)
+    WHERE inventory_ref IS NOT NULL AND status NOT IN ('done','archived')`);
   ensureColumn(db, 'tasks', 'risk_level', 'TEXT');
   ensureColumn(db, 'tasks', 'quality_gate_status', 'TEXT');
   ensureColumn(db, 'tasks', 'review_verdict', 'TEXT');
@@ -936,6 +941,40 @@ function ensureMigrationsAndSeeds(db, dbPath) {
   } catch {}
 }
 
+function ensureFeatureRecords(db) {
+  const schema = `CREATE TABLE IF NOT EXISTS feature_records (
+    id TEXT PRIMARY KEY,
+    workspace_path TEXT NOT NULL,
+    module TEXT NOT NULL COLLATE NOCASE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    data TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    UNIQUE(workspace_path, module, name)
+  )`;
+  const columns = db.prepare('PRAGMA table_info(feature_records)').all();
+  if (!columns.some(c => c.name === 'environment')) {
+    if (!columns.length) db.exec(schema);
+    return;
+  }
+  const rebuild = () => {
+    if (!db.prepare('PRAGMA table_info(feature_records)').all().some(c => c.name === 'environment')) return;
+    const rows = consolidateFeatureRows(db.prepare('SELECT * FROM feature_records').all());
+    const inserts = rows.map(r => {
+      const values = [r.id, r.workspace_path, r.module, r.name, r.data, r.updated_at, r.version];
+      return 'INSERT INTO feature_records VALUES (' + values.map(toSqlLiteral).join(',') + ');';
+    });
+    const sql = `ALTER TABLE feature_records RENAME TO old_feature_records;
+      ${schema};
+      ${inserts.join('\n')}
+      DROP TABLE old_feature_records;`;
+    // The CLI fallback must run the entire transaction in one process.
+    db.exec(db instanceof SqliteCliFallback ? `BEGIN IMMEDIATE;\n${sql}\nCOMMIT;` : sql);
+  };
+  if (db instanceof SqliteCliFallback) rebuild();
+  else withTransaction(db, rebuild);
+}
+
 export function openBoardDb(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   const assetsDir = path.join(dataDir, 'assets');
@@ -948,6 +987,7 @@ export function openBoardDb(dataDir) {
     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     data TEXT NOT NULL
   )`);
+  ensureFeatureRecords(db);
   const legacy = db.prepare(`SELECT id, waiting_reason, updated_at FROM tasks
     WHERE waiting_human = 1 AND status NOT IN ('done','archived')
       AND NOT EXISTS (SELECT 1 FROM task_acceptance a WHERE a.task_id = tasks.id)`).all();

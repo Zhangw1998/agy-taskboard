@@ -1827,6 +1827,62 @@
     }
 
     .ov-wrap, .ov-choices, .ov-pager { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+    .ft-stats { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; padding:8px; }
+    .ft-stat, .ft-edit { color:inherit; background:transparent; font:inherit; border:0; cursor:pointer; text-align:left; min-width:0; }
+    .ft-stat { display:flex; align-items:center; justify-content:space-between; gap:3px; padding:8px; font-size:12px; border-radius:7px; }
+    .ft-stat[aria-pressed=true] { color:var(--ag-info-fg); background:var(--ag-info-bg); }
+    .ft-stat b { font-size:15px; }
+    .ft-row, .ft-empty { border-top:1px solid var(--ag-border-secondary); background:var(--ag-bg-primary); padding:8px 14px; }
+    .ft-row, .ft-edit, .ft-head { display:flex; align-items:center; gap:12px; }
+    .ft-row { flex-wrap:wrap; }
+    .ft-row .ov-choices { max-width:100%; }
+    .ft-edit { flex:1 1 260px; padding:0; }
+    .ft-copy { display:grid; min-width:0; gap:2px; font-size:13px; }
+    .ft-copy > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ft-status { font-size:12px; font-weight:600; flex:0 0 86px; color:var(--ag-text-secondary); }
+    [data-ft-state="unavailable"] b, [data-status="unavailable"].ft-status, #ftError { color:var(--ag-danger-fg); }
+    [data-ft-state="available"] b, [data-status="available"].ft-status { color:var(--ag-success-fg); }
+    [data-ft-state="blocked"] b, [data-status="blocked"].ft-status { color:var(--ag-warning-fg); }
+    .ft-stat:hover, .ft-row:hover { background:var(--ag-info-bg); }
+    .ft-muted, .ft-empty, .ft-copy small, .ft-copy span { color:var(--ag-text-secondary); font-size:12px; font-weight:400; }
+    #inventoryDialog { width:min(760px,95vw); max-height:92vh; padding:0; margin:auto; overflow:auto;
+      background:var(--ag-bg-primary); color:var(--ag-text-primary); border:1px solid var(--ag-border-primary); border-radius:14px; }
+    #inventoryDialog::backdrop { background:rgba(8,12,20,.44); }
+    .inv-controls:not([hidden]) { display:flex; align-items:center; gap:8px; }
+    #invSummary { line-height:1.6; }
+    .inv-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:start;
+      border-top:1px solid var(--ag-border-secondary); padding:10px 0; }
+    .inv-row summary { cursor:pointer; font-weight:600; }
+    .inv-row small, .inv-row p { color:var(--ag-text-secondary); font-size:12px; line-height:1.5; }
+    .inv-row small { grid-column:1 / -1; }
+    .inv-next { grid-column:1/-1; font-size:12px; line-height:1.6; }
+    .inv-next b { margin-right:8px; color:var(--ag-info-fg); }
+    .inv-actions { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; }
+    .inv-task { padding:6px 0; line-height:1.6; }
+    #invPending summary { cursor:pointer; font-weight:600; }
+    #inventoryDraft [role="alert"] { color:var(--ag-danger-fg); }
+    #inventoryDraft::backdrop { background:rgba(8,12,20,.44); }
+    @media (max-width:560px) {
+      .inv-row { grid-template-columns:minmax(0,1fr); }
+      .inv-actions { justify-content:flex-start; }
+      #invFilters:not([hidden]) { flex-wrap:wrap; }
+    }
+    #inventoryDraft, #featureDialog { width:min(540px,95vw); max-height:92vh; padding:0; border:1px solid var(--ag-border-primary);
+      color:var(--ag-text-primary); background:var(--ag-bg-primary); border-radius:14px; margin:auto; overflow:auto; }
+    #featureDialog::backdrop { background:rgba(8,12,20,.44); }
+    .ft-form { padding:18px; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; font-size:13px; overflow-wrap:anywhere; }
+    .ft-head { justify-content:space-between; font-size:16px; }
+    .ft-form label { display:grid; gap:5px; min-width:0; }
+    .ft-form .ag-input, .ft-form .ag-select { width:100%; min-width:0; max-width:100%; }
+    .ft-form .ag-input { min-height:30px; padding:5px 8px; }
+    .ft-form textarea.ag-input { height:auto; min-height:68px; resize:vertical; }
+    .ft-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .ft-actions { display:flex; justify-content:flex-end; }
+    .ft-form p { margin-top:6px; }
+    #ftError:empty { display:none; }
+    @media (max-width:960px) { .ft-stats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+    @media (max-width:440px) { .ft-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .ft-pair { grid-template-columns:1fr; } }
+
     .ov-impact, .ov-category, .ov-entry, button.ov-kpi-card {
       font:inherit; text-align:left; color:var(--ag-text-primary); cursor:pointer;
     }
@@ -3916,6 +3972,10 @@
     </main>
   </div>
 
+  <dialog id="inventoryDraft" aria-label="审阅任务建议"></dialog>
+  <dialog id="inventoryDialog" aria-label="盘点功能"></dialog>
+  <dialog id="featureDialog" aria-label="功能记录"></dialog>
+
   <!-- Centered Detail Modal -->
   <div id="detailBackdrop" class="backdrop hidden">
     <div class="modal detail-modal" id="detailModal"></div>
@@ -4073,6 +4133,7 @@
         view: 'board',
         layout: 'overview',
         overviewTasks: null,
+        features: [],
         overviewGroup: 'open',
         overviewPage: 0,
         settingsTab: 'templates',
@@ -5156,35 +5217,28 @@
         const modSel = document.getElementById('moduleFilterSelect');
         if (modSel) {
           const scopedTasks = getProjectScopedTasks();
-          const modCounts = new Map();
-          let unassignedCnt = 0;
-          for (const t of scopedTasks) {
-            const m = String(t.module || '').trim();
-            if (!m) {
-              unassignedCnt += 1;
-            } else {
-              const k = m.toLowerCase();
-              const prev = modCounts.get(k);
-              modCounts.set(k, { name: prev?.name || m, count: (prev?.count || 0) + 1 });
+          const scopedFeatures = state.layout === 'overview' ? state.features.filter(f =>
+            state.selectedProject === '__ALL__' || f.workspacePath === state.selectedProject) : [];
+          const groups = new Map();
+          const count = (rows, type) => {
+            for (const row of rows) {
+              const name = (row.module || '').trim();
+              const key = name.toLowerCase();
+              if (!groups.has(key)) groups.set(key, { name, tasks: 0, features: 0 });
+              groups.get(key)[type]++;
             }
-          }
-          const modEntries = [...modCounts.values()].sort((a, b) =>
-            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-          );
-          const modSig = `${state.selectedProject}|${state.moduleFilter}|${unassignedCnt}|${modEntries.map((x) => `${x.name}:${x.count}`).join(',')}`;
+          };
+          count(scopedTasks, 'tasks');
+          count(scopedFeatures, 'features');
+          const entries = [...groups.values()].sort((a, b) =>
+            Number(!a.name) - Number(!b.name) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+          const label = (tasks, features) => scopedFeatures.length ? tasks + ' 任务 · ' + features + ' 功能' : String(tasks);
+          const modSig = JSON.stringify([state.selectedProject, state.moduleFilter, entries]);
           if (modSig !== state.lastModuleFilterSig && document.activeElement !== modSel) {
             state.lastModuleFilterSig = modSig;
-            let opts = `<option value="">全部模块 (${scopedTasks.length})</option>`;
-            opts += modEntries
-              .map(
-                (m) =>
-                  `<option value="${esc(m.name)}" ${state.moduleFilter.toLowerCase() === m.name.toLowerCase() ? 'selected' : ''}>${esc(m.name)} (${m.count})</option>`
-              )
-              .join('');
-            if (unassignedCnt > 0) {
-              opts += `<option value="__UNASSIGNED__" ${state.moduleFilter === '__UNASSIGNED__' ? 'selected' : ''}>未分组 (${unassignedCnt})</option>`;
-            }
-            modSel.innerHTML = opts;
+            modSel.innerHTML = '<option value="">全部模块 (' + label(scopedTasks.length, scopedFeatures.length) + ')</option>' +
+              entries.map(m => selectOptionHtml(m.name || '__UNASSIGNED__',
+                (m.name || '未分组') + ' (' + label(m.tasks, m.features) + ')', state.moduleFilter)).join('');
             modSel.value = state.moduleFilter;
           }
         }
@@ -5325,6 +5379,369 @@
       /* =====================================================================
          Overview Dashboard View (Global KPIs + Module Progress Cards)
          ===================================================================== */
+      const featureLabels = {
+        unavailable: '已确认不可用', blocked: '缺少外部条件', pending: '待验证',
+        planned: '尚未开发', available: '已验证可用',
+      };
+      const featureDialog = document.getElementById('featureDialog');
+      const featureScope = { status: '', page: 0 };
+      const selectOptionHtml = (value, label, selected) =>
+        `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(label)}</option>`;
+
+      const inventoryDialog = document.getElementById('inventoryDialog');
+      const inventoryLabels = {
+        unregistered: '未登记', unverified: '待核实可用性', attention: '待协调线索', issue: '异常线索',
+        mock: '仅匹配模拟代码', noMatch: '未匹配源码', noTask: '未匹配任务',
+      };
+      const gapLabels = {
+        coordinate: '需协调', continue: '继续原卡', review: '核对已有任务', evidence: '核对验收记录',
+        fix: '修复', build: '开发', mock: '核查模拟实现', inspect: '核查实现', verify: '补充验证', clear: '已验证',
+      };
+      const draftDialog = document.getElementById('inventoryDraft');
+      function reviewInventoryTask(item, project, saved) {
+        const { draft, token } = item.gap;
+        draftDialog.innerHTML = `<form class="ft-form">
+          <div class="ft-head"><strong>审阅任务建议</strong>
+            <button type="button" class="btn btn-xs btn-outline" id="draftCancel">取消</button></div>
+          <div class="ft-muted">${esc(project)}${item.module ? ' · ' + esc(item.module) : ''}</div>
+          <label>任务标题<input name="title" required maxlength="200" class="ag-input" value="${esc(draft.title)}"></label>
+          <label>任务说明<textarea name="description" required maxlength="12000" rows="8" class="ag-input">${esc(draft.description)}</textarea></label>
+          <label>验收要求（每行一项，最多 4 项）<textarea name="checklist" required rows="4" class="ag-input">${esc(draft.checklist.join('\n'))}</textarea></label>
+          <div class="ft-muted">请核对任务范围、代码线索和验收要求。确认后只创建一张待处理卡，保留盘点来源，不启动执行也不改动功能结论。</div>
+          <div role="alert"></div>
+          <button type="submit" class="btn btn-primary">确认创建任务</button>
+        </form>`;
+        const form = draftDialog.querySelector('form');
+        const submit = form.querySelector('[type="submit"]');
+        const cancel = form.querySelector('#draftCancel');
+        cancel.onclick = () => draftDialog.close();
+        draftDialog.oncancel = e => { if (submit.disabled) e.preventDefault(); };
+        form.onsubmit = async event => {
+          event.preventDefault();
+          if (submit.disabled) return;
+          const data = Object.fromEntries(new FormData(form));
+          const checklist = data.checklist.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+          submit.disabled = cancel.disabled = true;
+          try {
+            const result = await callUiAction('create_inventory_task', {
+              ...data, checklist, workspacePath: project, token, confirmed: true,
+            });
+            draftDialog.close();
+            await saved(result.id);
+          } catch (error) {
+            form.querySelector('[role="alert"]').textContent = error.message;
+          } finally { submit.disabled = cancel.disabled = false; }
+        };
+        draftDialog.showModal();
+      }
+      function openInventory() {
+        const selected = state.selectedProject;
+        inventoryDialog.innerHTML = `<div class="ft-form">
+          <div class="ft-head"><strong>盘点功能</strong>
+            <button type="button" class="btn btn-xs btn-outline" id="inventoryClose">关闭</button></div>
+          <div class="inv-controls">
+            <select class="ag-select" aria-label="盘点项目" id="invProject"><option value="">选择项目</option>
+              ${state.projects.map(p => selectOptionHtml(p.path, p.name, selected)).join('')}</select>
+            <button type="button" class="btn btn-primary" id="invScan">开始盘点</button>
+          </div>
+          <div class="ft-muted">只读核对需求、原型清单、接口文档、源码和未归档任务。匹配结果供人工复核，无法证明功能可用或缺失。</div>
+          <div id="invSummary" role="status"></div>
+          <div id="invPending"></div>
+          <div id="invUnmatched"></div>
+          <div class="inv-controls" id="invFilters" hidden>
+            <select class="ag-select" aria-label="盘点模块" id="invModule"></select>
+            <select class="ag-select" aria-label="推进建议" id="invGap"></select>
+            <select class="ag-select" aria-label="盘点分类" id="invFlag"></select>
+          </div>
+          <div id="invList"></div>
+        </div>`;
+        const el = id => inventoryDialog.querySelector('#' + id);
+        const project = el('invProject'), scan = el('invScan'), mod = el('invModule'), flag = el('invFlag');
+        const summary = el('invSummary'), filters = el('invFilters'), list = el('invList');
+        const gap = el('invGap'), pending = el('invPending');
+        const taskLine = t => `<div class="inv-task"><button type="button" class="btn btn-xs btn-outline"
+          data-inv-task="${esc(t.id)}">${esc(t.id)}</button> ${esc(t.title)}
+          <div class="ft-muted">${esc(t.hint)}</div></div>`;
+        let rows = [], page = 0;
+        const render = () => {
+          const group = rows.filter(r => !mod.value || r.module === mod.value);
+          const choice = gap.value;
+          const accepts = (r,k) => !k || (k === 'draft' ? !!r.gap.draft : r.gap.kind === k);
+          gap.innerHTML = Object.entries({'':'全部建议', draft:'可审阅草稿', ...gapLabels}).map(([id,label]) =>
+            selectOptionHtml(id, label + ' (' + group.filter(r => accepts(r,id)).length + ')', choice)).join('');
+          const subset = group.filter(r => accepts(r, gap.value));
+          const selectedFlag = flag.value;
+          flag.innerHTML = selectOptionHtml('', '全部候选 (' + subset.length + ')', selectedFlag) +
+            Object.entries(inventoryLabels).map(([id,label]) =>
+              selectOptionHtml(id, label + ' (' + subset.filter(r => r.flags.includes(id)).length + ')', selectedFlag)).join('');
+          const visible = subset.filter(r => !flag.value || r.flags.includes(flag.value));
+          const pages = Math.max(1, Math.ceil(visible.length / 5));
+          list.innerHTML = visible.slice(page * 5, page * 5 + 5).map(r => {
+            const info = [
+              ['依据', r.refs], ['原型 (' + r.frameCount + ')', r.frames], ['源码', r.sourceFiles],
+              ['模拟代码', r.mockFiles], ['相关测试（未执行）', r.testFiles], ['接口文档', r.apiFiles], ['相关任务', r.taskIds], ['需协调', r.attentionIds],
+            ].filter(([,values]) => values.length);
+            const labels = [r.status && featureLabels[r.status], ...r.flags.filter(k => k !== 'unverified' || !r.status).map(k => inventoryLabels[k])].filter(Boolean);
+            return `<div class="inv-row">
+              <details><summary>${esc([r.module,r.name].filter(Boolean).join(' · '))}</summary>
+                ${(r.gap.related || []).map(taskLine).join('')}
+                ${info.map(([k,v]) => `<p>${esc(k)} · ${esc(v.join('、'))}</p>`).join('')}</details>
+              <div class="inv-actions">
+              ${r.gap.draft ? `<button class="btn btn-xs btn-primary" data-draft="${rows.indexOf(r)}">审阅建议</button>` : ''}
+              <button class="btn btn-xs btn-outline" data-candidate="${rows.indexOf(r)}">${r.featureId ? '查看功能' : '核对登记'}</button></div>
+              <div class="inv-next"><b>${esc(gapLabels[r.gap.kind])}</b>${esc(r.gap.reason)}</div>
+              <small>${esc(labels.join(' · '))}</small>
+            </div>`;
+          }).join('') || '<div class="ft-empty">此分类没有匹配项</div>';
+          if (pages > 1) list.innerHTML += `<div class="ov-pager">
+            <button class="btn btn-xs btn-outline" data-inv-page="${page-1}" ${page ? '' : 'disabled'}>上一页</button>
+            ${page+1} / ${pages}<button class="btn btn-xs btn-outline" data-inv-page="${page+1}" ${page+1===pages ? 'disabled' : ''}>下一页</button></div>`;
+        };
+        el('inventoryClose').onclick = () => inventoryDialog.close();
+        mod.onchange = gap.onchange = flag.onchange = () => { page = 0; render(); };
+        project.onchange = () => {
+          rows = []; pending.innerHTML = ''; list.innerHTML = ''; el('invUnmatched').innerHTML = ''; filters.hidden = true;
+          summary.textContent = project.value ? '' : '请先选择要盘点的项目。';
+          scan.disabled = !project.value;
+        };
+        scan.onclick = async () => {
+          project.disabled = scan.disabled = true;
+          pending.innerHTML = '';
+          el('invUnmatched').innerHTML = '';
+          summary.textContent = '正在读取项目资料…';
+          filters.hidden = true;
+          list.innerHTML = '';
+          try {
+            const report = await callUiAction('inventory', { workspacePath: project.value });
+            const s = report.stats;
+            rows = report.rows;
+            const tasks = report.outstanding;
+            if (tasks.length) pending.innerHTML = `<details><summary>项目未完成任务 ${tasks.length} · 需协调或确认 ${tasks.filter(t => t.attention).length}</summary>
+              ${tasks.map(taskLine).join('')}</details>`;
+            summary.textContent = `${rows.length} 项候选 · ${rows.filter(r => r.gap.draft).length} 份草稿 · ${s.documents} 份文档 · ${s.sourceFiles} 个源码文件 · ${s.apiDocuments} 份接口文档 · ${s.tasks} 张任务卡 · ${s.screens} 个原型条目（${s.unmatchedScreens} 个未关联）` +
+              (s.truncated || s.skipped ? ` · 部分扫描，跳过 ${s.skipped} 个文件或目录` : '') +
+              (rows.length ? '。展开名称可查看匹配样例。' : '。没有识别到候选。可在需求文档使用「## 功能清单」和列表。');
+            if (report.unmatched.length) {
+              el('invUnmatched').innerHTML = `<details><summary>未关联原型（${report.unmatched.length}）</summary>
+                ${report.unmatched.map(f => `<p>${esc([f.module, f.name, f.ref].filter(Boolean).join(' · '))}</p>`).join('')}</details>`;
+            }
+            if (!rows.length) return;
+            filters.hidden = false;
+            mod.innerHTML = '<option value="">全部模块</option>' + [...new Set(rows.map(r => r.module).filter(Boolean))].sort()
+              .map(m => selectOptionHtml(m, m, '')).join('');
+            gap.innerHTML = flag.innerHTML = '';
+            page = 0;
+            render();
+          } catch (e) {
+            summary.textContent = e.message;
+          } finally { project.disabled = scan.disabled = false; }
+        };
+        pending.onclick = list.onclick = e => {
+          const button = e.target.closest('button');
+          if (!button) return;
+          if (button.dataset.invTask) {
+            inventoryDialog.close();
+            return openTaskModal(button.dataset.invTask);
+          }
+          if (button.dataset.draft !== undefined) {
+            const item = rows[Number(button.dataset.draft)];
+            return reviewInventoryTask(item, project.value, async id => {
+              const reload = scan.onclick();
+              await Promise.all([refreshSnapshot(true), reload]);
+              summary.textContent = '已创建 ' + id + '，待处理。' + summary.textContent;
+              inventoryDialog.scrollTop = 0;
+            });
+          }
+          if (button.dataset.invPage !== undefined) {
+            page = Number(button.dataset.invPage);
+            render();
+            inventoryDialog.scrollTop = 0;
+            return;
+          }
+          const item = rows[Number(button.dataset.candidate)];
+          if (!item) return;
+          if (item.featureId && !state.features.some(f => f.id === item.featureId)) {
+            summary.textContent = '功能已变化，请关闭盘点并刷新总览。';
+            return;
+          }
+          editFeature(item.featureId || '', null, { ...item, workspacePath: project.value, saved: () => scan.click() });
+        };
+        project.onchange();
+        inventoryDialog.showModal();
+        if (project.value) scan.click();
+      }
+
+      function renderFeatures() {
+        const all = state.selectedProject === '__ALL__';
+        const matchesProject = row => all || row.workspacePath === state.selectedProject;
+        const scoped = state.features.filter(f => matchesProject(f) && (!state.moduleFilter ||
+          (f.module || '__UNASSIGNED__').toLowerCase() === state.moduleFilter.toLowerCase()));
+        const visible = scoped.filter(f => !featureScope.status || f.status === featureScope.status);
+        const keys = Object.keys(featureLabels);
+        visible.sort((a, b) => keys.indexOf(a.status) - keys.indexOf(b.status));
+        const pages = Math.max(1, Math.ceil(visible.length / 4));
+        const page = Math.min(featureScope.page, pages - 1);
+        const tasks = new Map(currentRows().filter(matchesProject).map(t => [t.id, t]));
+        const linked = new Set(state.features.filter(matchesProject).flatMap(f => f.taskIds));
+        const suggestions = [...tasks.values()].filter(t => t.status !== 'done' && !linked.has(t.id) &&
+          (!state.moduleFilter || (t.module || '__UNASSIGNED__').toLowerCase() === state.moduleFilter.toLowerCase()));
+        suggestions.sort((a,b) => Number(b.needsAttention) - Number(a.needsAttention));
+        const statusButton = (key, title, count) =>
+          `<button class="ft-stat" type="button" data-ft-state="${key}" aria-pressed="${featureScope.status === key}">
+            <span>${title}</span><b>${count}</b></button>`;
+        const row = f => {
+          const links = f.taskIds.map(id => tasks.has(id) ?
+            `<button class="btn btn-xs btn-outline" data-open-task="${esc(id)}" title="${esc(tasks.get(id).title)}">${esc(id)}</button>` :
+            `<small>${esc(id)} 已移除或归档</small>`).join('');
+          const note = f.stale ? '关联任务有变动，请重新验证' : f.evidence;
+          const meta = [all && f.workspacePath.split('/').pop(), f.module, f.build, fmtTime(f.updatedAt)];
+          return `<div class="ft-row">
+            <button type="button" class="ft-edit" data-ft-edit="${esc(f.id)}">
+              <span class="ft-status" data-status="${f.status}">${featureLabels[f.status]}</span>
+              <span class="ft-copy"><b>${esc(f.name)}</b><small>${esc(meta.filter(Boolean).join(' · '))}</small>
+                ${note ? `<span>${esc(note)}</span>` : ''}</span>
+            </button>
+            <div class="ov-choices">${links}<button class="btn btn-xs btn-outline" data-ft-edit="${esc(f.id)}">详情</button></div>
+          </div>`;
+        };
+        return `<section class="ov-panel">
+          <div class="ov-panel-head ov-wrap">
+            <div>功能可用性 <small class="ft-muted">每项功能只统计一次 · 结论仅对应登记版本</small></div>
+            <div class="ov-choices">
+              ${suggestions.length ? `<select class="ag-select" id="featureSeed" aria-label="从未关联的未完成任务登记" style="max-width:190px">
+                <option value="">从未关联任务登记 (${suggestions.length})</option>
+                ${suggestions.map(t => selectOptionHtml(t.id, t.id + ' · ' + t.title, '')).join('')}
+              </select>` : ''}
+              <button type="button" class="btn btn-xs btn-outline" id="openInventory">盘点功能</button>
+              <button type="button" class="btn btn-xs btn-primary" data-ft-edit="">＋ 登记功能</button>
+            </div>
+          </div>
+          <div class="ft-stats">${statusButton('', '全部功能', scoped.length)}
+            ${keys.map(k => statusButton(k, featureLabels[k], scoped.filter(f => f.status === k).length)).join('')}</div>
+          ${visible.length ? visible.slice(4 * page, 4 * page + 4).map(row).join('') :
+            `<div class="ft-empty">${scoped.length ? '当前分类暂无记录' : '暂无功能记录，实际可用性未知。登记时可关联现有任务，卡片完成后仍需验证。'}</div>`}
+          ${pages > 1 ? `<div class="ov-pager"><button class="btn btn-xs btn-outline" data-ft-page="${page-1}" ${page ? '' : 'disabled'}>上一页</button>
+            ${page+1} / ${pages}<button class="btn btn-xs btn-outline" data-ft-page="${page+1}" ${page+1===pages ? 'disabled' : ''}>下一页</button></div>` : ''}
+        </section>`;
+      }
+
+      function editFeature(id, seed, candidate) {
+        const f = state.features.find(v => v.id === id);
+        const project = f?.workspacePath || candidate?.workspacePath || seed?.workspacePath || (state.selectedProject === '__ALL__' ? '' : state.selectedProject);
+        const projects = new Map(state.projects.map(p => [p.path, p.name]));
+        if (project && !projects.has(project)) projects.set(project, project);
+        const initialModule = candidate ? candidate.module : state.moduleFilter === '__UNASSIGNED__' ? '' : state.moduleFilter;
+        const taskRows = currentRows();
+        const sourceRef = f?.sourceRef || candidate?.sourceRef || '';
+        const history = f?.history || [];
+        const prior = f?.priorChecks || [];
+        const checks = f?.checks || [];
+        const logEntry = h => `<p>${esc([fmtTime(h.at), h.name, h.context, h.build,
+          featureLabels[h.status], h.evidence, h.taskIds?.join('、')].filter(Boolean).join(' · '))}</p>`;
+        featureDialog.innerHTML = `<form class="ft-form">
+          <div class="ft-head"><strong>${f ? '功能详情' : '登记功能'}</strong>
+            <button type="button" class="btn btn-xs btn-outline" id="ftCancel">关闭</button></div>
+          <label>所属项目<select name="workspacePath" class="ag-select" required ${f || candidate ? 'disabled' : ''}>
+            <option value="">选择项目</option>${[...projects].map(([value,name]) => selectOptionHtml(value,name,project)).join('')}</select></label>
+          ${sourceRef ? `<div class="ft-muted">盘点来源 · ${esc(sourceRef)}</div>` : ''}
+          ${candidate && !f && candidate.taskIds.length ? `<div class="ft-muted">可能相关 · ${esc(candidate.taskIds.join('、'))}。请核对后手动关联。</div>` : ''}
+          <label>功能名称<input name="name" class="ag-input" required maxlength="120" placeholder="填写用户可完成的操作" value="${esc(f?.name || candidate?.name)}"></label>
+          <label>所属模块（可选）<input name="module" class="ag-input" maxlength="80" placeholder="留空则不分组" value="${esc(f?.module || initialModule)}"></label>
+          <div class="ft-pair">
+            <label>当前状态<select class="ag-select" name="status">${Object.entries(featureLabels).map(([k,v]) => selectOptionHtml(k,v,f?.status || 'pending')).join('')}</select></label>
+            <label>验证版本<input class="ag-input" name="build" maxlength="120" value="${esc(f?.build)}" placeholder="版本号或修订标识"></label>
+          </div>
+          <label>关联任务（可选）<select class="ag-select" id="ftTask"></select></label>
+          <input class="ag-input" name="taskIds" aria-label="关联任务编号" value="${esc(f?.taskIds.join(', '))}" placeholder="可输入多个编号，用逗号分隔">
+          ${checks.length ? `<details open><summary>已关联任务的验收清单（${checks.filter(i => i.checked).length} / ${checks.length}）</summary>
+            ${checks.map(i => `<p>${i.checked ? '已核对' : '待核对'} · ${esc(i.taskId)} · ${esc(i.text)}</p>`).join('')}</details>` : ''}
+          <label>验证依据或待协调事项<textarea name="evidence" class="ag-input" maxlength="2000" rows="3"
+            placeholder="按项目要求记录验证条件、结果和证据位置，或说明需要协调的事项">${esc(f?.evidence)}</textarea></label>
+          <div class="ft-muted" id="ftHint"></div>
+          ${prior.length ? `<details><summary>原验收记录（${prior.length}）</summary>${prior.map(logEntry).join('')}</details>` : ''}
+          ${history.length ? `<details><summary>变更记录（${history.length}）</summary>${history.map(logEntry).join('')}</details>` : ''}
+          <div role="alert" id="ftError"></div>
+          <div class="ft-actions"><button class="btn btn-primary" type="submit">保存记录</button></div>
+        </form>`;
+        const form = featureDialog.querySelector('form');
+        const field = name => form.elements.namedItem(name);
+        const ids = () => field('taskIds').value.split(/[,，\s]+/).filter(Boolean);
+        const picker = field('ftTask');
+        const updateTasks = () => {
+          const rows = taskRows.filter(t => t.workspacePath === field('workspacePath').value);
+          picker.innerHTML = '<option value="">从任务添加，优先显示未完成项</option>' +
+            rows.sort((a,b) => Number(a.status === 'done') - Number(b.status === 'done'))
+              .map(t => selectOptionHtml(t.id, t.id + ' · ' + t.title, '')).join('');
+        };
+        updateTasks();
+        field('workspacePath').onchange = () => { field('taskIds').value = ''; updateTasks(); };
+        picker.onchange = () => {
+          const task = taskRows.find(t => t.id === picker.value);
+          if (!task) return;
+          field('taskIds').value = [...new Set([...ids(), task.id])].join(', ');
+          if (!field('module').value) field('module').value = task.module || '';
+          if (!field('name').value) field('name').value = task.title.slice(0,120);
+          if (!f && !field('evidence').value && task.waitingReason && field('status').value === 'pending') {
+            field('evidence').value = task.waitingReason;
+            updateHint();
+          }
+          picker.value = '';
+        };
+        const updateHint = () => {
+          const status = field('status').value;
+          const proof = ['available','unavailable'].includes(status);
+          field('build').required = proof;
+          field('evidence').required = proof || status === 'blocked';
+          form.querySelector('#ftHint').textContent = proof ? '请核对版本和实测依据。确认可用前，关联任务须已完成验收。' :
+            status === 'blocked' ? '请写明需要协调的事项。功能记录不会自动修改任务或发送通知。' :
+            f?.stale ? '关联任务已变更，原依据仅供参考。' :
+            field('evidence').value && !f ? '已带入任务的协调原因，请核对功能范围和状态。' : '具体检查项由项目和关联任务定义。';
+        };
+        field('status').onchange = updateHint;
+        updateHint();
+        field('ftCancel').onclick = () => featureDialog.close();
+        form.onsubmit = async e => {
+          e.preventDefault();
+          const data = Object.fromEntries(new FormData(form));
+          const submit = form.querySelector('[type="submit"]');
+          submit.disabled = true;
+          try {
+            const saved = await callUiAction('save_feature', { ...data, sourceRef, workspacePath: field('workspacePath').value,
+              taskIds: ids(), id: f?.id, ifVersion: f?.version });
+            featureDialog.close();
+            Object.assign(featureScope, { status: data.status, page: 0 });
+            if (state.moduleFilter && state.moduleFilter.toLowerCase() !== (data.module.trim() || '__UNASSIGNED__').toLowerCase()) state.moduleFilter = '';
+            await refreshSnapshot(true);
+            candidate?.saved(saved.id);
+            showToast('已保存功能记录');
+          } catch (err) {
+            form.querySelector('[role="alert"]').textContent = err.message;
+          } finally { submit.disabled = false; }
+        };
+        if (seed) {
+          picker.value = seed.id;
+          picker.onchange();
+        }
+        featureDialog.showModal();
+      }
+
+      document.querySelector('.workspace-body').addEventListener('change', e => {
+        if (e.target.id === 'featureSeed') {
+          const task = currentRows().find(t => t.id === e.target.value);
+          e.target.value = '';
+          if (task) editFeature('', task);
+        }
+      });
+      document.querySelector('.workspace-body').addEventListener('click', e => {
+        if (e.target.closest('#openInventory')) return openInventory();
+        const button = e.target.closest('[data-ft-state], [data-ft-edit], [data-ft-page]');
+        if (!button) return;
+        if ('ftEdit' in button.dataset) return editFeature(button.dataset.ftEdit);
+        if ('ftState' in button.dataset) featureScope.status = button.dataset.ftState;
+        featureScope.page = Number(button.dataset.ftPage || 0);
+        renderOverviewView(getFilteredTasks());
+      });
+
       function overviewGroups(tasks) {
         const open = tasks.filter(t => t.status !== 'done');
         const rank = t => t.unavailable ? 0 : t.needsAttention ? 1 : t.failedCheck ? 2 :
@@ -5363,7 +5780,7 @@
           bugs: sourceKnown ? '仅统计已关联的缺陷和「外部 Bug」标签。不自动同步外部系统。' :
             '本范围没有登记来源编号，外部反馈总量未知。可手动关联来源和编号。',
           new: '依据「新模块」标签。点击查看范围、依赖和验收清单。',
-          done: '仅说明卡片已完成。实际功能可用性需查看对应环境和版本的验收记录。',
+          done: '仅说明卡片已完成。实际功能可用性需查看对应版本的验收记录。',
         };
         const taskRow = t => {
           const markers = [
@@ -5392,10 +5809,10 @@
         return `<section class="ov-panel">
           <div class="ov-panel-head ov-wrap">
             <button type="button" class="ov-impact" data-ov-group="unavailable">
-              <strong>已登记不可用 · ${summary.length} 张卡</strong><span>${concern}</span>
+              <strong>不可用标签 · ${summary.length} 张任务卡</strong><span>${concern}</span>
             </button>
             <div class="ov-choices">
-              <button class="btn btn-xs btn-outline" data-ov-create="功能不可用">+ 登记不可用</button>
+              <button class="btn btn-xs btn-outline" data-ov-create="功能不可用">+ 新建不可用任务</button>
               <button class="btn btn-xs btn-outline" data-ov-create="外部 Bug">+ 外部 Bug</button>
               <button class="btn btn-xs btn-outline" data-ov-create="新模块">+ 新模块</button>
             </div>
@@ -5532,6 +5949,7 @@
                 <span class="ov-kpi-sub">等人工协助 ${tasks.filter(t => t.waitingHuman).length} · 方案确认 ${planPendingCount}</span>
               </button>
             </div>
+            ${renderFeatures()}
             ${renderOverviewQueue(tasks)}
 
             <!-- Module Progress Cards -->
@@ -8736,7 +9154,7 @@
           `;
         } else if (state.settingsTab === 'data') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.12.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.15.0';
           const shaText = upd.currentSha ? ` (${upd.currentSha})` : '';
           const modeLabel = upd.installMode === 'git' ? 'Git 仓库模式' : '目录安装模式';
           const statusLine = upd.error
@@ -8823,6 +9241,7 @@
           if (Array.isArray(snap.tagCatalog)) state.tagCatalog = snap.tagCatalog;
           state.tasks = snap.tasks || [];
           state.overviewTasks = snap.overviewTasks || null;
+          state.features = snap.features || [];
           renderBoardOrSettings(preserveScroll);
           updateLiveDotVisual(true);
         } catch (err) {
@@ -8851,6 +9270,7 @@
 
         state.tasks = nextTasks;
         state.overviewTasks = snap.overviewTasks || null;
+        state.features = snap.features || [];
         if (changedIds.length > 0) {
           for (const cid of changedIds) state.justSyncedIds.add(cid);
           setTimeout(() => {
@@ -8945,7 +9365,7 @@
         try {
           const initRes = await sendRpc('ui/initialize', {
             protocolVersion: '2025-06-18',
-            appInfo: { name: 'Taskboard', version: '0.12.0' },
+            appInfo: { name: 'Taskboard', version: '0.15.0' },
             appCapabilities: {},
           });
           applyHostContext(initRes?.hostContext || initRes);
@@ -8959,6 +9379,7 @@
           if (data.modelCatalog) state.modelCatalog = data.modelCatalog;
           state.tasks = data.tasks || [];
           state.overviewTasks = data.overviewTasks || null;
+          state.features = data.features || [];
           state.templates = data.templates || [];
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
@@ -8982,6 +9403,7 @@
          Keyboard Shortcuts & Kanban Drag-and-Drop
          ===================================================================== */
       window.addEventListener('keydown', async (e) => {
+        if (featureDialog.open || inventoryDialog.open) return;
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
           if (state.activeTask && !document.getElementById('detailBackdrop').classList.contains('hidden')) {
             e.preventDefault();
@@ -9140,6 +9562,7 @@
           return;
         }
         state.selectedProject = val;
+        Object.assign(featureScope, { status: '', page: 0 });
         state.overviewPage = 0;
         state.overviewGroup = 'open';
         state.selectedIds.clear();
@@ -9944,7 +10367,7 @@
             const backup = JSON.parse(rawText);
             const preview = await callUiAction('import_backup', { backup, previewOnly: true });
             const ok = await uiConfirm(
-              `导入预览：共 ${preview.total} 条任务（新增 ${preview.newCount} 条，更新已有 ${preview.overwriteCount} 条）。确认恢复吗？`,
+              `导入预览：共 ${preview.total} 条任务（新增 ${preview.newCount} 条，更新已有 ${preview.overwriteCount} 条）。备份含 ${preview.featureCount || 0} 条功能记录，同名记录保留当前值，恢复的可用记录需复验。确认恢复吗？`,
               { title: '恢复备份数据', confirmText: '确认恢复' }
             );
             if (ok) {

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { projectInventory, createInventoryTask } from './lib/inventory.mjs';
+import { listFeatures, saveFeature, FEATURE_STATES } from './lib/features.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -242,6 +244,36 @@ export const TOOL_DEFINITIONS = [
           { type: 'aux_pane', title: 'Taskboard' },
           { type: 'global', title: 'Taskboard' },
         ],
+      },
+    },
+  },
+  {
+    name: 'taskboard_inventory',
+    description: '只读盘点已登记项目的功能候选，返回需求路径、原型清单、接口与源码匹配样例、关联任务线索和覆盖范围。每项 gap 给出核对、协调或推进建议，draft 仅为待审阅草稿，不自动建卡。匹配不证明实现或可用性，未匹配也不证明缺失。',
+    inputSchema: {
+      type: 'object', required: ['workspacePath'],
+      properties: {
+        workspacePath: { type: 'string', description: '已登记项目的绝对路径' },
+        module: { type: 'string', description: '可选，限定候选模块' },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'taskboard_features',
+    description: '查询功能可用性，或登记待验证、未开发、缺少外部条件的功能。同一项目内以功能名称和可选模块去重。验收条件由项目定义。更新需要 id 和 ifVersion，提交完整记录。需要人工协调时应同时对关联任务调用 taskboard_flag_human。确认可用或不可用请在总览中核对证据。',
+    inputSchema: {
+      type: 'object',
+      required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['list', 'save'] },
+        workspacePath: { type: 'string', description: '项目绝对路径。保存时必填' },
+        id: { type: 'string' }, ifVersion: { type: 'integer' },
+        name: { type: 'string' }, module: { type: 'string' },
+        build: { type: 'string', description: '验证对应的版本或修订标识' },
+        status: { type: 'string', enum: FEATURE_STATES },
+        evidence: { type: 'string', description: '按项目约定记录验证条件、结果和依据，或需协调的具体事项' },
+        taskIds: { type: 'array', items: { type: 'string' } },
       },
     },
   },
@@ -631,6 +663,9 @@ export const TOOL_DEFINITIONS = [
             'bootstrap',
             'poll_digest',
             'snapshot',
+            'inventory',
+            'create_inventory_task',
+            'save_feature',
             'detail',
             'create_task',
             'update_task',
@@ -702,6 +737,13 @@ export async function handleToolCall(name, args = {}) {
       return textResult(summary, { ui: { resourceUri: UI_RESOURCE_URI } });
     }
 
+    case 'taskboard_inventory':
+      return textResult(JSON.stringify(projectInventory(db, args)));
+    case 'taskboard_features': {
+      if (args.action === 'list') return textResult(JSON.stringify(listFeatures(db, args)));
+      if (args.action === 'save') return textResult(JSON.stringify(saveFeature(db, args)));
+      throw new BoardError('INVALID_INPUT', '未知功能操作。');
+    }
     case 'taskboard_list': {
       const items = listTasks(db, args);
       if (items.length === 0) {
@@ -938,6 +980,7 @@ export async function handleToolCall(name, args = {}) {
               modelCatalog: getModelCatalog(db),
               tasks: listTasks(db, p),
               overviewTasks: listOverviewTasks(db, p),
+              features: listFeatures(db, p),
               templates: listTemplates(db),
               tagCatalog: getTagCatalog(db),
               preferences: prefs,
@@ -945,6 +988,12 @@ export async function handleToolCall(name, args = {}) {
             })
           );
         }
+        case 'inventory':
+          return textResult(JSON.stringify(projectInventory(db, p)));
+        case 'create_inventory_task':
+          return textResult(JSON.stringify(createInventoryTask(db, p)));
+        case 'save_feature':
+          return textResult(JSON.stringify(saveFeature(db, p, 'ui')));
         case 'snapshot': {
           const dig = getBoardDigest(db);
           return textResult(
@@ -955,6 +1004,7 @@ export async function handleToolCall(name, args = {}) {
               tagCatalog: getTagCatalog(db),
               tasks: listTasks(db, p),
               overviewTasks: listOverviewTasks(db, p),
+              features: listFeatures(db, p),
             })
           );
         }
@@ -1156,7 +1206,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.12.0',
+            version: '0.15.0',
           },
         },
       };

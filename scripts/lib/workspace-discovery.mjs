@@ -249,6 +249,9 @@ export function discoverProjectsAndSessions(boardDb) {
         "SELECT workspace_path, COUNT(*) AS cnt, MAX(updated_at) AS max_ts FROM tasks WHERE status != 'archived' GROUP BY workspace_path"
       )
       .all();
+    for (const row of boardDb.prepare('SELECT DISTINCT workspace_path FROM feature_records').all()) {
+      registerProject(row.workspace_path);
+    }
     for (const tc of taskCounts) {
       if (!tc.workspace_path || tc.workspace_path === '__GLOBAL__') continue;
       const proj = registerProject(String(tc.workspace_path));
