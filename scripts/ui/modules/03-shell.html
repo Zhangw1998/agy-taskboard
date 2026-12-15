@@ -7,6 +7,7 @@
           <button type="button" data-layout="kanban" class="active">看板</button>
           <button type="button" data-layout="list">列表</button>
           <button type="button" data-layout="overview">总览</button>
+          <button type="button" data-layout="triage">工单<span id="triageTabBadge" class="triage-tab-badge hidden">0</span></button>
         </div>
       </div>
 
@@ -137,6 +138,7 @@
       <div id="overviewView" class="overview-container hidden"></div>
       <div id="kanbanView" class="board-scroll hidden"></div>
       <div id="listView" class="list-container hidden"></div>
+      <div id="triageView" class="triage-container hidden"></div>
       <div id="settingsView" class="settings-layout hidden">
         <nav class="settings-nav" id="settingsNav">
           <button type="button" data-tab="general" class="active"><span>通用与外观</span></button>
@@ -145,6 +147,10 @@
           <button type="button" data-tab="project">
             <span>项目规则</span>
             <span id="settingsNavProjectBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
+          </button>
+          <button type="button" data-tab="connectors">
+            <span>外部连接器</span>
+            <span id="settingsNavConnBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">0</span>
           </button>
           <div class="settings-nav-divider"></div>
           <button type="button" id="settingsOpenCatalogShortcut">
@@ -178,6 +184,16 @@
   <!-- Template Studio Editor Modal -->
   <div id="tplEditorBackdrop" class="backdrop hidden" style="z-index:110;">
     <div class="modal" id="tplEditorModal"></div>
+  </div>
+
+  <!-- External Triage Writeback Gate Modal -->
+  <div id="triageWritebackBackdrop" class="backdrop hidden" style="z-index:112;">
+    <div class="modal triage-wb-modal" id="triageWritebackModal"></div>
+  </div>
+
+  <!-- External Connector Editor Modal -->
+  <div id="connEditorBackdrop" class="backdrop hidden" style="z-index:112;">
+    <div class="modal conn-editor-modal" id="connEditorModal"></div>
   </div>
 
   <!-- Manual Add Workspace Modal -->

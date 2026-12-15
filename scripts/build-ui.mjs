@@ -12,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODULES_DIR = path.join(__dirname, 'ui', 'modules');
 const OUT_HTML_PATH = path.join(__dirname, 'ui', 'app.html');
 
-const CSS_MODULES = ['01-base.css', '02-redesign.css'];
+const CSS_MODULES = ['01-base.css', '02-redesign.css', '02b-triage.css'];
 const SHELL_MODULE = '03-shell.html';
 const JS_MODULES = [
   '04-core-and-markdown.js',
@@ -20,6 +20,7 @@ const JS_MODULES = [
   '06-kanban-list-and-modals.js',
   '07-settings-and-catalog.js',
   '08-bootstrap-and-events.js',
+  '09-triage-and-connectors.js',
 ];
 
 export function composeAppHtml() {

@@ -11,7 +11,11 @@
           state.tasks = snap.tasks || [];
           state.overviewTasks = snap.overviewTasks || null;
           state.features = snap.features || [];
+          if (snap.triageSummary) state.triageSummary = snap.triageSummary;
           renderBoardOrSettings(preserveScroll);
+          if (state.view === 'board' && state.layout === 'triage' && typeof loadTriageInbox === 'function') {
+            loadTriageInbox({ silent: true, keepSelection: true });
+          }
           updateLiveDotVisual(true);
         } catch (err) {
           showToast(err.message || '刷新失败');
@@ -148,7 +152,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.23.0' },
+              appInfo: { name: 'Taskboard', version: '0.24.0' },
               appCapabilities: {},
             },
             2500
@@ -176,6 +180,7 @@
           state.overviewTasks = data.overviewTasks || null;
           state.features = data.features || [];
           state.templates = data.templates || [];
+          if (data.triageSummary) state.triageSummary = data.triageSummary;
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
           if (data.updateStatus) state.updateStatus = data.updateStatus;
@@ -400,6 +405,8 @@
         state.overviewPage = 0;
         state.overviewGroup = 'open';
         state.selectedIds.clear();
+        state.triage.connectionFilter = '';
+        state.triage.loaded = false;
         renderBoardOrSettings(false);
       });
 
@@ -1206,11 +1213,17 @@
       });
 
       /* Settings Events */
-      document.getElementById('settingsNav').addEventListener('click', (e) => {
+      document.getElementById('settingsNav').addEventListener('click', async (e) => {
         const btn = e.target.closest('button[data-tab]');
         if (!btn) return;
         state.settingsTab = btn.dataset.tab;
         renderSettingsPane();
+        if (state.settingsTab === 'connectors' && typeof loadConnectorsCatalog === 'function') {
+          await loadConnectorsCatalog('');
+          if (state.view === 'settings' && state.settingsTab === 'connectors') {
+            renderSettingsPane();
+          }
+        }
       });
 
       document.getElementById('settingsContent').addEventListener('change', async (e) => {

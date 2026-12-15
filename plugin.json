@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "taskboard",
   "displayName": "Taskboard",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "repository": "https://github.com/Zhangw1998/agy-taskboard",
   "description": "Spec-anchored native task board for Antigravity with per-model reasoning effort controls, drag-and-drop Kanban, visual dependencies, Markdown preview, live sync, and Git worktree isolation.",
   "logo": "assets/logo.svg",

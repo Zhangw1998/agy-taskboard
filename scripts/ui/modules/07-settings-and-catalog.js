@@ -303,7 +303,7 @@
       }
 
       function renderSettingsPane() {
-        const validTabs = new Set(['general', 'execution', 'automation', 'project']);
+        const validTabs = new Set(['general', 'execution', 'automation', 'project', 'connectors']);
         if (!validTabs.has(state.settingsTab)) {
           state.settingsTab = 'general';
         }
@@ -317,7 +317,7 @@
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.23.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.24.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -782,5 +782,9 @@
               </div>
             </div>
           `;
+        } else if (state.settingsTab === 'connectors') {
+          if (typeof renderConnectorsSettingsPane === 'function') {
+            renderConnectorsSettingsPane(box);
+          }
         }
       }

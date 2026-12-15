@@ -1066,6 +1066,84 @@ export function openBoardDb(dataDir) {
     data TEXT NOT NULL
   )`);
   ensureFeatureRecords(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS external_connections (
+      id TEXT PRIMARY KEY,
+      plugin_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      workspace_path TEXT NOT NULL,
+      remote_project_id TEXT NOT NULL DEFAULT '',
+      remote_project_name TEXT NOT NULL DEFAULT '',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      auto_sync_minutes INTEGER NOT NULL DEFAULT 0,
+      default_writeback_status TEXT NOT NULL DEFAULT 'resolved',
+      terminal_statuses_json TEXT NOT NULL DEFAULT '["resolved","verified","closed","done"]',
+      rejected_statuses_json TEXT NOT NULL DEFAULT '["rejected","wontfix","cancelled","canceled","duplicate"]',
+      sync_cursor TEXT NOT NULL DEFAULT '',
+      last_sync_at INTEGER,
+      last_sync_error TEXT,
+      status_map_json TEXT NOT NULL DEFAULT '{}',
+      users_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ext_conn_ws ON external_connections(workspace_path, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS external_items (
+      id TEXT PRIMARY KEY,
+      connection_id TEXT NOT NULL REFERENCES external_connections(id) ON DELETE CASCADE,
+      plugin_id TEXT NOT NULL,
+      workspace_path TEXT NOT NULL,
+      remote_project_id TEXT NOT NULL DEFAULT '',
+      external_key TEXT NOT NULL,
+      external_url TEXT NOT NULL DEFAULT '',
+      item_type TEXT NOT NULL DEFAULT 'bug',
+      title TEXT NOT NULL,
+      description_raw TEXT NOT NULL DEFAULT '',
+      description_clean TEXT NOT NULL DEFAULT '',
+      severity TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT '',
+      module TEXT NOT NULL DEFAULT '',
+      reporter TEXT NOT NULL DEFAULT '',
+      assignee TEXT NOT NULL DEFAULT '',
+      remote_status TEXT NOT NULL DEFAULT '',
+      remote_status_label TEXT NOT NULL DEFAULT '',
+      remote_created_at TEXT NOT NULL DEFAULT '',
+      remote_modified_at TEXT NOT NULL DEFAULT '',
+      triage_state TEXT NOT NULL DEFAULT 'inbox' CHECK (
+        triage_state IN ('inbox', 'diagnosing', 'triaged', 'linked', 'ready_writeback', 'synced', 'ignored')
+      ),
+      linked_task_id TEXT,
+      diagnosis_json TEXT,
+      repair_note TEXT NOT NULL DEFAULT '',
+      is_hydrated INTEGER NOT NULL DEFAULT 0,
+      attachment_count INTEGER NOT NULL DEFAULT 0,
+      writeback_at INTEGER,
+      writeback_note TEXT NOT NULL DEFAULT '',
+      raw_json TEXT NOT NULL DEFAULT '{}',
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(connection_id, external_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ext_items_ws ON external_items(workspace_path, triage_state, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ext_items_conn ON external_items(connection_id, remote_modified_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ext_items_linked ON external_items(linked_task_id) WHERE linked_task_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS external_item_attachments (
+      id TEXT PRIMARY KEY,
+      item_id TEXT NOT NULL REFERENCES external_items(id) ON DELETE CASCADE,
+      name TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      sha256 TEXT,
+      local_rel_path TEXT,
+      mime_type TEXT NOT NULL DEFAULT '',
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'cached', 'failed')),
+      error TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ext_att_item ON external_item_attachments(item_id, id ASC);
+  `);
   const legacy = db.prepare(`SELECT id, waiting_reason, updated_at FROM tasks
     WHERE waiting_human = 1 AND status NOT IN ('done','archived')
       AND NOT EXISTS (SELECT 1 FROM task_acceptance a WHERE a.task_id = tasks.id)`).all();

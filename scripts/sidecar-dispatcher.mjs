@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { probeAgentApiBinary } from './lib/config-service.mjs';
+import { runDueConnectorSyncs } from './lib/connectors.mjs';
 import { openBoardDb, resolveDataDir, withTransaction } from './lib/db.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
 import { checkDependenciesMet, enqueueTaskDispatch, getPreferences } from './lib/state-machine.mjs';
@@ -264,6 +265,7 @@ async function startDaemon() {
       if (currentMinute !== lastCronMinuteChecked) {
         lastCronMinuteChecked = currentMinute;
         evaluateCronSchedules(db, now);
+        await runDueConnectorSyncs(db, dataDir, now.getTime());
       }
     } catch (err) {
       process.stderr.write(`[taskboard-sidecar] tick error: ${err}\n`);

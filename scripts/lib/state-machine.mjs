@@ -428,6 +428,12 @@ export function getBoardDigest(db) {
     .get();
 
   const features = db.prepare('SELECT COUNT(*) AS n, SUM(version) AS v FROM feature_records').get();
+  const extItems = db
+    .prepare('SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), 0) AS max_ts, COALESCE(SUM(version), 0) AS sum_ver FROM external_items')
+    .get();
+  const extConns = db
+    .prepare('SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), 0) AS max_ts FROM external_connections')
+    .get();
   const digest = [
     `${features.n}:${features.v || 0}`,
     `${taskStat?.cnt || 0}:${taskStat?.max_ts || 0}:${taskStat?.sum_ver || 0}`,
@@ -435,12 +441,19 @@ export function getBoardDigest(db) {
     `${commentStat?.cnt || 0}:${commentStat?.max_ts || 0}`,
     `${execStat?.cnt || 0}:${execStat?.max_ts || 0}`,
     `${settingsStat?.max_ts || 0}`,
+    `${extItems?.cnt || 0}:${extItems?.max_ts || 0}:${extItems?.sum_ver || 0}`,
+    `${extConns?.cnt || 0}:${extConns?.max_ts || 0}`,
   ].join('|');
 
   return {
     digest,
     taskCount: Number(taskStat?.cnt || 0),
-    updatedAt: Math.max(Number(taskStat?.max_ts || 0), Number(bindStat?.max_ts || 0)),
+    updatedAt: Math.max(
+      Number(taskStat?.max_ts || 0),
+      Number(bindStat?.max_ts || 0),
+      Number(extItems?.max_ts || 0),
+      Number(extConns?.max_ts || 0)
+    ),
   };
 }
 

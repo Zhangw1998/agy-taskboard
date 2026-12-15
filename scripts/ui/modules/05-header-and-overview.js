@@ -9,6 +9,9 @@
         if (active.id === 'searchInput') return false;
         return Boolean(
           active.closest('#settingsView') ||
+          active.closest('#triageView') ||
+          active.closest('#triageWritebackModal') ||
+          active.closest('#connEditorModal') ||
           active.closest('#catalogModal') ||
           active.closest('#detailModal') ||
           active.closest('#createModal') ||
@@ -94,6 +97,12 @@
           );
           projNavBadge.classList.toggle('hidden', !hasProjOverride);
         }
+        if (typeof updateTriageBadges === 'function') {
+          updateTriageBadges();
+        }
+        const inTriage = !inSettings && state.layout === 'triage';
+        document.querySelector('.search-wrap')?.classList.toggle('hidden', inTriage);
+        document.getElementById('filterPopoverWrap')?.classList.toggle('hidden', inTriage);
 
         const sel = document.getElementById('projectSelect');
         const validPaths = new Set(state.projects.map((p) => p.path));
@@ -289,6 +298,7 @@
         const overviewEl = document.getElementById('overviewView');
         const kanbanEl = document.getElementById('kanbanView');
         const listEl = document.getElementById('listView');
+        const triageEl = document.getElementById('triageView');
         const settingsEl = document.getElementById('settingsView');
         const collapsedStripEl = document.getElementById('collapsedStrip');
 
@@ -296,6 +306,7 @@
           overviewEl.classList.add('hidden');
           kanbanEl.classList.add('hidden');
           listEl.classList.add('hidden');
+          triageEl?.classList.add('hidden');
           collapsedStripEl.classList.add('hidden');
           settingsEl.classList.remove('hidden');
           if (!preserveScroll) {
@@ -307,9 +318,19 @@
         settingsEl.classList.add('hidden');
         const filtered = getFilteredTasks();
 
-        if (state.layout === 'overview') {
+        if (state.layout === 'triage') {
+          overviewEl.classList.add('hidden');
           kanbanEl.classList.add('hidden');
           listEl.classList.add('hidden');
+          collapsedStripEl.classList.add('hidden');
+          document.getElementById('activeFilterBar')?.classList.add('hidden');
+          document.getElementById('batchBar')?.classList.add('hidden');
+          triageEl?.classList.remove('hidden');
+          if (typeof ensureTriageLoaded === 'function') ensureTriageLoaded();
+        } else if (state.layout === 'overview') {
+          kanbanEl.classList.add('hidden');
+          listEl.classList.add('hidden');
+          triageEl?.classList.add('hidden');
           collapsedStripEl.classList.add('hidden');
           overviewEl.classList.remove('hidden');
           loadFeatureList();
@@ -317,12 +338,14 @@
         } else if (state.layout === 'list') {
           overviewEl.classList.add('hidden');
           kanbanEl.classList.add('hidden');
+          triageEl?.classList.add('hidden');
           collapsedStripEl.classList.add('hidden');
           listEl.classList.remove('hidden');
           renderListView(filtered);
         } else {
           overviewEl.classList.add('hidden');
           listEl.classList.add('hidden');
+          triageEl?.classList.add('hidden');
           kanbanEl.classList.remove('hidden');
           renderKanbanView(filtered);
         }

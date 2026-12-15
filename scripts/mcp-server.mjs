@@ -57,6 +57,26 @@ import {
   upsertTagDefinition,
 } from './lib/state-machine.mjs';
 import { getRuntimeHealth, inspectProjectConfig, saveProjectConfig } from './lib/config-service.mjs';
+import {
+  deleteConnection,
+  dispatchStandalonePrompt,
+  getConnectorStatusMap,
+  getExternalItemDetail,
+  getTriageSummary,
+  hydrateExternalItem,
+  listConnectorRemoteProjects,
+  listConnectorsAndConnections,
+  listExternalItems,
+  prepareTriageDiagnoseDispatch,
+  promoteExternalItemsToTask,
+  readExternalAttachmentDataUrl,
+  saveConnection,
+  saveExternalItemDiagnosis,
+  syncConnection,
+  testConnectorConnection,
+  updateExternalItemLocal,
+  writebackExternalItems,
+} from './lib/connectors.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getCachedUpdateStatus } from './lib/updater.mjs';
 import { discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
@@ -750,6 +770,38 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'taskboard_triage_get',
+    description: '只读获取外部工单收件箱中的单条工单详情、人工补充说明、AI 分析结论与本地已缓存截图路径（不修改外部平台）。',
+    inputSchema: {
+      type: 'object',
+      required: ['itemId'],
+      properties: {
+        itemId: { type: 'string', description: '外部工单本地 ID（格式如 conn-xxxx:12345）' },
+      },
+    },
+  },
+  {
+    name: 'taskboard_triage_save_diagnosis',
+    description: '保存对外部工单的只读 AI 根因分析结果（根因、疑似源码路径、风险等级与修复步骤）。仅写本地收件箱，不改动任何外部工单平台。',
+    inputSchema: {
+      type: 'object',
+      required: ['itemId', 'rootCauseSummary'],
+      properties: {
+        itemId: { type: 'string' },
+        category: { type: 'string', description: '问题分类，如 UI / 状态流转 / 网络 / 数据' },
+        confidence: { type: 'integer', minimum: 0, maximum: 100, description: '定位置信度 0-100' },
+        suspectedFiles: { type: 'array', items: { type: 'string' }, description: '真实存在的相对源码路径' },
+        fixTrack: { type: 'string', enum: ['fast', 'slow'] },
+        riskLevel: { type: 'string', enum: ['high', 'medium', 'low'] },
+        rootCauseSummary: { type: 'string', description: '根因分析摘要' },
+        fixSteps: { type: 'array', items: { type: 'string' }, description: '3-6 条可执行修复步骤' },
+        verification: { type: 'string', description: '建议验证方式或测试命令' },
+        manualReview: { type: 'boolean' },
+        manualReviewReason: { type: 'string' },
+      },
+    },
+  },
+  {
     name: 'taskboard_ui_action',
     description: 'Internal UI bridge endpoint exclusively for the Taskboard MCP App.',
     inputSchema: {
@@ -805,6 +857,21 @@ export const TOOL_DEFINITIONS = [
             'get_project_config',
             'save_project_config',
             'get_runtime_health',
+            'connectors_list',
+            'connector_save',
+            'connector_delete',
+            'connector_test',
+            'connector_remote_projects',
+            'connector_status_map',
+            'connector_sync',
+            'triage_list',
+            'triage_detail',
+            'triage_read_attachment',
+            'triage_update_item',
+            'triage_diagnose',
+            'triage_dispatch_prompt',
+            'triage_promote',
+            'triage_writeback',
           ],
         },
         payload: { type: 'object' },
@@ -1095,6 +1162,18 @@ export async function handleToolCall(name, args = {}) {
       );
     }
 
+    case 'taskboard_triage_get': {
+      const detail = getExternalItemDetail(db, DATA_DIR, String(args.itemId || ''));
+      return textResult(JSON.stringify(detail, null, 2));
+    }
+
+    case 'taskboard_triage_save_diagnosis': {
+      const detail = saveExternalItemDiagnosis(db, DATA_DIR, args);
+      return textResult(
+        `已保存外部工单 #${detail.item.externalKey} 的 AI 根因分析结果（分类：${detail.item.diagnosis?.category || '-'}，置信度：${detail.item.diagnosis?.confidence ?? 0}%，风险：${detail.item.diagnosis?.riskLevel || 'medium'}）。`
+      );
+    }
+
     case 'taskboard_ui_action': {
       const p = { ...args, ...(args.payload && typeof args.payload === 'object' ? args.payload : {}) };
       switch (args.action) {
@@ -1124,6 +1203,7 @@ export async function handleToolCall(name, args = {}) {
               updateStatus,
               runtimeHealth: getRuntimeHealth(db, DATA_DIR),
               projectConfigInfo: initialWs ? inspectProjectConfig(db, initialWs) : null,
+              triageSummary: getTriageSummary(db),
             })
           );
         }
@@ -1144,6 +1224,7 @@ export async function handleToolCall(name, args = {}) {
               tasks: listTasks(db, p),
               overviewTasks: listOverviewTasks(db, p),
               features: listFeatures(db, p),
+              triageSummary: getTriageSummary(db),
             })
           );
         }
@@ -1341,6 +1422,102 @@ export async function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify({ projectConfigInfo: saveProjectConfig(db, p) }));
         case 'get_runtime_health':
           return textResult(JSON.stringify({ runtimeHealth: getRuntimeHealth(db, DATA_DIR) }));
+        case 'connectors_list':
+          return textResult(
+            JSON.stringify(listConnectorsAndConnections(db, DATA_DIR, { workspacePath: p.workspacePath }))
+          );
+        case 'connector_save': {
+          const connection = saveConnection(db, DATA_DIR, p);
+          return textResult(
+            JSON.stringify({
+              connection,
+              ...listConnectorsAndConnections(db, DATA_DIR, { workspacePath: p.filterWorkspacePath || '' }),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        }
+        case 'connector_delete': {
+          const res = deleteConnection(db, p.connectionId || p.id);
+          return textResult(
+            JSON.stringify({
+              ...res,
+              ...listConnectorsAndConnections(db, DATA_DIR, { workspacePath: p.filterWorkspacePath || '' }),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        }
+        case 'connector_test':
+          return textResult(JSON.stringify(await testConnectorConnection(db, DATA_DIR, p)));
+        case 'connector_remote_projects':
+          return textResult(JSON.stringify(await listConnectorRemoteProjects(db, DATA_DIR, p)));
+        case 'connector_status_map':
+          return textResult(JSON.stringify(await getConnectorStatusMap(db, DATA_DIR, p)));
+        case 'connector_sync': {
+          const syncRes = await syncConnection(db, DATA_DIR, String(p.connectionId), { full: Boolean(p.full) });
+          return textResult(
+            JSON.stringify({
+              sync: syncRes,
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        }
+        case 'triage_list':
+          return textResult(
+            JSON.stringify({
+              ...listExternalItems(db, p),
+              ...listConnectorsAndConnections(db, DATA_DIR, { workspacePath: p.workspacePath }),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        case 'triage_detail': {
+          const detail = p.hydrate !== false
+            ? await hydrateExternalItem(db, DATA_DIR, String(p.itemId), { force: Boolean(p.force) })
+            : getExternalItemDetail(db, DATA_DIR, String(p.itemId));
+          return textResult(JSON.stringify(detail));
+        }
+        case 'triage_read_attachment':
+          return textResult(
+            JSON.stringify({ attachment: readExternalAttachmentDataUrl(db, DATA_DIR, String(p.attachmentId)) })
+          );
+        case 'triage_update_item':
+          return textResult(
+            JSON.stringify({
+              ...updateExternalItemLocal(db, DATA_DIR, String(p.itemId), p),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        case 'triage_diagnose':
+          return textResult(
+            JSON.stringify({
+              ...prepareTriageDiagnoseDispatch(db, DATA_DIR, p),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        case 'triage_dispatch_prompt':
+          return textResult(JSON.stringify(await dispatchStandalonePrompt(p)));
+        case 'triage_promote': {
+          const res = promoteExternalItemsToTask(db, DATA_DIR, p, {
+            createTaskFn: createTask,
+            enqueueTaskDispatchFn: enqueueTaskDispatch,
+          });
+          return textResult(
+            JSON.stringify({
+              ...res,
+              tasks: listTasks(db, {}),
+              overviewTasks: listOverviewTasks(db, {}),
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        }
+        case 'triage_writeback': {
+          const wb = await writebackExternalItems(db, DATA_DIR, p);
+          return textResult(
+            JSON.stringify({
+              ...wb,
+              triageSummary: getTriageSummary(db),
+            })
+          );
+        }
         default:
           throw new BoardError('UNKNOWN_UI_ACTION', `未知的界面操作：${args.action}`);
       }
@@ -1374,7 +1551,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.23.0',
+            version: '0.24.0',
           },
         },
       };
