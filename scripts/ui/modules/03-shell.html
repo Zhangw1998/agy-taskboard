@@ -1,0 +1,262 @@
+  <div class="app-shell" id="appShell">
+    <!-- Minimalist Low-Noise Header -->
+    <header class="topbar" id="boardHeader">
+      <div class="topbar-left" id="headerBoardControls">
+        <select id="projectSelect" class="ag-select" title="切换项目"></select>
+        <div class="segmented" id="layoutSegmented">
+          <button type="button" data-layout="kanban" class="active">看板</button>
+          <button type="button" data-layout="list">列表</button>
+          <button type="button" data-layout="overview">总览</button>
+        </div>
+      </div>
+
+      <div class="topbar-left hidden" id="headerSettingsControls">
+        <button id="backToBoardBtn" type="button" class="btn btn-outline">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+          <span>返回</span>
+        </button>
+        <span style="font-weight:600;font-size:14px;margin-left:4px;">设置</span>
+      </div>
+
+      <div class="topbar-right" id="headerRightControls">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input id="searchInput" type="text" class="ag-input search-input" placeholder="搜索…" />
+        </div>
+
+        <div class="filter-popover-wrap" id="filterPopoverWrap">
+          <button id="filterPopoverBtn" type="button" class="filter-trigger-btn" title="筛选与排序">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+            </svg>
+            <span>筛选</span>
+            <span id="filterActiveCountBadge" class="filter-count-badge hidden">0</span>
+          </button>
+
+          <div id="filterPopover" class="filter-popover hidden">
+            <div class="filter-popover-head">
+              <span class="filter-popover-title">筛选与排序</span>
+              <button type="button" class="btn btn-xs btn-ghost-link" id="resetFiltersBtn">重置</button>
+            </div>
+            <div class="filter-popover-grid">
+              <div class="filter-field">
+                <label for="moduleFilterSelect">模块</label>
+                <select id="moduleFilterSelect" class="ag-select">
+                  <option value="">全部模块</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="tagFilterSelect">标签</label>
+                <select id="tagFilterSelect" class="ag-select">
+                  <option value="">全部标签</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="priorityFilterSelect">优先级</label>
+                <select id="priorityFilterSelect" class="ag-select">
+                  <option value="">全部</option>
+                  <option value="urgent">紧急</option>
+                  <option value="normal">普通</option>
+                  <option value="low">低优</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="sortSelect">排序</label>
+                <select id="sortSelect" class="ag-select">
+                  <option value="priority_updated">默认（优先级 + 更新）</option>
+                  <option value="updated_desc">最近更新</option>
+                  <option value="created_desc">最近创建</option>
+                  <option value="id_asc">编号正序</option>
+                  <option value="status_asc">按状态</option>
+                </select>
+              </div>
+            </div>
+            <div class="filter-popover-toggles">
+              <button id="humanFilterBtn" type="button" class="chip-toggle">需协助</button>
+              <button id="batchModeBtn" type="button" class="chip-toggle">批量选择</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="topbarUpdateBtn" type="button" class="btn btn-xs btn-outline hidden" title="发现新版本">
+          ↑ 更新
+        </button>
+
+        <button id="refreshBtn" type="button" class="btn btn-icon quiet-sync-btn" title="自动同步中（点击立即刷新）">
+          <span id="liveSyncDot" class="live-sync-dot" style="position:static;width:7px;height:7px;"></span>
+        </button>
+
+        <button id="openSettingsBtn" type="button" class="btn btn-icon" title="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+        </button>
+
+        <button id="newTaskBtn" type="button" class="btn btn-primary" title="新建任务 (N)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>新建</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Filters Summary Strip -->
+    <div id="activeFilterBar" class="active-filter-strip hidden"></div>
+
+    <!-- Horizontal Collapsed Columns Strip -->
+    <div id="collapsedStrip" class="collapsed-bar hidden"></div>
+
+    <!-- Batch Selection Bar -->
+    <div id="batchBar" class="batch-bar hidden">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span id="batchCountLabel">已选 0 项</span>
+        <button type="button" class="btn btn-xs" id="clearBatchBtn">取消</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn btn-primary btn-xs" data-batch="complete_merge">验收完成</button>
+        <button type="button" class="btn btn-outline btn-xs" data-batch="move_pending">移入待处理</button>
+        <button type="button" class="btn btn-outline btn-xs" data-batch="archive">归档</button>
+        <button type="button" class="btn btn-danger btn-xs" data-batch="delete">删除</button>
+      </div>
+    </div>
+
+    <!-- Main Body -->
+    <main class="workspace-body">
+      <div id="bootLoader" class="boot-loader" role="status" aria-live="polite">
+        <span class="boot-loader-dot"></span>
+        <span id="bootLoaderText">正在加载任务看板…</span>
+        <button id="bootRetryBtn" type="button" class="btn btn-xs btn-outline hidden">重试</button>
+      </div>
+      <div id="overviewView" class="overview-container hidden"></div>
+      <div id="kanbanView" class="board-scroll hidden"></div>
+      <div id="listView" class="list-container hidden"></div>
+      <div id="settingsView" class="settings-layout hidden">
+        <nav class="settings-nav" id="settingsNav">
+          <button type="button" data-tab="general" class="active"><span>通用与外观</span></button>
+          <button type="button" data-tab="execution"><span>AI 与分支</span></button>
+          <button type="button" data-tab="automation"><span>自动化护栏</span></button>
+          <button type="button" data-tab="project">
+            <span>项目规则</span>
+            <span id="settingsNavProjectBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
+          </button>
+          <div class="settings-nav-divider"></div>
+          <button type="button" id="settingsOpenCatalogShortcut">
+            <span>模板与标签…</span>
+          </button>
+        </nav>
+        <section class="settings-content" id="settingsContent"></section>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="inventoryDraft" aria-label="审阅任务建议"></dialog>
+  <dialog id="inventoryDialog" aria-label="盘点功能"></dialog>
+  <dialog id="featureDialog" aria-label="功能记录"></dialog>
+
+  <!-- Standalone Template & Tag Studio Modal -->
+  <div id="catalogBackdrop" class="backdrop hidden">
+    <div class="catalog-modal" id="catalogModal"></div>
+  </div>
+
+  <!-- Centered Detail Modal -->
+  <div id="detailBackdrop" class="backdrop hidden">
+    <div class="modal detail-modal" id="detailModal"></div>
+  </div>
+
+  <!-- Split-Pane Create Task Composer Modal -->
+  <div id="createBackdrop" class="backdrop hidden">
+    <div class="modal composer-modal" id="createModal"></div>
+  </div>
+
+  <!-- Template Studio Editor Modal -->
+  <div id="tplEditorBackdrop" class="backdrop hidden" style="z-index:110;">
+    <div class="modal" id="tplEditorModal"></div>
+  </div>
+
+  <!-- Manual Add Workspace Modal -->
+  <div id="pinWsBackdrop" class="backdrop hidden">
+    <div class="modal" style="width:min(460px,92vw);">
+      <div class="composer-header">
+        <span style="font-weight:600;font-size:15px;">添加项目目录</span>
+        <button type="button" class="btn btn-icon" id="closePinWsBtn">✕</button>
+      </div>
+      <div class="composer-body">
+        <div class="field">
+          <label>项目根目录绝对路径</label>
+          <input id="pinWsInput" type="text" class="ag-input ag-input-full" placeholder="/Users/username/Projects/MyApp" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span></span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline btn-md" id="cancelPinWsBtn">取消</button>
+          <button type="button" class="btn btn-primary btn-md" id="confirmPinWsBtn">添加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Artifact Image Lightbox -->
+  <div id="artifactLightboxBackdrop" class="backdrop hidden" style="z-index:120;">
+    <div class="lightbox-modal" id="artifactLightboxModal">
+      <div class="composer-header">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span id="lightboxGroupBadge" class="lightbox-counter hidden"></span>
+          <span id="lightboxTitle" style="font-weight:650;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+          <span id="lightboxPath" class="mono-id" style="font-size:12px;color:var(--ag-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <span id="lightboxCounter" class="lightbox-counter hidden"></span>
+          <button type="button" class="btn btn-xs btn-outline" id="lightboxZoomToggleBtn">1:1 原图</button>
+          <button type="button" class="btn btn-xs btn-outline" id="lightboxCopyPathBtn">复制路径</button>
+          <button type="button" class="btn btn-icon" id="closeLightboxBtn" title="关闭 (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <button type="button" class="lightbox-nav-btn lightbox-nav-prev hidden" id="lightboxPrevBtn" title="上一张 (←)">‹</button>
+        <div class="lightbox-body" id="lightboxBody">
+          <img id="lightboxImg" src="" alt="UI 验证截图" />
+        </div>
+        <button type="button" class="lightbox-nav-btn lightbox-nav-next hidden" id="lightboxNextBtn" title="下一张 (→)">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified In-App Prompt / Confirm Dialog -->
+  <div id="appDialogBackdrop" class="backdrop hidden" style="z-index:200;">
+    <div class="modal" id="appDialogModal" style="width:min(500px,92vw);">
+      <div class="composer-header">
+        <span id="appDialogTitle" style="font-weight:650;font-size:15px;"></span>
+        <button type="button" class="btn btn-icon" id="closeAppDialogBtn" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="composer-body" style="gap:12px;">
+        <div id="appDialogMessage" style="font-size:13.5px;line-height:1.6;color:var(--ag-text-secondary);white-space:pre-line;"></div>
+        <div id="appDialogInputWrap" class="field hidden">
+          <input id="appDialogInput" type="text" class="ag-input ag-input-full hidden" />
+          <textarea id="appDialogTextarea" class="ag-input ag-input-full hidden" rows="8" style="min-height:180px;max-height:46vh;padding:10px 12px;font-size:13.5px;resize:vertical;font-family:inherit;line-height:1.6;"></textarea>
+          <span id="appDialogHint" class="hidden" style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.5;"></span>
+        </div>
+        <div id="appDialogSelectWrap" class="field hidden">
+          <label id="appDialogSelectLabel" for="appDialogSelect" style="font-size:12.5px;font-weight:600;color:var(--ag-text-secondary);"></label>
+          <select id="appDialogSelect" class="ag-select" style="width:100%;max-width:none;height:35px;background-color:var(--tb-control-bg);"></select>
+        </div>
+        <div id="appDialogOptionsWrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-md hidden" id="appDialogAltBtn"></button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button type="button" class="btn btn-outline btn-md" id="appDialogCancelBtn">取消</button>
+          <button type="button" class="btn btn-primary btn-md" id="appDialogConfirmBtn">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastEl" class="toast hidden"></div>

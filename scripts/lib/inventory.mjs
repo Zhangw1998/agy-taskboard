@@ -1,34 +1,20 @@
+import { parseSpec, tokens } from './inventory-spec.mjs';
+import { projectPlan } from './work-plan.mjs';
+import { savedTaskCheck } from './task-check.mjs';
+import { assessmentBuilder, assessmentReader, source, mock } from './feature-assessment.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { analyzeGap, taskHint } from './inventory-gaps.mjs';
 import { BoardError, withTransaction } from './db.mjs';
-import { listFeatures } from './features.mjs';
+import { listFeatures, saveFeature } from './features.mjs';
 import { listOverviewTasks, createTask, getBoardDigest } from './state-machine.mjs';
 import { discoverProjectsAndSessions, normalizeWorkspaceUri } from './workspace-discovery.mjs';
 
 const ignored = /^(?:node_modules|vendor|dist|build|out|coverage|target|Pods|DerivedData|__pycache__|generated|venv|bin|obj)$/i;
-const source = /\.(?:[cm]?[jt]sx?|vue|svelte|go|rs|py|php|kt|kts|java|swift|dart|rb|cs|cpp|h|m|mm)$/i;
-const scope = /纳入范围|功能(?:清单|列表|范围|需求)|产品功能|^(?:features|functional requirements|in scope|capabilities|user stories)$/i;
-const excluded = /不做|排除|不包含|不纳入|不支持|废弃|out of scope|non-goals?|excluded|deprecated/i;
 const norm = s => String(s || '').trim().toLowerCase();
 const key = (mod, name) => JSON.stringify([norm(mod), norm(name)]);
 const unique = items => [...new Set(items)];
 const words = s => unique(s.match(/[A-Za-z][A-Za-z0-9_]*/g) || []);
-const tokens = s => unique(s.match(/\b[A-Z]{1,8}\d{1,5}(?:[a-zA-Z]\d?)?\b/g) || []);
-function expandCodes(text, tables) {
-  const ids = new Set(tokens(text).filter(id => tables.has(id) || text.includes('`' + id + '`')));
-  // Expand only bounded ranges with the same prefix. Do not infer cross-module ownership.
-  for (const m of text.replaceAll('`', '').matchAll(/\b([A-Z]{1,8})(\d{1,5})([a-zA-Z]?)\s*[-–—~]\s*\1(\d{1,5})([a-zA-Z]?)\b/g)) {
-    const [,prefix,start,a,end,b] = m;
-    if (start === end && b && (!a || (a < b && a.toLowerCase() < b.toLowerCase()))) {
-      for (let i = (a || 'a').toLowerCase().charCodeAt(0); i <= b.toLowerCase().charCodeAt(0); i++)
-        ids.add(prefix + start + String.fromCharCode(i));
-    } else if (!a && !b && +end - +start <= 60) {
-      for (let n = +start; n <= +end; n++) ids.add(prefix + n);
-    }
-  }
-  return [...ids];
-}
 const endpoints = s => unique([...s.matchAll(/(?:^|[`"'\s(])((?:\/[\w.-]+){2,})(?=[`"'\s)?,，]|$)/gm)]
   .map(m => m[1]).filter(v => !/\.\w+$/.test(v)));
 const stem = file => path.basename(file, path.extname(file));
@@ -50,7 +36,7 @@ function collect(root, stats, testFiles) {
         if (!ignored.test(e.name)) walk(file, depth + 1);
       } else if (e.isFile() && !e.name.startsWith('_')) {
         if (/\.md$/i.test(file) && /(^|\/)(api|apis|openapi)\//i.test(file)) files.push([file,'api']);
-        else if (/\.md$/i.test(file) && /^(?:(?:docs\/)?(?:specs?|requirements|features|openspec)\/|(?:spec|requirements|features|readme)\.md$)/i.test(file))
+        else if (/\.md$/i.test(file) && /^(?:(?:docs\/)?(?:specs?|requirements|features|openspec)\/|(?:docs\/)?(?:spec|requirements|features|readme|prd|需求文档|产品需求|功能列表)\.md$)/i.test(file))
           files.push([file, 'spec']);
         else if (/(?:^|\/)(?:manifest|screens|prototypes|features)\.json$/i.test(file)) files.push([file,'manifest']);
         else if (source.test(file) && !/(?:^|\/)(?:specs?|docs|examples?|fixtures?)(?:\/|$)/i.test(file)) {
@@ -67,82 +53,13 @@ function collect(root, stats, testFiles) {
   return files.sort((a,b) => Number(a[1] === 'code') - Number(b[1] === 'code'));
 }
 
-function parseSpec(file, text) {
-  const lines = text.split(/\r?\n/);
-  const candidates = [];
-  const mod = /^(readme|requirements|spec|features|index)$/i.test(stem(file)) ? '' : stem(file);
-  let active = false, depth = 0, scopeIndent = -1, indent = null, fence = '', skipDepth = 0;
-  let current;
-  const stop = () => { active = false; current = null; indent = null; scopeIndent = -1; };
-  function add(title, i) {
-    const name = title.replace(/[*`]/g,'').replace(/（[^（）]*）$/,'').replace(/\s+\([^)]*\)$/, '').trim();
-    if (!name || name.length > 120 || excluded.test(name)) { current = null; return; }
-    current = { module: mod, name, ref: file + ':' + (i+1), body: [] };
-    candidates.push(current);
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const marker = line.match(/^\s*(```|~~~)/)?.[1];
-    if (marker) { if (!fence || marker === fence) fence = fence ? '' : marker; continue; }
-    if (fence || !line.trim()) continue;
-    const heading = line.match(/^(#{1,6})\s+(.+)/);
-    const bullet = line.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?(.+)/);
-    if (heading) {
-      const level = heading[1].length;
-      if (skipDepth && level > skipDepth) continue;
-      skipDepth = 0;
-      if (active && level <= depth) stop();
-      const title = heading[2].replace(/^[\d.、]+\s*/, '').trim();
-      if (excluded.test(title)) { stop(); skipDepth = level; continue; }
-      const explicit = title.match(/^(?:feature|功能)\s*[:：]\s*(.+)$/i);
-      if (explicit) { stop(); depth = level; add(explicit[1], i); }
-      else if (scope.test(title)) { stop(); active = true; depth = level; }
-      else if (active && level === depth + 1) { add(title, i); indent = -1; }
-      else if (current && !active && level <= depth) stop();
-    } else if (bullet && !skipDepth) {
-      const label = bullet[2].match(/^\*\*(.+?)\*\*/)?.[1] || bullet[2].split(/[:：]/)[0];
-      const spaces = bullet[1].length;
-      if (excluded.test(label.split('（')[0])) {
-        if (spaces <= scopeIndent || (indent !== null && spaces < indent)) stop();
-        else if (active && (indent === null || spaces === indent)) { indent = spaces; current = null; }
-        continue;
-      }
-      if (scope.test(label) && !excluded.test(label)) {
-        stop(); active = true; scopeIndent = spaces; depth = 6; continue;
-      }
-      if (active && spaces <= scopeIndent) stop();
-      if (active) {
-        if (indent === null) indent = spaces;
-        if (spaces < indent) stop();
-        else if (spaces === indent) add(label, i);
-      }
-    }
-    if (current) current.body.push(line);
-  }
-  // Join traceability tables only through exact identifiers in the same document.
-  const tables = new Map();
-  for (const line of lines) {
-    if (!line.startsWith('|') || excluded.test(line)) continue;
-    for (const id of tokens(line)) {
-      if (!tables.has(id)) tables.set(id, []);
-      if (tables.get(id).length < 12) tables.get(id).push(line);
-    }
-  }
-  return candidates.map(c => {
-    const body = c.body.join('\n');
-    const codes = expandCodes(body, tables);
-    const context = unique(codes.flatMap(id => tables.get(id) || [])).slice(0, 60);
-    return { ...c, codes, body: [body, ...context].join('\n') };
-  });
-}
-
 function scan(root, stats) {
   const specs = [], screens = [], symbols = new Map(), api = new Map(), routes = new Map(), apiDocs = new Set();
   function index(map, k, file) {
     if (!map.has(k)) map.set(k, new Set());
     if (map.get(k).size < 12) map.get(k).add(file);
   }
-  const tests = new Map();
+  const tests = new Map(), pages = [];
   let remaining = 32 * 1024 * 1024;
   for (const [file, kind] of collect(root, stats, (name, file) => index(tests, name, file))) {
     let text;
@@ -163,15 +80,17 @@ function scan(root, stats) {
     } else if (kind === 'manifest') {
       try {
         const data = JSON.parse(text);
-        if (!Array.isArray(data?.screens)) continue;
-        for (const row of data.screens) {
+        const entries = Array.isArray(data) && /(?:screens|prototypes)\.json$/i.test(file) ? data : data?.screens;
+        if (!Array.isArray(entries)) continue;
+        for (const row of entries) {
           if (screens.length >= 3000) { stats.truncated = true; break; }
           if (!row || typeof row.id !== 'string' || !row.id.trim()) continue;
           const module = String(row.module || '').split(/[:/]/).pop();
           const frame = String(row.capture?.frame_code || row.frame || tokens(String(row.name || ''))[0] || row.id);
           const name = row.feature || row.name || row.id;
           if (typeof name === 'string' && name.trim()) screens.push({ module, frame, file, name, id: row.id,
-            symbol: typeof row.component === 'string' ? row.component : '' });
+            symbol: typeof row.component === 'string' ? row.component :
+              String(row.roborazzi_glob || '').match(/([A-Za-z_]\w*)Kt\./)?.[1] || '' });
         }
       } catch { stats.skipped++; }
     } else if (kind === 'api') {
@@ -181,10 +100,24 @@ function scan(root, stats) {
     } else {
       stats.sourceFiles++;
       index(symbols, stem(file), file);
+      if (/^[A-Z][\w-]+(?:Screen|Page)$/.test(stem(file)) && !mock.test(file) &&
+          !/(?:^|\/)(?:common|components|shared|base|previews?)(?:\/|$)/i.test(file) &&
+          !/^(?:Base|Abstract|Default|Example|Demo|Preview|Empty|Error|Loading)(?:Screen|Page)$/.test(stem(file))) {
+        pages.push(file);
+      }
       for (const m of text.matchAll(/\b(?:class|function|struct|func|fun|def|interface|object|enum|trait|fn|const)\s+([A-Za-z_]\w*)/g))
         index(symbols, m[1], file);
       for (const route of endpoints(text)) index(routes, route, file);
     }
+  }
+  // A screen filename is a fallback clue when there is no product description.
+  if (!specs.length && !screens.length) {
+    for (const file of pages.slice(0, maxItems)) {
+      const module = file.match(/(?:^|\/)(?:features?|modules)\/([^/]+)\//i)?.[1] || '';
+      const name = stem(file).replace(/(?:Screen|Page)$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+      if (name.length <= 120) specs.push({ module, name, ref: file, codes: [], body: stem(file) });
+    }
+    if (pages.length > maxItems) stats.truncated = true;
   }
   stats.screens = screens.length;
   return { specs, screens, symbols, api, routes, apiDocs, tests };
@@ -235,7 +168,6 @@ export function scanInventory(root, tasks = [], features = []) {
     }
     if (matched) seenScreens.add(frame);
   }
-  stats.unmatchedScreens = screens.length - seenScreens.size;
   const resolved = new Set();
   for (const item of groups.values()) {
     item.sourceRef = item.refs[0].replace(/:\d+$/, '') + ' · ' + item.name;
@@ -248,9 +180,19 @@ export function scanInventory(root, tasks = [], features = []) {
     const item = candidate(f.module, f.name, '');
     if (item) Object.assign(item, { refs: [], sourceRef: f.sourceRef || 'feature:' + f.id, feature: f });
   }
+  const unmatchedByRef = new Map(screens.filter(f => !seenScreens.has(f)).map(f => [f.file + '#' + f.id, f]));
+  for (const item of groups.values()) {
+    for (const ref of item.feature?.prototypeRefs || []) {
+      const frame = unmatchedByRef.get(ref);
+      if (!frame) continue;
+      item.frames.push(frame);
+      seenScreens.add(frame);
+      unmatchedByRef.delete(ref);
+    }
+  }
+  stats.unmatchedScreens = screens.length - seenScreens.size;
   const rows = [];
   const filesFor = (map, names) => unique(names.flatMap(s => [...(map.get(s) || [])]));
-  const mock = /(?:^|\/)(?:mocks?|fakes?|stubs?|fixtures?)(?:\/|$)|(?:^|\/)(?:Mock|Fake|Stub)[A-Z]|[.](?:mock|fake|stub)[.]/;
   const taskIndex = tasks.map(t => ({ ...t, tokens: tokens(t.title) }));
   for (const item of groups.values()) {
     const { module, name, body, refs, frames } = item;
@@ -261,10 +203,11 @@ export function scanInventory(root, tasks = [], features = []) {
       const base = anchor[0].toUpperCase() + anchor.slice(1);
       for (const suffix of ['Page','View','Route','Screen','Controller','ViewModel']) hints.push(base + suffix);
     }
-    hints.push(...frames.map(f => f.symbol).filter(Boolean));
     const paths = endpoints(body);
-    const sourceFiles = unique([...filesFor(symbols, hints), ...filesFor(routes, paths)]);
-    const real = sourceFiles.filter(f => !mock.test(f));
+    const sourceFiles = unique([...filesFor(symbols, frames.map(f => f.symbol).filter(Boolean)),
+      ...filesFor(symbols, hints), ...filesFor(routes, paths), ...refs.filter(r => source.test(r))]);
+    const local = file => module && file.toLowerCase().split('/').includes(norm(module)) ? 1 : 0;
+    const real = sourceFiles.filter(f => !mock.test(f)).sort((a,b) => local(b) - local(a));
     const simulated = sourceFiles.filter(f => mock.test(f));
     const codes = new Set([...item.codes, ...frames.map(f => f.frame)]);
     const matches = taskIndex.filter(t => t.inventoryRef === sourceRef ||
@@ -292,10 +235,11 @@ export function scanInventory(root, tasks = [], features = []) {
     if (open.some(t => t.needsAttention) || feature?.status === 'blocked') flags.push('attention');
     if (!matches.length) flags.push('noTask');
     const row = {
-      name, module, sourceRef, refs: unique(refs).slice(0, 5), flags, featureId: feature?.id || null,
+      name, module, sourceRef, savedName: feature?.name || null, refs: unique(refs).slice(0, 5), flags, featureId: feature?.id || null,
       status: feature?.status || null, sourceFiles: real.slice(0, 4), mockFiles: simulated.slice(0, 3),
       testFiles: filesFor(tests, real.map(file => norm(stem(file)))).slice(0, 3),
       apiFiles: unique([...filesFor(api, paths), ...[...apiDocs].filter(file => body.includes(file))]).slice(0, 3),
+      frameIds: frames.map(f => f.id), frameFiles: unique(frames.map(f=>f.file)),
       frames: frames.slice(0, 5).map(f => f.file + '#' + f.id), frameCount: frames.length,
       taskIds: matches.map(t => t.id), attentionIds: open.filter(t => t.needsAttention).map(t => t.id),
     };
@@ -317,18 +261,156 @@ export function scanInventory(root, tasks = [], features = []) {
   return { stats, rows, unmatched, outstanding };
 }
 
-export function projectInventory(db, input) {
+function projectContext(db, input) {
   const ws = normalizeWorkspaceUri(input.workspacePath);
   if (!ws || !discoverProjectsAndSessions(db).some(p => p.path === ws) || !fs.existsSync(ws) || !fs.statSync(ws).isDirectory())
     throw new BoardError('INVALID_WORKSPACE', '请选择已登记且可访问的项目目录。');
   const filter = { workspacePath: ws };
-  const report = scanInventory(ws, listOverviewTasks(db, filter), listFeatures(db, filter));
+  const features = listFeatures(db, filter);
+  const tasks = listOverviewTasks(db, filter);
+  return { ws, tasks, features, check:savedTaskCheck(db, ws, features) };
+}
+
+export function projectWorkPlan(db, input) {
+  return projectPlan(db, projectContext(db, input), input.module);
+}
+
+export function projectInventory(db, input, includePlan = false) {
+  const { ws, tasks, features, check } = projectContext(db, input);
+  const report = scanInventory(ws, tasks, features);
+  if (includePlan) report.workPlan = projectPlan(db, {ws,tasks,features,check}, input.module);
+  if (check) {
+    if (input.module && !check.outdated) {
+      const ids = new Set(features.filter(f=>norm(f.module)===norm(input.module)).map(f=>f.id));
+      const relevant = entry=>entry.features.some(id=>ids.has(id));
+      const work = check.work.filter(relevant);
+      report.taskCheck = {...check,work,pending:check.pending?.filter(p=>ids.has(p.id)),coordination:check.coordination.filter(relevant),
+        featureCount:new Set(work.flatMap(w=>w.features.filter(id=>ids.has(id)))).size};
+    } else report.taskCheck = check;
+    const byId = new Map(tasks.map(t=>[t.id,t]));
+    for (const row of report.rows) {
+      if (!row.featureId) continue;
+      const work = check.work?.filter(item=>item.features.includes(row.featureId));
+      if (!work?.length) {
+        if ((check.outdated || check.pending?.some(p=>p.id===row.featureId)) && features.some(f=>f.id===row.featureId && ['partial','missing'].includes(f.assessment?.stage)))
+          row.gap = {kind:'review',reason:'任务或依据已变化，请重新核对已有工作。'};
+        continue;
+      }
+      const related = unique(work.flatMap(item=>item.tasks)).map(id=>byId.get(id)).filter(Boolean);
+      const needs = check.coordination.filter(c=>c.features.includes(row.featureId));
+      row.gap = {
+        kind:needs.length ? 'coordinate' : work.every(w=>w.kind==='reuse') ? 'continue' : 'review',
+        reason:work.map(w=>w.reason).join(' ') + (needs.length ? ' ' + needs.map(c=>c.request).join(' ') : ''),
+        related:related.map(t=>({id:t.id,title:t.title,linked:features.find(f=>f.id===row.featureId)?.taskIds.includes(t.id) || t.inventoryRef===row.sourceRef,hint:taskHint(t)})),
+      };
+    }
+  }
   if (input.module) {
     report.rows = report.rows.filter(r => norm(r.module) === norm(input.module));
     report.outstanding = report.outstanding.filter(t => norm(t.module) === norm(input.module));
     report.unmatched = report.unmatched.filter(r => norm(r.module) === norm(input.module));
   }
   return report;
+}
+
+// Only insert from current project sources, never let a refresh replace review decisions.
+export function organizeFeatures(db, input) {
+  const workspacePath = normalizeWorkspaceUri(input.workspacePath);
+  const invalid = message => { throw new BoardError('INVALID_FEATURE_LIST', message); };
+  if (!Array.isArray(input.items) || !input.items.length || input.items.length > maxItems)
+    invalid('请提供 1 至 ' + maxItems + ' 项功能。');
+  const digest = getBoardDigest(db).digest;
+  const report = projectInventory(db, { workspacePath });
+  const sources = new Map(report.rows.filter(r => r.refs.length).map(r => [r.sourceRef, r]));
+  const names = new Map(report.rows.map(r => [key(r.module, r.name), r.sourceRef]));
+  const frames = new Set(report.unmatched.map(f => f.ref));
+  const seen = new Set();
+  const additions = [];
+  for (const item of input.items) {
+    const row = sources.get(item?.sourceRef);
+    if (!row || seen.has(row.sourceRef)) invalid('来源已变化或重复，请重新读取功能列表。');
+    seen.add(row.sourceRef);
+    if (Object.keys(item).some(k => !['name','sourceRef','prototypeRefs','taskIds'].includes(k)))
+      invalid('整理时只能填写功能名称、来源、补充原型和关联任务。');
+    if (row.featureId) continue;
+    const name = item.name === undefined ? row.name : item.name;
+    if (typeof name !== 'string' || !name.trim()) invalid('请输入功能名称。');
+    const k = key(row.module, name);
+    if (names.has(k) && names.get(k) !== row.sourceRef) invalid('同一模块下的功能名称重复，请核对。');
+    names.set(k, row.sourceRef);
+    const prototypeRefs = item.prototypeRefs ?? [];
+    if (!Array.isArray(prototypeRefs) || !prototypeRefs.every(ref => frames.delete(ref)))
+      invalid('补充的原型已分配或不属于本项目，请重新读取未匹配原型。');
+    additions.push({ workspacePath, module: row.module, sourceRef: row.sourceRef, name,
+      status: 'pending', prototypeRefs, taskIds: item.taskIds ?? [] });
+  }
+  return withTransaction(db, () => {
+    if (getBoardDigest(db).digest !== digest)
+      throw new BoardError('INVENTORY_CHANGED', '整理期间看板有变化，请刷新后重试。');
+    const created = additions.map(item => saveFeature(db, item, 'organize').id);
+    return { created, skipped: input.items.length - created.length, unmatchedScreens: frames.size };
+  });
+}
+
+export function assessFeatures(db, input) {
+  const workspacePath = normalizeWorkspaceUri(input.workspacePath);
+  if (!Array.isArray(input.items) || !input.items.length || input.items.length > maxItems)
+    throw new BoardError('INVALID_ASSESSMENT', '请选择 1 至 ' + maxItems + ' 项功能。');
+  const digest = getBoardDigest(db).digest;
+  const report = projectInventory(db, { workspacePath });
+  const rows = new Map(report.rows.filter(r => r.featureId).map(r => [r.featureId, r]));
+  const tests = new Map();
+  collect(workspacePath,{skipped:0},(_,file)=>{
+    const name=stem(file);
+    tests.set(name,tests.has(name)?null:file);
+  });
+  const assess = assessmentBuilder(workspacePath, input.visualReport, tests);
+  const compare = assessmentReader();
+  const get = db.prepare('SELECT data, version FROM feature_records WHERE id=? AND workspace_path=?');
+  const task = db.prepare('SELECT version,status FROM tasks WHERE id=? AND workspace_path=?');
+  const seen = new Set();
+  const updates = input.items.map(item => {
+    if (!item || typeof item.id !== 'string' || seen.has(item.id) ||
+        Object.keys(item).some(k => !['id','ifVersion','stage','finding','next','sources','reports'].includes(k)))
+      throw new BoardError('INVALID_ASSESSMENT', '只允许更新实现进度，每项功能只能出现一次。');
+    seen.add(item.id);
+    const record = get.get(item.id, workspacePath);
+    if (!record || record.version !== item.ifVersion || !rows.has(item.id))
+      throw new BoardError('FEATURE_CONFLICT', '功能或对应的资料已变化，请刷新后重新核对。');
+    const data = JSON.parse(record.data);
+    const prior = data.assessment;
+    data.assessment = assess(item, rows.get(item.id));
+    const linked = data.taskIds.map(id=>[id,task.get(id,workspacePath)]);
+    data.assessment.linkedVersions = Object.fromEntries(linked.map(([id,t])=>[id,t?.version]));
+    data.assessment.linkedStates = Object.fromEntries(linked.map(([id,t])=>[id,t?.status]));
+    if (prior) {
+      const changes=compare(workspacePath,prior).changes.filter(c=>c.kind!=='baseline');
+      for (const [id,t] of linked) {
+        if (prior.linkedVersions?.[id]!==t?.version) changes.push({
+          kind:'task',file:id,from:prior.linkedStates?.[id],to:t?.status,
+          detail:'版本 '+(prior.linkedVersions?.[id] ?? '未知')+' → '+(t?.version ?? '已移除'),
+        });
+      }
+      const differs=['stage','finding','next','tests','visual'].some(key=>
+        JSON.stringify(prior[key])!==JSON.stringify(data.assessment[key]));
+      if (changes.length || differs) {
+        const {stage,finding,next,checkedAt,revision,tests,visual} = prior;
+        data.assessment.previous={stage,finding,next,checkedAt,revision,tests,visual,changes};
+      } else if (prior.previous) {
+        data.assessment.previous=prior.previous;
+      }
+    }
+    return [JSON.stringify(data), item.id, workspacePath, item.ifVersion];
+  });
+  // Keep manual verification dates intact. A code review cannot supersede an acceptance report.
+  return withTransaction(db, () => {
+    if (getBoardDigest(db).digest !== digest) throw new BoardError('FEATURE_CONFLICT', '看板已变化，请刷新重试。');
+    const save = db.prepare('UPDATE feature_records SET data=?,version=version+1 WHERE id=? AND workspace_path=? AND version=?');
+    for (const params of updates) {
+      if (save.run(...params).changes !== 1) throw new BoardError('FEATURE_CONFLICT', '功能已变化，请刷新重试。');
+    }
+    return { assessed: updates.length };
+  });
 }
 
 export function createInventoryTask(db, input) {

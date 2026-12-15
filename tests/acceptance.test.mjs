@@ -6,7 +6,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { openBoardDb } from '../scripts/lib/db.mjs';
 import {
-  agentCompleteTask, claimTask, createTask, flagHumanOrComment, getTaskDetail, pinWorkspace,
+  submitPlan, agentApprovePlan, agentCompleteTask, claimTask, createTask, flagHumanOrComment, getTaskDetail, pinWorkspace,
   savePreferences, submitExecutionReport, uiBatchOperate, uiCompleteTask, uiMoveTaskStatus,
   updateTask, updateChecklist, exportFullBackup, importFullBackup,
 } from '../scripts/lib/state-machine.mjs';
@@ -207,7 +207,12 @@ test('协调请求随备份恢复，报告不能跨库直接复用',t=>{
 test('仅指定标签启用严格验收，其他任务继续支持批量勾选',t=>{
   const f=fixture(t,{acceptance:{whenTags:['pilot'],requiredGates:['read']}});
   f.claim();
-  assert.equal(f.report({itemEvidence:undefined,checkAll:true,autoComplete:true}).autoCompleted,true);
+  const ordinary=f.report({itemEvidence:undefined,checkAll:true,autoComplete:true});
+  assert.equal(ordinary.autoCompleted,false);
+  assert.ok(ordinary.task.checklist.every(i=>i.checked));
+  assert.equal(ordinary.task.acceptance.strict,false);
+  uiCompleteTask(f.db,f.args);
+  assert.equal(f.detail().status,'done');
   const other=f.make({tags:['pilot']});
   const args={...f.args,taskId:other};
   assert.equal(claimTask(f.db,args).task.acceptance.strict,true);
@@ -252,4 +257,66 @@ test('MCP 提醒、就绪、详情渲染和重新提交保持一致',async t=>{
   blocked(f);
   await call('taskboard_claim',f.args);
   assert.match(await submit(),/一步完成验收/);
+});
+
+test('项目仅人工时阻止方案代批与自动完成，手动验收仍可进行', t=>{
+  const f=fixture(t,{agentCompletePolicy:'ui_only'});
+  const args={taskId:f.make({track:'slow'}),planMarkdown:'调整数据存储方案，涉及新依赖及兼容性，提交方案等待选择。'};
+  submitPlan(f.db,args);
+  assert.throws(()=>agentApprovePlan(f.db,{...args,confirmationNote:'已确认'}),{code:'AGENT_APPROVE_DISABLED'});
+  f.claim();
+  const result=f.report({autoComplete:true});
+  assert.equal(result.autoCompleted,false);
+  assert.equal(result.task.status,'review');
+  assert.throws(()=>agentCompleteTask(f.db,f.args),{code:'AGENT_COMPLETE_DISABLED'});
+  uiCompleteTask(f.db,f.args);
+  assert.equal(f.detail().status,'done');
+});
+
+test('项目策略优先于全局，自动验收模式仍要求人工同意方案', t=>{
+  const f=fixture(t,{agentCompletePolicy:'auto_on_pass'});
+  savePreferences(f.db,{agentCompletePolicy:'ui_only'});
+  const args={taskId:f.make({track:'slow'}),planMarkdown:'调整数据存储方案，涉及新依赖及兼容性，提交方案等待选择。'};
+  submitPlan(f.db,args);
+  assert.throws(()=>agentApprovePlan(f.db,args),{code:'CONFIRMATION_NOTE_REQUIRED'});
+  assert.equal(agentApprovePlan(f.db,{...args,confirmationNote:'用户同意方案一'}).task.planApproved,true);
+  f.claim();
+  assert.equal(f.report({autoComplete:true}).autoCompleted,true);
+});
+
+test('未配置门禁时，批量勾选和文字报告不能代替自动验收证据', t=>{
+  const f=fixture(t,{acceptance:undefined,qualityGates:undefined});
+  f.claim();
+  const r=f.report({itemEvidence:undefined,checkAll:true,verification:'已验证',autoComplete:true});
+  assert.equal(r.task.status,'review');
+  assert.match(r.autoCompleteDeferredReason,/必需门禁/);
+  assert.throws(()=>agentCompleteTask(f.db,f.args),{code:'ACCEPTANCE_BLOCKED'});
+  uiCompleteTask(f.db,f.args);
+  assert.equal(f.detail().status,'done');
+});
+
+test('非严格任务的自动验收同样要求逐项证据及当前版本', t=>{
+  const f=fixture(t,{acceptance:undefined});
+  f.claim();
+  const r=f.report({itemEvidence:undefined,checkAll:true,autoComplete:true});
+  assert.equal(r.task.status,'review');
+  assert.match(r.autoCompleteDeferredReason,/逐项证据/);
+  f.claim();
+  f.report();
+  fs.writeFileSync(path.join(f.ws,'read.js'),'const value = 2;');
+  assert.throws(()=>agentCompleteTask(f.db,f.args),{code:'ACCEPTANCE_BLOCKED'});
+  f.claim();
+  assert.equal(f.report({autoComplete:true}).autoCompleted,true);
+});
+
+test('工作区禁止自动合并时不受工作树旧配置影响，保留工作树',t=>{
+  const f=fixture(t,{allowAgentMergeWorktree:true});
+  updateTask(f.db,{taskId:f.id,isolationMode:'worktree'});
+  const cwd=f.claim().task.worktreeMap.rootWorktreeDir;
+  fs.writeFileSync(f.file,JSON.stringify({...f.config,allowAgentMergeWorktree:false}));
+  const r=f.report({autoComplete:true});
+  assert.equal(r.autoCompleted,false);
+  assert.match(r.autoCompleteDeferredReason,/允许 Agent 自动合并 Worktree/);
+  assert.equal(f.detail().status,'review');
+  assert.ok(fs.existsSync(cwd));
 });

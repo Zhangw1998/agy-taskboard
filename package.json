@@ -1,0 +1,20 @@
+{
+  "name": "agy-taskboard",
+  "version": "0.23.0",
+  "description": "Spec-anchored native taskboard plugin for Antigravity with Git worktree isolation, quality gates, and live MCP App UI.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Zhangw1998/agy-taskboard.git"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build:ui": "node scripts/build-ui.mjs",
+    "check:ui": "node scripts/build-ui.mjs --check",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/build-ui.mjs --check && node --test tests/*.test.mjs"
+  }
+}

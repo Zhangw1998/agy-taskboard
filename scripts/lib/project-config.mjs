@@ -1,8 +1,25 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const configRevision = text => createHash('sha256').update(text).digest('hex');
+
 export const PROJECT_CONFIG_FILENAME = '.taskboard.json';
+
+export const COMPLETE_POLICIES = new Set(['ui_only', 'chat_confirmed', 'auto_on_pass']);
+export const DISPATCH_TARGETS = new Set(['project', 'dispatcher']);
+
+// Decisions belong to the selected workspace. Worktree copies may predate a policy change.
+export function resolveAgentPolicy(prefs, config) {
+  if (config?.parseError) return { agentCompletePolicy: 'ui_only', allowAgentMergeWorktree: false };
+  const local = config?.exists ? config : {};
+  const globalPolicy = COMPLETE_POLICIES.has(prefs.agentCompletePolicy) ? prefs.agentCompletePolicy : 'chat_confirmed';
+  return {
+    agentCompletePolicy: COMPLETE_POLICIES.has(local.agentCompletePolicy) ? local.agentCompletePolicy : globalPolicy,
+    allowAgentMergeWorktree: local.allowAgentMergeWorktree ?? Boolean(prefs.allowAgentMergeWorktree),
+  };
+}
 
 export const DEFAULT_ARTIFACT_GROUPS = [
   { key: 'heatmap', icon: '🔍', title: '视觉对比 / Diff', emptyHint: '暂无视觉对比图', badge: '🔍 视觉对比' },
@@ -108,10 +125,13 @@ export function loadProjectConfig(workspacePath, worktreeRoot = '') {
 
   const emptyConfig = {
     exists: false,
+    revision: 'missing',
     configPath: '',
     parseError: '',
     defaultIsolation: '',
     defaultTrack: '',
+    defaultDispatchTarget: '',
+    defaultConversationId: '',
     agentCompletePolicy: '',
     allowAgentMergeWorktree: undefined,
     uiVerification: {
@@ -130,7 +150,9 @@ export function loadProjectConfig(workspacePath, worktreeRoot = '') {
 
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(foundPath, 'utf8'));
+    const text = fs.readFileSync(foundPath, 'utf8');
+    emptyConfig.revision = configRevision(text);
+    raw = JSON.parse(text);
   } catch (err) {
     return {
       ...emptyConfig,
@@ -173,10 +195,13 @@ export function loadProjectConfig(workspacePath, worktreeRoot = '') {
 
   return {
     exists: true,
+    revision: emptyConfig.revision,
     configPath: foundPath,
     parseError: '',
     defaultIsolation: raw.defaultIsolation === 'worktree' || raw.defaultIsolation === 'direct' ? raw.defaultIsolation : '',
     defaultTrack: raw.defaultTrack === 'fast' || raw.defaultTrack === 'slow' ? raw.defaultTrack : '',
+    defaultDispatchTarget: DISPATCH_TARGETS.has(raw.defaultDispatchTarget) ? raw.defaultDispatchTarget : '',
+    defaultConversationId: typeof raw.defaultConversationId === 'string' ? raw.defaultConversationId.trim() : '',
     agentCompletePolicy: ['ui_only', 'chat_confirmed', 'auto_on_pass'].includes(raw.agentCompletePolicy)
       ? raw.agentCompletePolicy
       : '',
@@ -247,18 +272,15 @@ export function runProjectQualityGates(projectConfig, workingDir, taskTags = [])
   const shellBin = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
 
   for (const gate of applicable) {
-    let gateCwd = rootDir;
-    if (gate.cwd) {
-      const candidate = path.resolve(rootDir, gate.cwd);
-      const rel = path.relative(rootDir, candidate);
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(candidate)) {
-        gateCwd = candidate;
-      }
-    }
-
     const startedAt = Date.now();
     const shellArgs = process.platform === 'win32' ? ['/c', gate.command] : ['-lc', gate.command];
     try {
+      const gateCwd = path.resolve(rootDir, gate.cwd || '.');
+      const rel = path.relative(rootDir, gateCwd);
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) ||
+          !fs.existsSync(gateCwd) || !fs.statSync(gateCwd).isDirectory()) {
+        throw new Error('门禁工作目录无效，请核对项目配置中的 cwd。');
+      }
       const stdout = execFileSync(shellBin, shellArgs, {
         cwd: gateCwd,
         encoding: 'utf8',

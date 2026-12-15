@@ -79,11 +79,15 @@ test('1. 内置模板已去除八股空话清单，且出卡支持源码路径�
   db.close();
 });
 
-test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清单/留言，taskboard_submit_report 支持 checkAll + autoComplete', async () => {
+test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清单/留言，taskboard_submit_report 提供逐项证据并自动完成', async () => {
   const ws = makeTempDir('mcp-ws');
   initGitRepo(ws);
   fs.writeFileSync(path.join(ws, '.gitignore'), '.worktrees/\n', 'utf8');
   fs.writeFileSync(path.join(ws, 'AGENTS.md'), '# Test Spec\n- 运行 node --check 验证\n', 'utf8');
+  fs.writeFileSync(path.join(ws,'.taskboard.json'), JSON.stringify({qualityGates:[
+    { id: 'syntax', command: 'node --check math.js' },
+    { id: 'sub', command: "node --input-type=module -e \"import {sub} from './math.js'; if (sub(4,1)!==3) process.exit(1)\"" },
+  ]}));
   fs.writeFileSync(path.join(ws, 'math.js'), 'export const add = (a, b) => a + b;\n', 'utf8');
   execFileSync('git', ['add', '.'], { cwd: ws, stdio: 'ignore' });
   execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: ws, stdio: 'ignore' });
@@ -152,7 +156,10 @@ test('2. MCP 两步极简闭环：taskboard_claim 一步返回完整详情/清�
       summary: '已在 math.js 新增 sub 具名导出函数。',
       files: ['math.js'],
       verification: 'node --check math.js 通过',
-      checkAll: true,
+      itemEvidence: [
+        { itemId:'chk-1', gateId:'sub', detail:'具名导入 sub，调用 sub(4,1) 返回 3' },
+        { itemId:'chk-2', gateId:'syntax', detail:'node --check math.js 退出码为 0' },
+      ],
       autoComplete: true,
     })
   ).content[0].text;

@@ -14,6 +14,10 @@ try {
   NativeDatabaseSync = null;
 }
 
+export function isNativeSqliteAvailable() {
+  return Boolean(NativeDatabaseSync);
+}
+
 function toSqlLiteral(val) {
   if (val === null || val === undefined) return 'NULL';
   if (typeof val === 'boolean') return val ? '1' : '0';
@@ -53,18 +57,84 @@ function bindPositionalSql(sql, params) {
 class SqliteCliFallback {
   constructor(dbPath) {
     this.dbPath = dbPath;
+    this._snapshots = [];
+  }
+
+  _createSnapshot(tag) {
+    const snapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-sqlite-tx-'));
+    const snapPath = path.join(snapDir, 'snap.db');
+    if (fs.existsSync(this.dbPath)) {
+      const escapedSnap = snapPath.replace(/'/g, "''");
+      execFileSync('sqlite3', [this.dbPath, `.backup '${escapedSnap}'`], {
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
+    this._snapshots.push({ tag, snapDir, snapPath, hadFile: fs.existsSync(this.dbPath) });
+  }
+
+  _restoreSnapshot(entry) {
+    if (!entry) return;
+    if (entry.hadFile && fs.existsSync(entry.snapPath)) {
+      const escapedSnap = entry.snapPath.replace(/'/g, "''");
+      execFileSync('sqlite3', [this.dbPath, `.restore '${escapedSnap}'`], {
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
+  }
+
+  _cleanupSnapshot(entry) {
+    if (!entry?.snapDir) return;
+    try {
+      fs.rmSync(entry.snapDir, { recursive: true, force: true });
+    } catch {}
   }
 
   exec(sql) {
     const trimmed = sql.trim().toUpperCase();
-    if (
-      (trimmed.startsWith('BEGIN') && !trimmed.includes(';')) ||
-      trimmed === 'COMMIT' ||
-      trimmed === 'ROLLBACK' ||
-      trimmed.startsWith('SAVEPOINT ') ||
-      trimmed.startsWith('RELEASE SAVEPOINT ') ||
-      trimmed.startsWith('ROLLBACK TO SAVEPOINT ')
-    ) {
+    if (trimmed.startsWith('BEGIN') && !trimmed.includes(';')) {
+      this._createSnapshot('__ROOT__');
+      return;
+    }
+    if (trimmed === 'COMMIT') {
+      while (this._snapshots.length > 0) {
+        this._cleanupSnapshot(this._snapshots.pop());
+      }
+      return;
+    }
+    if (trimmed === 'ROLLBACK') {
+      const root = this._snapshots[0];
+      this._restoreSnapshot(root);
+      while (this._snapshots.length > 0) {
+        this._cleanupSnapshot(this._snapshots.pop());
+      }
+      return;
+    }
+    if (trimmed.startsWith('SAVEPOINT ')) {
+      const sp = trimmed.slice('SAVEPOINT '.length).trim().replace(/;$/, '');
+      this._createSnapshot(sp);
+      return;
+    }
+    if (trimmed.startsWith('RELEASE SAVEPOINT ')) {
+      const sp = trimmed.slice('RELEASE SAVEPOINT '.length).trim().replace(/;$/, '');
+      const idx = this._snapshots.map((s) => s.tag).lastIndexOf(sp);
+      if (idx >= 0) {
+        while (this._snapshots.length > idx) {
+          this._cleanupSnapshot(this._snapshots.pop());
+        }
+      }
+      return;
+    }
+    if (trimmed.startsWith('ROLLBACK TO SAVEPOINT ')) {
+      const sp = trimmed.slice('ROLLBACK TO SAVEPOINT '.length).trim().replace(/;$/, '');
+      const idx = this._snapshots.map((s) => s.tag).lastIndexOf(sp);
+      if (idx >= 0) {
+        this._restoreSnapshot(this._snapshots[idx]);
+        while (this._snapshots.length > idx + 1) {
+          this._cleanupSnapshot(this._snapshots.pop());
+        }
+      }
       return;
     }
     execFileSync('sqlite3', ['-bail', this.dbPath], {
@@ -107,7 +177,11 @@ class SqliteCliFallback {
     };
   }
 
-  close() {}
+  close() {
+    while (this._snapshots.length > 0) {
+      this._cleanupSnapshot(this._snapshots.pop());
+    }
+  }
 }
 
 export class BoardError extends Error {
@@ -138,7 +212,7 @@ export function normalizeTaskStatus(raw, fallback = '') {
 
 export const DEFAULT_PREFERENCES = {
   theme: 'auto', // 'auto' | 'light' | 'dark'
-  defaultLayout: 'overview', // 'overview' | 'kanban' | 'list'
+  defaultLayout: 'kanban', // 'kanban' | 'list' | 'overview'
   compactMode: false,
   autoRefreshBoard: true,
   expandUiArtifactsByDefault: false,
@@ -166,6 +240,8 @@ export const DEFAULT_PREFERENCES = {
   enableStopGate: true,
   agentCompletePolicy: 'chat_confirmed', // 'ui_only' | 'chat_confirmed' | 'auto_on_pass'
   allowAgentMergeWorktree: false,
+  defaultDispatchTarget: 'project', // 'project' | 'dispatcher'
+  projectGlobalFallback: 'ask', // 'ask' | 'reuse_recent' | 'dispatcher'
   uiVerificationPrompt: '',
   enableAutoCodeReview: false,
   autoCheckUpdates: true,
@@ -379,6 +455,7 @@ CREATE TABLE IF NOT EXISTS task_templates (
   dod_json TEXT NOT NULL DEFAULT '[]',
   tags_json TEXT NOT NULL DEFAULT '[]',
   builtin INTEGER NOT NULL DEFAULT 0,
+  customized INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
 
@@ -866,6 +943,7 @@ function ensureMigrationsAndSeeds(db, dbPath) {
   ensureColumn(db, 'task_templates', 'model_name', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'task_templates', 'reasoning_effort', "TEXT NOT NULL DEFAULT 'auto'");
   ensureColumn(db, 'task_templates', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'task_templates', 'customized', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'tasks', 'module', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'tasks', 'spec_path', 'TEXT');
   ensureColumn(db, 'tasks', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -916,7 +994,7 @@ function ensureMigrationsAndSeeds(db, dbPath) {
          dod_json = excluded.dod_json,
          tags_json = excluded.tags_json,
          updated_at = excluded.updated_at
-       WHERE task_templates.builtin = 1`
+       WHERE task_templates.builtin = 1 AND task_templates.customized = 0`
     );
     for (const tpl of BUILTIN_TEMPLATES) {
       upsertBuiltin.run(
@@ -1000,28 +1078,31 @@ export function openBoardDb(dataDir) {
   return { db, dbPath, assetsDir };
 }
 
-let txDepth = 0;
+const txDepthMap = new WeakMap();
 export function withTransaction(db, fn) {
-  const spName = `sp_board_${txDepth}`;
-  if (txDepth === 0) {
+  const depth = txDepthMap.get(db) || 0;
+  const spName = `sp_board_${depth}`;
+  if (depth === 0) {
     db.exec('BEGIN IMMEDIATE');
   } else {
     db.exec(`SAVEPOINT ${spName}`);
   }
-  txDepth += 1;
+  txDepthMap.set(db, depth + 1);
   try {
     const result = fn();
-    txDepth -= 1;
-    if (txDepth === 0) {
+    const nextDepth = (txDepthMap.get(db) || 1) - 1;
+    txDepthMap.set(db, nextDepth);
+    if (nextDepth === 0) {
       db.exec('COMMIT');
     } else {
       db.exec(`RELEASE SAVEPOINT ${spName}`);
     }
     return result;
   } catch (err) {
-    txDepth -= 1;
+    const nextDepth = Math.max(0, (txDepthMap.get(db) || 1) - 1);
+    txDepthMap.set(db, nextDepth);
     try {
-      if (txDepth === 0) {
+      if (nextDepth === 0) {
         db.exec('ROLLBACK');
       } else {
         db.exec(`ROLLBACK TO SAVEPOINT ${spName}`);

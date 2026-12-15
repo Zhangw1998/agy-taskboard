@@ -53,8 +53,16 @@ function runGitLocal(args, cwd) {
   }
 }
 
+let cachedLocalPluginInfo = null;
+let cachedLocalPluginKey = '';
+let cachedLocalPluginAt = 0;
+
 export function getLocalPluginInfo(pluginRoot) {
   const root = path.resolve(String(pluginRoot));
+  const now = Date.now();
+  if (cachedLocalPluginInfo && cachedLocalPluginKey === root && now - cachedLocalPluginAt < 60_000) {
+    return { ...cachedLocalPluginInfo };
+  }
   let manifest = { name: 'taskboard', version: '0.0.0', repository: DEFAULT_REPO_URL };
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
@@ -81,7 +89,7 @@ export function getLocalPluginInfo(pluginRoot) {
     if (brRes.ok) currentBranch = brRes.stdout;
   }
 
-  return {
+  const info = {
     pluginRoot: root,
     name: manifest.name,
     currentVersion: manifest.version,
@@ -92,6 +100,10 @@ export function getLocalPluginInfo(pluginRoot) {
     owner: repoInfo.owner,
     repo: repoInfo.repo,
   };
+  cachedLocalPluginInfo = info;
+  cachedLocalPluginKey = root;
+  cachedLocalPluginAt = now;
+  return { ...info };
 }
 
 function readUpdateCache(db) {
@@ -323,6 +335,7 @@ export async function applyPluginUpdate(db, pluginRoot, options = {}) {
     }
   }
 
+  cachedLocalPluginInfo = null;
   const localAfter = getLocalPluginInfo(root);
   const changed =
     localAfter.currentVersion !== localBefore.currentVersion ||

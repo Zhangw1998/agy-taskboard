@@ -150,3 +150,93 @@ test('首项明确排除后仍盘点同级功能，范围列表结束后忽略�
   });
   assert.deepEqual(scanInventory(ws).rows.map(r => r.name), ['Export', '导出明细']);
 });
+
+test('从需求表和原型组件找代码，排除未纳入项，按原型文件定位实现', () => {
+  const ws = fixture({
+    'docs/PRD.md': '## 功能列表\n| 编号 | 功能名称 | 页面 |\n| --- | --- | --- |\n| P1 | 订单查询 | `P1` |\n| P2 | 退款 | 已排除 |',
+    'prototypes/screens.json': JSON.stringify([{id:'page',frame:'P1',roborazzi_glob:'*OrderPageKt.OrderPreview*.png'}]),
+    'src/OrderPage.kt':'fun OrderPage() {}',
+  });
+  const { rows } = scanInventory(ws);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name,'订单查询');
+  assert.deepEqual(rows[0].refs,['docs/PRD.md:4']);
+  assert.equal(rows[0].frameCount,1);
+  assert.deepEqual(rows[0].sourceFiles,['src/OrderPage.kt']);
+  assert.equal(rows[0].status,null);
+});
+
+test('没有需求和原型清单时从页面文件名补充线索，跳过测试、模拟代码和通用组件', () => {
+  const ws = fixture({ 'src/features/orders/OrderHistoryScreen.kt':'fun OrderHistoryScreen() {}',
+    'src/components/TooltipPage.tsx':'', 'src/foo/mock/MockPaymentPage.vue':'',
+    'src/test/PaymentPage.kt':'', 'src/BaseScreen.kt':'', 'src/DetailService.ts':'' });
+  const { rows } = scanInventory(ws);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].name, 'Order History');
+  assert.equal(rows[0].module,'orders');
+  assert.equal(rows[0].status,null);
+  assert.deepEqual(rows[0].sourceFiles,['src/features/orders/OrderHistoryScreen.kt']);
+});
+
+test('AI 批量整理只新增待验证项，关联核实过的原型和任务，用户改名或重复整理不覆盖验证结果', async t => {
+  const ws = fixture({
+    'specs/orders.md':'## 功能清单\n- **订单**\n- **发票**',
+    'screens.json':JSON.stringify({screens:[{id:'d',module:'orders',name:'详情',component:'OrderDetail'}]}),
+    'src/OrderDetail.tsx':'export function OrderDetail() {}',
+  });
+  const {db} = openBoardDb(process.env.TASKBOARD_DATA_DIR);
+  t.after(() => db.close());
+  pinWorkspace(db,ws);
+  const task = createTask(db,{workspacePath:ws,title:'修复详情'});
+  const call = async (name,args) => JSON.parse((await handleToolCall(name,{ workspacePath:ws,...args })).content[0].text);
+  const inventory = await call('taskboard_inventory',{});
+  const byName = name => inventory.rows.find(r => r.name === name).sourceRef;
+  const args = {action:'organize',items:[
+    {sourceRef:byName('订单'),name:'查看订单详情',prototypeRefs:[inventory.unmatched[0].ref],taskIds:[task.id]},
+    {sourceRef:byName('发票'),name:'下载发票'},
+  ]};
+  const result = await call('taskboard_features',args);
+  assert.equal(result.created.length,2);
+  assert.equal(result.unmatchedScreens,0);
+  const [first,second] = result.created.map(id => listFeatures(db,{workspacePath:ws}).find(f=>f.id===id));
+  assert.equal(first.status,'pending');
+  assert.equal(first.evidence,'');
+  assert.deepEqual(first.taskIds,[task.id]);
+  assert.equal(first.origin,'organize');
+  assert.throws(() => saveFeature(db, {workspacePath:ws,sourceRef:first.sourceRef,
+    name:'重复保存',status:'pending'},'ui'), {code:'FEATURE_DUPLICATE'});
+  const confirmed = {workspacePath:ws,id:second.id,ifVersion:second.version,module:'orders',
+    name:'发票下载',status:'available',build:'v1',evidence:'文件已下载'};
+  saveFeature(db,confirmed,'ui');
+  saveFeature(db,{...first,ifVersion:first.version,name:'订单明细'},'ui');
+  const before = getBoardDigest(db).digest;
+  assert.equal((await call('taskboard_features',args)).skipped,2);
+  assert.equal(getBoardDigest(db).digest,before);
+  const after = await call('taskboard_inventory',{});
+  assert.equal(after.rows.length,2);
+  assert.equal(after.stats.unmatchedScreens,0);
+  const details = after.rows.find(r=>r.featureId===first.id);
+  assert.equal(details.savedName,'订单明细');
+  assert.equal(details.frameCount,1);
+  assert.deepEqual(details.sourceFiles,['src/OrderDetail.tsx']);
+  assert.equal(after.rows.find(r=>r.featureId===second.id).status,'available');
+  assert.equal(after.stats.tasks,1);
+});
+
+test('批量整理遇到未知来源、重复、跨项目或越权状态时整批回退', async t => {
+  const ws=fixture({'requirements.md':'## Features\n- One\n- Two'});
+  const other=fixture({});
+  const {db}=openBoardDb(process.env.TASKBOARD_DATA_DIR);
+  t.after(()=>db.close());
+  pinWorkspace(db,ws);
+  pinWorkspace(db,other);
+  const task=createTask(db,{workspacePath:other,title:'其他项目'});
+  const [a,b] = scanInventory(ws).rows.map(r=>r.sourceRef);
+  const batch = extra => handleToolCall('taskboard_features',{workspacePath:ws,action:'organize',
+    items:[{sourceRef:a},{sourceRef:b,...extra}]});
+  for (const extra of [{sourceRef:a},{sourceRef:'不存在'}, {name:'one'}, {name:'x'.repeat(121)},
+      {prototypeRefs:['fake#id']},{status:'available'}, {taskIds:[task.id]}]) {
+    await assert.rejects(batch(extra));
+    assert.equal(listFeatures(db,{workspacePath:ws}).length,0);
+  }
+});

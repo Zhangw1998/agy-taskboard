@@ -12,10 +12,12 @@
      - `track = "slow"` 且方案未确认：不改业务源码，结合源码调用链调用 `taskboard_submit_plan` 提交紧凑方案（涉及文件、核心思路、验证命令）；用户在对话明确同意且策略允许时可调用 `taskboard_approve_plan` 后再认领编码。
      - `track = "fast"` 或方案已确认：在指定目录内直击根因完成修改与测试（缺陷修复需排查相邻代码同类隐患；需求边界或接口变动同步更新关联 Spec）。
    - **第二步 · 一步提交报告与勾选清单（无需逐条刷 `taskboard_checklist`）**：
-     - 完成验证后调用 `taskboard_submit_report`，直接传入 `files`、`summary`（2–3 句讲清实质变化）、`verification`、可选 `howToVerify`（2–3 条人工快速核对指引），普通任务可设置 **`checkAll: true`**（或 `checkedItemIds`）一次性勾选已验证清单！若项目配置了 `.taskboard.json` 中的 `qualityGates`，系统会自动实跑机器质量门禁与 Diff 红线扫描，必需门禁未通过时须先修复再重新提交。
+     - 完成验证后调用 `taskboard_submit_report`，直接传入 `files`、`summary`（2–3 句讲清实质变化）、`verification`、可选 `howToVerify`（2–3 条人工快速核对指引），普通任务可设置 `checkAll` 或 `checkedItemIds` 勾选供人工核对的清单。AI 自主完结时为每项提交独立的 `itemEvidence`（itemId、gateId、detail），关联本轮必需门禁。若项目配置了 `.taskboard.json` 中的 `qualityGates`，系统会自动实跑机器质量门禁与 Diff 红线扫描，必需门禁未通过时须先修复再重新提交。
      - **带 `UI` 标签的任务**：按项目 `AGENTS.md` / Spec / `.taskboard.json` 规范运行 UI 检查或视觉对比，将关键界面截图/视觉对比图按 `"说明::路径"`（或 `{ label, path, category: "diff" | "screenshot" }`）写入 `artifacts` 供看板直接看图验收。
 3. **受控验收分流（禁止用 `taskboard_update` 直接改 `done`）**：
-   - 在 `auto_on_pass` 策略下：**不含 `UI` 标签、机器质量门禁全绿、且未被评为高风险或复审建议修改**的常规任务可在 `taskboard_submit_report` 中直接传 `autoComplete: true` 一步合并完结，不堆积在 `review`（待确认）。
+   - 以项目实际生效的策略为准。技术选型、需求冲突和关键依据不足时先说明影响与建议，等待用户决定。方案代批与人工验收代办均需如实填写 `confirmationNote`。仅看板模式请等待用户在看板操作。
+   - 没有适用的必需门禁，或缺少当前版本、逐项验证依据时，主动告知用户原因及恢复条件。能自行补验的先补验，需用户协调的及时记录，禁止自行填写用户确认依据。
+   - 在 `auto_on_pass` 策略下：**不含 `UI` 标签、至少有一项必需门禁且全部通过、当前 Git 版本与逐项证据有效、且未被评为高风险或复审建议修改**的常规任务可在 `taskboard_submit_report` 中直接传 `autoComplete: true` 一步合并完结，不堆积在 `review`（待确认）。
    - **带 `UI` 标签的任务**、**高风险/质量门禁异常/AI 独立复审（`code-reviewer`）建议修改**的任务，或 `chat_confirmed` / `ui_only` 模式下：停留在 `review`（待确认）等待用户确认；用户在对话明确确认后，可调用 `taskboard_complete`（填入 `confirmationNote`）完结，并按需将真正有长期复用价值的根因约束写入 `lessonsLearned`。
 
 > 提示：个人或特定项目的补充流程规则可写入同目录 `rules/AGENTS.local.md`（已加入 `.gitignore`）。
@@ -24,6 +26,47 @@
 
 - 认领时若显示「严格验收」，在 `taskboard_submit_report` 的 `itemEvidence` 逐项提交 `itemId`、匹配的必需 `gateId` 和具体可核对的 `detail`。只填实际验证过的断言。批量勾选无法代替逐项证据。
 - 发现必须由人决定或协调的缺口，立即向用户说明依据、影响、建议与恢复条件，用 `taskboard_flag_human` 传稳定的 `requestKey`、`waitingForHuman: true` 及 `waitingReason`。继续不受影响的工作。收到就绪信号后用原编号标记 false，重新执行并提交验证报告。资源就绪本身不代表验收完成。
+
+## 自动推进一轮任务
+
+- 收到带轮次的自动派发时，优先遵守本节。只调用一次 `taskboard_auto_claim`，按派发参数传入项目、轮次和任务编号。失败或被取消立即结束。不要再使用普通领取，不自行启动其他会话。
+- 只执行本次明确指定的动作。方案只读分析并提交，复验只核实条件并验证。开发时保留已有改动，在分配的目录里实现、测试和修复。提交时遵循原项目验收要求和权限，缺少必要依据保持待验收。
+- 遇到必须由人决定或提供条件的情况，停止当前项，向用户说明缺口、影响、建议及恢复条件。用 `taskboard_flag_human` 报告具体问题，标记 `waitingForHuman=true` 后结束本次执行。后台会继续核对其他独立任务。不要自行把条件标记为就绪。
+- 询问自动推进进度时，使用 `taskboard_work_plan` 的 `automatic.run`。只有 `done` 表示任务已经验收，`finished` 仅代表本轮派发和处理已经结束。
+
+## 安排下一步工作
+
+- 用户询问接下来做什么、今天有哪些任务或需要协调什么时，先按当前项目调用 `taskboard_work_plan`。用户只要求安排时保持只读。分别报告可先做的事、需要确认的决定和外部条件，说明建议顺序与原因。
+- `first` 是当前优先建议，`items` 给出具体步骤。只有 `canStart` 为真才考虑执行该步骤。仅在用户授权执行的范围内推进。按 `source` 区分任务、功能和建议。准备动手前重读任务和工作区，对照 `localChanges`，保留现有改动。若有变化就重新判断。已有执行者时避免重复领取。
+- `develop` 才进入开发流程。`plan` 仅整理和提交方案。`verify` 核实实际条件并按要求验证，缺少证据时保持待验收。`recheck` 先核对最新依据、未完成要求和任务覆盖范围，未经核实不重复创建任务。需要更新判断时按下文复查受影响的功能。`wait`、`decide` 和 `active` 暂不认领。优先继续其他独立工作。
+- 根据 `needIds` 在 `needs` 查找具体请求。技术选型、需求冲突或范围变更用 `decision`，缺少接口、账号、设备、测试数据或其他外部条件用 `resource`。在 `taskboard_flag_human` 使用 `requestType`，在核对报告的协调事项中使用 `type`。用户确认一个决定不代表其他条件已满足。没有授权时不向第三方发送消息。
+
+## 自动整理功能列表
+
+- 用户说「整理功能列表」「根据原型和代码补全功能」时，读取当前项目的 `taskboard_inventory`。逐项检查 `rows` 中的需求原文、原型状态、入口代码和未完成任务。大项目可按模块读取。项目资料只用于核对产品需求。
+- 用用户能理解的操作命名，把同一功能的不同画面和报错状态归到一起。依据不足时保留未匹配项，说明还缺哪些资料。发现需求和代码冲突先指出具体差异。不要把项目名、业务术语、原型编号或环境规则写进插件。
+- 对有明确来源且 `featureId` 为空的条目，一次调用 `taskboard_features`，传 `action=organize`、`workspacePath` 和 `items`。每项沿用 `sourceRef`，可提供 `name`、从 `unmatched` 核实的 `prototypeRefs` 和已核对任务正文的 `taskIds`。标题相似不足以关联，不能照搬扫描结果的任务编号。没有新条目时跳过写入。
+- 重新读取盘点结果，说明新增、保留、待确认及未匹配的数量。已有记录不覆盖，任务不派发，验收不代办。用户只要求查看或分析时只读。
+
+## 更新发生变化的功能
+
+- 用户要求更新项目进度时，先调用 `taskboard_progress_changes`，传当前项目绝对路径。区分尚未评估、依据变化、需要复核的任务与已保存的前后对比。历史对比本身无需再评估。
+- 按变化清单核对实际文件及关联行为，优先处理新失败、未完成的改动和需求冲突。仅有计时变化时跳过。旧版用例明细未知时不能宣称内容一致。测试报告不能代替当前版本实测。共享代码有变化时逐项检查，不按模块批量改状态。
+- 只对已核实的受影响功能调用 `taskboard_assess_features`，传原记录版本、重新核对的结论与有效文件。保留仍有效的测试及画面对比路径，画面对比文件不同的功能分批提交。不要更改任务、可用性或验收。只要求查看时保持只读。
+- 当 `taskReview` 有内容或任务报告已过期时，调用 `taskboard_check_feature_tasks`，优先核实 pending 中变动的任务。将有效的 retained 与 retainedCoordination 与新判断合并，去重后按下方规则保存完整报告。回读核对前后变化和仍待协调的内容。
+
+## 评估每项功能的进度
+
+- 用户要求更新实现进度时，读取目标项目的 `taskboard_inventory` 与 `taskboard_features` 的 `list`。新发现的功能按上节整理。只要求查看时保持只读。
+- 逐项核对当前范围和变更决定，从用户入口跟到实际数据读写，核对成功、失败和返回后的状态。查清测试覆盖的行为、运行版本和限制。测试通过数、截图、任务状态都不能单独证明可用。旧版实测须注明时间或版本。需要人工协调时说明具体缺口及影响。
+- 调用 `taskboard_assess_features`，按项目传 `workspacePath` 和一批 `items`。每项使用现有 `id`、`ifVersion`，写清 `finding`、`next`，用 `sources` 引用项目内文件及行号。主流程已有实现用 `connected`，缺少一部分用 `partial`，确认核心功能未接通用 `missing`。有明确隐藏决定用 `hidden`，需求冲突用 `scope`，依据不足用 `unknown`。未搜到文件本身不能作为缺失的依据。
+- 只传确实相关的单组 JUnit XML 相对路径到各项 `reports`。有原型对比报告时一并传项目内 `visualReport`，不手填通过数。回读每项 `assessment`，将需要重查、没有覆盖或有差异的项目单列。不得改动功能可用性、代替用户验收或自动创建任务。
+
+## 核对功能缺口与任务
+
+- 用户要求核对缺口或找出遗漏任务时，用当前项目的 `taskboard_check_feature_tasks`，将过期判断单列。读取所有未完成任务与验收要求，跨模块核对。相似文字只用于定位，用 `taskboard_get` 核对相关任务的说明、验收、报告和留言，包含已完成和已归档记录。结合当前代码判断历史验收是否覆盖实际问题。
+- 先沿用原任务（reuse），只缺验收项或相同责任范围内的小改动就补充原任务（extend）。只有未覆盖的独立开发工作才建议新增（missing），说明和邻近任务的界限。范围有冲突时单列待决定事项（decision）。多个功能共用同一修复时合并，列出所有涉及的功能 ID。先查已有文档，把只有人能决定或提供的条件按负责方分组。
+- 需要在总览展示核对结果时，用 `taskboard_save_task_check` 传同项目的 token、work 和 coordination，只保存本地报告。所有仍有效的缺口都需核对。用 `taskboard_inventory` 回读 taskCheck。只要求查询时保持只读。核对不建卡、不改勾选、不派发、不修改关联或代替验收。另获授权创建前重新读取最新任务与报告，复核同来源、同名和不同标题的相同工作。
 
 ## 功能盘点
 

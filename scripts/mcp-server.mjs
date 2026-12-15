@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { projectInventory, createInventoryTask } from './lib/inventory.mjs';
+import { claimAutoTask, startAutoRun, stopAutoRun } from './lib/auto-run.mjs';
+import { overviewDigest, progressChanges } from './lib/progress.mjs';
+import { checkFeatureTasks, saveTaskCheck } from './lib/task-check.mjs';
+import { IMPLEMENTATION_STAGES } from './lib/feature-assessment.mjs';
+import { projectInventory, projectWorkPlan, createInventoryTask, organizeFeatures, assessFeatures } from './lib/inventory.mjs';
 import { listFeatures, saveFeature, FEATURE_STATES } from './lib/features.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +22,7 @@ import {
   enqueueTaskDispatch,
   exportFullBackup,
   flagHumanOrComment,
-  getBoardDigest,
+  getAgentPolicy,
   getModelCatalog,
   getPreferences,
   getTagCatalog,
@@ -34,6 +38,7 @@ import {
   readTaskDiff,
   readWorkspaceSpec,
   resetTagCatalog,
+  resetTemplate,
   savePreferences,
   saveTemplate,
   scanWorktreeHealth,
@@ -51,6 +56,7 @@ import {
   updateTask,
   upsertTagDefinition,
 } from './lib/state-machine.mjs';
+import { getRuntimeHealth, inspectProjectConfig, saveProjectConfig } from './lib/config-service.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getCachedUpdateStatus } from './lib/updater.mjs';
 import { discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
@@ -164,7 +170,22 @@ function loadExternalMdExtensions() {
   return { dir: MD_EXTENSIONS_DIR, cssBlocks, jsBlocks, files };
 }
 
+let cachedUiHtmlKey = '';
+let cachedUiHtmlValue = '';
+
 export function assembleUiHtml() {
+  const safeMtime = (p) => {
+    try {
+      return fs.statSync(p).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  const cacheKey = `${safeMtime(UI_HTML_PATH)}:${safeMtime(UI_VENDOR_MD_PATH)}:${safeMtime(MD_EXTENSIONS_DIR)}`;
+  if (cachedUiHtmlValue && cachedUiHtmlKey === cacheKey) {
+    return cachedUiHtmlValue;
+  }
+
   let html = fs.readFileSync(UI_HTML_PATH, 'utf8');
   let vendorMdJs = '';
   try {
@@ -224,6 +245,8 @@ export function assembleUiHtml() {
     html = html.replace('</body>', () => `${bodyInject}\n</body>`);
   }
 
+  cachedUiHtmlKey = cacheKey;
+  cachedUiHtmlValue = html;
   return html;
 }
 
@@ -260,13 +283,88 @@ export const TOOL_DEFINITIONS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'taskboard_auto_claim',
+    description: '仅接收插件本轮已经派发的这一项任务。按派发内容原样提供项目、轮次和任务编号。失败就停止，不能通过普通领取绕过。',
+    inputSchema: { type:'object',required:['workspacePath','runId','taskId'],additionalProperties:false,properties:{
+      workspacePath:{type:'string'},runId:{type:'string'},taskId:{type:'string'},conversationId:{type:'string'},
+    }},
+  },
+  {
+    name: 'taskboard_work_plan',
+    description: '只读查看项目接下来该做什么。first 是建议优先处理的一项，items 按操作排序，needs 单列决定和外部条件。canStart 仅指可做 next 所述步骤。查看建议不会认领任务、派发、确认方案或验收。',
+    inputSchema: {type:'object',required:['workspacePath'],properties:{
+      workspacePath:{type:'string',description:'已登记的项目路径'},module:{type:'string',description:'可选，限定模块'},
+    }},
+    annotations:{readOnlyHint:true},
+  },
+  {
+    name: 'taskboard_progress_changes',
+    description: '只读查看本项目功能的依据变化、当前与上次测试结果、需要复核的任务及最近一次判断变化。只对受影响的功能核对后按需更新。',
+    inputSchema:{type:'object',required:['workspacePath'],properties:{
+      workspacePath:{type:'string'},module:{type:'string'}
+    }},
+    annotations:{readOnlyHint:true},
+  },
+  {
+    name: 'taskboard_check_feature_tasks',
+    description: '只读核对当前部分实现和核心功能未接通的功能。返回全部未完成任务及验收要求、历史任务和跨模块文字线索。请用 taskboard_get 复核相关任务正文、执行记录和留言，合并重复工作。线索不代表已覆盖。',
+    inputSchema: {type:'object',required:['workspacePath'],properties:{workspacePath:{type:'string'}}},
+    annotations:{readOnlyHint:true},
+  },
+  {
+    name: 'taskboard_save_task_check',
+    description: '把 AI 核对后的本地报告显示在项目总览。仅保存报告，绝不改动任务、验收或功能。使用上次 taskboard_check_feature_tasks 的 token，每项工作可以涉及多个功能，协调事项单列。',
+    inputSchema: {type:'object',required:['workspacePath','token','work','coordination'],properties:{
+      workspacePath:{type:'string'}, token:{type:'string'},
+      work:{type:'array',minItems:1,maxItems:500,items:{type:'object',additionalProperties:false,
+        required:['kind','features','title','tasks','history','reason','acceptance'],properties:{
+          kind:{type:'string',enum:['reuse','extend','missing','decision'],description:'沿用原任务、补充原任务、缺少开发任务、待决定范围'},
+          features:{type:'array',items:{type:'string'},description:'涉及的功能 ID'},
+          tasks:{type:'array',items:{type:'string'},description:'未完成的关联任务编号，缺少任务时只列需避免重复的相邻工作'},
+          history:{type:'array',items:{type:'string'},description:'已完成或归档的相关任务编号'},
+          title:{type:'string',maxLength:180}, reason:{type:'string',maxLength:500,description:'现有任务已覆盖什么，还缺什么'},
+          acceptance:{type:'string',maxLength:500,description:'下一步和验收要求'},
+        }}},
+      coordination:{type:'array',maxItems:500,items:{type:'object',additionalProperties:false,
+        required:['features','owner','request'],properties:{
+          features:{type:'array',items:{type:'string'}},owner:{type:'string',maxLength:50,description:'由谁决定或提供条件'},
+          type:{type:'string',enum:['decision','resource'],description:'decision 表示需确认的选择，resource 表示需提供的资料或条件'},
+          request:{type:'string',maxLength:500,description:'需要的决定或外部条件、建议和影响'},
+        }}},
+    }},
+  },
+  {
+    name: 'taskboard_assess_features',
+    description: '根据实际需求、原型和代码逐项写入 AI 实现进度和下一步。自动读取指定的单组 JUnit XML 和可选画面对比报告。不会改变可用性结论、任务或验收。通过 taskboard_features 的 list 读取版本和结果。',
+    inputSchema: { type:'object', required:['workspacePath','items'], properties:{
+      workspacePath:{type:'string',description:'已登记项目的绝对路径'},
+      visualReport:{type:'string',description:'项目内画面对比 JSON 相对路径，screens 数组中以 id 和 PASS/FAIL 的 status 匹配原型'},
+      items:{type:'array', minItems:1, maxItems:500, items:{type:'object', additionalProperties:false,
+        required:['id','ifVersion','stage','finding','next','sources'],properties:{
+          id:{type:'string'}, ifVersion:{type:'integer'},
+          stage:{type:'string',enum:IMPLEMENTATION_STAGES,description:'connected 主流程已有实现，partial 部分实现，missing 核心功能未接通，scope 范围待确认，hidden 按要求隐藏，unknown 依据不足'},
+          finding:{type:'string',maxLength:500,description:'已实现的用户行为、发现的缺口与局限'},
+          next:{type:'string',maxLength:500,description:'下一项需要补齐或复验的具体行为'},
+          sources:{type:'array',maxItems:12,items:{type:'string'},description:'实际核对过的代码及文档相对路径，可带行号'},
+          reports:{type:'array',maxItems:12,items:{type:'string'},description:'对应功能的 JUnit XML 相对路径，不得借用无关用例'},
+        }}},
+    }},
+  },
+  {
     name: 'taskboard_features',
-    description: '查询功能可用性，或登记待验证、未开发、缺少外部条件的功能。同一项目内以功能名称和可选模块去重。验收条件由项目定义。更新需要 id 和 ifVersion，提交完整记录。需要人工协调时应同时对关联任务调用 taskboard_flag_human。确认可用或不可用请在总览中核对证据。',
+    description: 'list 查询已保存功能。organize 根据 taskboard_inventory 返回的 sourceRef 批量整理功能，可改为易懂的名称、补充未匹配原型和核实过的任务。只新增待验证项，跳过已有项。save 新建或更新单项功能。同一项目内以功能名称和可选模块去重。验收条件由项目定义。更新需要 id 和 ifVersion，提交完整记录。需要人工协调时应同时对关联任务调用 taskboard_flag_human。确认可用或不可用请在总览中核对证据。',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['list', 'save'] },
+        action: { type: 'string', enum: ['list', 'save', 'organize'] },
+        items: { type: 'array', minItems: 1, maxItems: 500, description: 'organize 必填，每项对应一条来源',
+          items: { type: 'object', required: ['sourceRef'], additionalProperties: false, properties: {
+            sourceRef: { type: 'string', description: '当前项目盘点结果中 rows 的 sourceRef 原值' },
+            name: { type: 'string', description: '用户能看懂的功能名称，省略时沿用文档标题' },
+            prototypeRefs: { type: 'array', items: { type: 'string' }, description: '已核实属于此功能的 unmatched 中的 ref' },
+            taskIds: { type: 'array', items: { type: 'string' }, description: '核对任务内容后确定的同项目任务，不能直接复制匹配结果' },
+          } } },
         workspacePath: { type: 'string', description: '项目绝对路径。保存时必填' },
         id: { type: 'string' }, ifVersion: { type: 'integer' },
         name: { type: 'string' }, module: { type: 'string' },
@@ -458,15 +556,15 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'taskboard_approve_plan',
     description:
-      '在设置允许的策略（chat_confirmed / auto_on_pass）下，由 Agent 代为批准处于待确认（review）列且方案未确认的修改方案并移入待处理（pending），以便继续认领编码。chat_confirmed 模式下必须提供用户在对话中的明确同意依据（confirmationNote）。',
+      '在设置允许的策略（chat_confirmed / auto_on_pass）下，由 Agent 代为批准处于待确认（review）列且方案未确认的修改方案并移入待处理（pending），以便继续认领编码。两种模式都必须填写用户同意当前方案的明确依据（confirmationNote）。',
     inputSchema: {
       type: 'object',
-      required: ['taskId'],
+      required: ['taskId', 'confirmationNote'],
       properties: {
         taskId: { type: 'string' },
         confirmationNote: {
           type: 'string',
-          description: '用户在对话中同意该修改方案的明确依据（chat_confirmed 策略必填）',
+          description: '用户在对话中明确同意该修改方案的依据',
         },
         feedback: { type: 'string', description: '可选：用户补充的方案调整备注' },
         conversationId: { type: 'string' },
@@ -509,11 +607,11 @@ export const TOOL_DEFINITIONS = [
         },
         checkAll: {
           type: 'boolean',
-          description: '普通任务可传 true，自动使用 verification 作为证据一次性勾选全部未完检查项，省去逐条调用 taskboard_checklist',
+          description: '普通任务可批量勾选供人工核对，AI 自动验收仍需逐项证据',
         },
         itemEvidence: {
           type: 'array',
-          description: '严格任务逐项提交。每项需独立说明，关联实际运行成功的门禁 ID。',
+          description: '严格验收或 AI 自主完结时逐项提交。每项需独立说明，关联实际运行成功的门禁 ID。',
           items: { type: 'object', required: ['itemId', 'gateId', 'detail'], properties: {
             itemId: { type: 'string' }, gateId: { type: 'string' }, detail: { type: 'string' },
           } },
@@ -645,6 +743,7 @@ export const TOOL_DEFINITIONS = [
         restoreAutoDetect: { type: 'boolean', description: 'true 恢复默认状态' },
         requestKey: { type: 'string', description: '同一协调缺口使用相同编号，默认 default。就绪后按此编号传 waitingForHuman=false，仍须重新提交验证报告。' },
         waitingReason: { type: 'string' },
+        requestType: { type:'string',enum:['decision','resource'], description:'技术选型或需求决定用 decision，缺少外部条件用 resource' },
         comment: { type: 'string' },
         conversationId: { type: 'string' },
       },
@@ -679,6 +778,8 @@ export const TOOL_DEFINITIONS = [
             'approve_plan',
             'complete_task',
             'reject_review',
+            'auto_run_start',
+            'auto_run_stop',
             'dispatch_now',
             'dispatch_code_review',
             'batch_op',
@@ -692,6 +793,7 @@ export const TOOL_DEFINITIONS = [
             'save_preferences',
             'save_template',
             'delete_template',
+            'reset_template',
             'upsert_tag',
             'delete_tag',
             'reset_tags',
@@ -700,6 +802,9 @@ export const TOOL_DEFINITIONS = [
             'scan_health',
             'check_update',
             'apply_update',
+            'get_project_config',
+            'save_project_config',
+            'get_runtime_health',
           ],
         },
         payload: { type: 'object' },
@@ -737,9 +842,20 @@ export async function handleToolCall(name, args = {}) {
       return textResult(summary, { ui: { resourceUri: UI_RESOURCE_URI } });
     }
 
+    case 'taskboard_work_plan':
+      return textResult(JSON.stringify(projectWorkPlan(db,args)));
+    case 'taskboard_progress_changes':
+      return textResult(JSON.stringify(progressChanges(db,args)));
+    case 'taskboard_check_feature_tasks':
+      return textResult(JSON.stringify(checkFeatureTasks(db,args)));
+    case 'taskboard_save_task_check':
+      return textResult(JSON.stringify(saveTaskCheck(db,args)));
+    case 'taskboard_assess_features':
+      return textResult(JSON.stringify(assessFeatures(db,args)));
     case 'taskboard_inventory':
-      return textResult(JSON.stringify(projectInventory(db, args)));
+      return textResult(JSON.stringify(projectInventory(db, args, true)));
     case 'taskboard_features': {
+      if (args.action === 'organize') return textResult(JSON.stringify(organizeFeatures(db, args)));
       if (args.action === 'list') return textResult(JSON.stringify(listFeatures(db, args)));
       if (args.action === 'save') return textResult(JSON.stringify(saveFeature(db, args)));
       throw new BoardError('INVALID_INPUT', '未知功能操作。');
@@ -784,8 +900,9 @@ export async function handleToolCall(name, args = {}) {
       );
     }
 
+    case 'taskboard_auto_claim':
     case 'taskboard_claim': {
-      const res = claimTask(db, args);
+      const res = name === 'taskboard_auto_claim' ? claimAutoTask(db,args) : claimTask(db, args);
       const t = res.task;
       const wtInfo =
         res.mode === 'planning_only'
@@ -795,6 +912,10 @@ export async function handleToolCall(name, args = {}) {
             : `项目目录执行：${t.worktreeMap?.degradedReason || t.workspacePath}`;
 
       const contextSections = [`\n\n--- 任务详情：${t.title} ---`];
+      if (res.automaticKind) {
+        const limit = { verify:'只做验证或复验，不改变业务实现。',plan:'仅提交方案，等待确认。',develop:'按授权范围开发并实际测试。' };
+        contextSections.push('本轮自动推进 · '+limit[res.automaticKind]+' 遇到需要用户决定或协调的事项，停止当前工作并调用 taskboard_flag_human。由插件继续安排其他任务。');
+      }
       if (t.description && t.description.trim()) {
         contextSections.push(t.description.trim());
       }
@@ -804,9 +925,19 @@ export async function handleToolCall(name, args = {}) {
       if (t.planApproved && t.planMarkdown && t.planMarkdown.trim()) {
         contextSections.push(`【已确认修改方案】\n${t.planMarkdown.trim()}`);
       }
+      const agent = getAgentPolicy(db, t.workspacePath);
+      if (agent.agentCompletePolicy === 'auto_on_pass' && !t.acceptance.strict) {
+        contextSections.push(t.acceptance.required.length ?
+          '【自动验收】需要当前版本的必需门禁和逐项 itemEvidence。必需门禁 · ' + t.acceptance.required.join('、') :
+          '【人工验收】当前任务没有适用的必需门禁，请说明验证结果与缺口并等待用户验收。');
+      }
       if (t.acceptance.strict) {
         contextSections.push('【严格验收】必需门禁：' + t.acceptance.required.join('、') +
           '。提交报告时使用 itemEvidence 数组，每项提供 itemId、gateId 和独立 detail，checkAll 不能代替。');
+      }
+      for (const request of t.acceptance.requests || []) {
+        if (request.state === 'ready' && request.answer)
+          contextSections.push('已记录的决定 · ' + request.reason + '\n答复 · ' + request.answer);
       }
       if (t.acceptance.holds.length) contextSections.push('【阻塞】' + t.acceptance.holds.join('；'));
       if (Array.isArray(t.checklist) && t.checklist.length > 0) {
@@ -846,7 +977,7 @@ export async function handleToolCall(name, args = {}) {
 
     case 'taskboard_submit_plan': {
       const task = submitPlan(db, args);
-      const prefs = getPreferences(db);
+      const prefs = getAgentPolicy(db, task.workspacePath);
       const policyHint =
         prefs.agentCompletePolicy === 'ui_only'
           ? '请等待用户在 Taskboard 看板中确认方案。'
@@ -877,7 +1008,7 @@ export async function handleToolCall(name, args = {}) {
         const mergeNote = mergedCnt > 0 ? `，并自动合并 ${mergedCnt} 个仓库分支` : '';
         return textResult(`任务 ${res.task.id} 执行报告已提交并一步完成验收（状态：done${mergeNote}）。`);
       }
-      const prefs = getPreferences(db);
+      const prefs = getAgentPolicy(db, res.task.workspacePath);
       const nextNote = res.spawnedNextTaskId ? `（已自动创建下一轮待处理任务 ${res.spawnedNextTaskId}）` : '';
       const deferNote = res.autoCompleteDeferredReason
         ? `\n自动完结未执行（已保留在待确认列）：${res.autoCompleteDeferredReason}`
@@ -899,8 +1030,12 @@ export async function handleToolCall(name, args = {}) {
       if (res.task.status === 'review') {
         const isUi = isUiTaggedTask(res.task.tags || []);
         const blockers = [...res.task.acceptance.reasons, ...res.task.acceptance.holds];
+        if (prefs.agentCompletePolicy === 'auto_on_pass') {
+          blockers.push(...res.task.acceptance.automaticReasons);
+          if (res.task.worktreeMap?.repos?.length && !prefs.allowAgentMergeWorktree) blockers.push('请在看板手动处理分支合并。');
+        }
         if (blockers.length) {
-          policyHint = '尚不可完结：' + blockers.join('；');
+          policyHint = '自动验收受阻 · ' + blockers.join('，');
         } else if (res.qualityGates?.ran && !res.qualityGates.requiredPassed) {
           policyHint = '因必需质量门禁未通过，已阻断自动完结，请修复报错并重新验证。';
         } else if (prefs.agentCompletePolicy === 'auto_on_pass') {
@@ -964,19 +1099,21 @@ export async function handleToolCall(name, args = {}) {
       const p = { ...args, ...(args.payload && typeof args.payload === 'object' ? args.payload : {}) };
       switch (args.action) {
         case 'poll_digest':
-          return textResult(JSON.stringify(getBoardDigest(db)));
+          return textResult(JSON.stringify(overviewDigest(db)));
         case 'bootstrap': {
-          const dig = getBoardDigest(db);
+          const dig = overviewDigest(db);
           const prefs = getPreferences(db);
+          const projects = discoverProjectsAndSessions(db);
           const updateStatus = getCachedUpdateStatus(db, PLUGIN_ROOT);
           if (prefs.autoCheckUpdates !== false) {
             checkForPluginUpdate(db, PLUGIN_ROOT, { force: false }).catch(() => {});
           }
+          const initialWs = p.workspacePath || (projects.length === 1 ? projects[0].path : '');
           return textResult(
             JSON.stringify({
               dataDir: DATA_DIR,
               digest: dig.digest,
-              projects: discoverProjectsAndSessions(db),
+              projects,
               modelCatalog: getModelCatalog(db),
               tasks: listTasks(db, p),
               overviewTasks: listOverviewTasks(db, p),
@@ -985,17 +1122,19 @@ export async function handleToolCall(name, args = {}) {
               tagCatalog: getTagCatalog(db),
               preferences: prefs,
               updateStatus,
+              runtimeHealth: getRuntimeHealth(db, DATA_DIR),
+              projectConfigInfo: initialWs ? inspectProjectConfig(db, initialWs) : null,
             })
           );
         }
         case 'inventory':
-          return textResult(JSON.stringify(projectInventory(db, p)));
+          return textResult(JSON.stringify(projectInventory(db, p, true)));
         case 'create_inventory_task':
           return textResult(JSON.stringify(createInventoryTask(db, p)));
         case 'save_feature':
           return textResult(JSON.stringify(saveFeature(db, p, 'ui')));
         case 'snapshot': {
-          const dig = getBoardDigest(db);
+          const dig = overviewDigest(db);
           return textResult(
             JSON.stringify({
               digest: dig.digest,
@@ -1059,6 +1198,8 @@ export async function handleToolCall(name, args = {}) {
         case 'coordination_ready':
           return textResult(JSON.stringify({ task: flagHumanOrComment(db, {
             taskId: p.taskId, ifVersion: p.ifVersion, requestKey: p.requestKey, waitingForHuman: false,
+            decisionText:p.decisionText, author:'user',
+            comment:p.decisionText ? '已确认 · '+p.requestKey+' · '+p.decisionText : undefined,
           }) }));
         case 'add_comment':
           if (p.wakeAgent) {
@@ -1069,6 +1210,8 @@ export async function handleToolCall(name, args = {}) {
                   reason: p.body,
                   wakeAgent: true,
                   syncToDescription: Boolean(p.syncToDescription),
+                  targetConversationId: p.targetConversationId || undefined,
+                  skipQueue: Boolean(p.skipQueue),
                 })
               )
             );
@@ -1088,28 +1231,45 @@ export async function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify(uiCompleteTask(db, p, { assetsDir: ASSETS_DIR })));
         case 'reject_review':
           return textResult(JSON.stringify(uiRejectWithFeedback(db, p)));
+        case 'auto_run_start':
+          return textResult(JSON.stringify(startAutoRun(db,p)));
+        case 'auto_run_stop':
+          return textResult(JSON.stringify(stopAutoRun(db,p)));
         case 'dispatch_now': {
+          const validConv =
+            p.targetConversationId && !String(p.targetConversationId).startsWith('__')
+              ? String(p.targetConversationId)
+              : null;
           const enq = enqueueTaskDispatch(
             db,
             String(p.taskId),
-            p.targetConversationId ? 'send_message' : 'new_conversation',
-            p.targetConversationId || null
+            validConv ? 'send_message' : 'new_conversation',
+            validConv,
+            p.customPrompt ? String(p.customPrompt) : '',
+            p.extraContext ? String(p.extraContext) : '',
+            { skipQueue: !validConv && Boolean(p.skipQueue) }
           );
           return textResult(
             JSON.stringify({
-              queued: true,
+              queued: enq.queued,
               queueId: enq.queueId,
+              action: enq.action,
+              targetConversationId: enq.targetConversationId,
               dispatchPrompt: enq.dispatchPrompt,
             })
           );
         }
         case 'dispatch_code_review': {
-          const enq = enqueueCodeReviewDispatch(db, String(p.taskId));
+          const enq = enqueueCodeReviewDispatch(db, String(p.taskId), {
+            targetConversationId: p.targetConversationId || null,
+            skipQueue: Boolean(p.skipQueue),
+          });
           return textResult(
             JSON.stringify({
-              queued: true,
+              queued: enq.queued,
               queueId: enq.queueId,
               action: enq.action,
+              targetConversationId: enq.targetConversationId,
               dispatchPrompt: enq.dispatchPrompt,
             })
           );
@@ -1136,6 +1296,8 @@ export async function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify({ templates: saveTemplate(db, p) }));
         case 'delete_template':
           return textResult(JSON.stringify({ templates: deleteTemplate(db, String(p.templateId)) }));
+        case 'reset_template':
+          return textResult(JSON.stringify({ templates: resetTemplate(db, p.templateId ? String(p.templateId) : '') }));
         case 'upsert_tag':
           return textResult(
             JSON.stringify({
@@ -1173,6 +1335,12 @@ export async function handleToolCall(name, args = {}) {
           });
           return textResult(JSON.stringify(res));
         }
+        case 'get_project_config':
+          return textResult(JSON.stringify({ projectConfigInfo: inspectProjectConfig(db, p.workspacePath) }));
+        case 'save_project_config':
+          return textResult(JSON.stringify({ projectConfigInfo: saveProjectConfig(db, p) }));
+        case 'get_runtime_health':
+          return textResult(JSON.stringify({ runtimeHealth: getRuntimeHealth(db, DATA_DIR) }));
         default:
           throw new BoardError('UNKNOWN_UI_ACTION', `未知的界面操作：${args.action}`);
       }
@@ -1206,7 +1374,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.15.0',
+            version: '0.23.0',
           },
         },
       };

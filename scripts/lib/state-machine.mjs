@@ -1,12 +1,15 @@
+import { guardManualClaim, handOff } from './auto-state.mjs';
 import { consolidateFeatureRows } from './feature-migration.mjs';
 import { restoreFeatures } from './features.mjs';
 import { acceptanceDetail, assertCompletion, beforeChecks, collectProof, coordinate, startCycle } from './acceptance.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   assertVersion,
   BoardError,
+  BUILTIN_TEMPLATES,
   DEFAULT_PREFERENCES,
   DEFAULT_TAG_CATALOG,
   inferTaskModule,
@@ -35,12 +38,16 @@ import {
 } from './spec.mjs';
 import {
   analyzeDiffRisk,
+  COMPLETE_POLICIES as VALID_AGENT_COMPLETE_POLICIES,
+  DISPATCH_TARGETS as VALID_DISPATCH_TARGETS,
+  resolveAgentPolicy,
   loadProjectConfig,
   runProjectQualityGates,
 } from './project-config.mjs';
 import {
   conversationExistsLocally,
   discoverProjectsAndSessions,
+  isSentinelDispatchTarget,
   resolveWorkspaceForSession,
 } from './workspace-discovery.mjs';
 import {
@@ -53,13 +60,15 @@ import {
   runGit,
 } from './worktree.mjs';
 
+const PLUGIN_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VALID_PRIORITIES = new Set(['urgent', 'normal', 'low']);
 const VALID_TRACKS = new Set(['fast', 'slow']);
 const VALID_MODEL_TIERS = new Set(['inherit', 'pro', 'flash']);
 const VALID_ISOLATION = new Set(['worktree', 'direct']);
 const VALID_CRON_POLICIES = new Set(['spawn_next', 'reset_todo']);
-const VALID_AGENT_COMPLETE_POLICIES = new Set(['ui_only', 'chat_confirmed', 'auto_on_pass']);
 const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list']);
+const VALID_BRANCH_PRESETS = new Set(['task/slug-id', 'task/id', 'prefix/slug-id', 'prefix/id']);
+const VALID_PROJECT_GLOBAL_FALLBACKS = new Set(['ask', 'reuse_recent', 'dispatcher']);
 const VALID_SORT_MODES = new Set([
   'priority_updated',
   'updated_desc',
@@ -863,6 +872,7 @@ export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
     : '';
   const extraBlock = extraContext ? `\n${extraContext}\n` : '';
 
+  const claimCallLiteral = `taskboard_claim({ taskId: ${JSON.stringify(taskId)}, workspacePath: ${JSON.stringify(ws)} })`;
   if (explicitModel || effortText || tier === 'pro' || tier === 'flash') {
     const subagentName = resolveTargetAgentName(row);
     const modelPart = explicitModel ? formatModelLabel(explicitModel) : '自动模型';
@@ -872,7 +882,7 @@ export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
       `任务 ${taskId}（「${title}」，项目目录：${ws}）配置为 **${chosenDesc}** 执行。` +
       `${extraBlock}` +
       `\n请调用 \`invoke_subagent\` 委派给插件内置子代理 \`${subagentName}\` 处理该任务：` +
-      `让子代理在项目 ${ws} 下直接调用 \`taskboard_claim({ taskId: "${taskId}" })\`（一次返回完整任务需求、验收清单、分支目录与规范${specHint}，无需先调 taskboard_get），完成后调用 \`taskboard_submit_report\`（支持 \`checkAll: true\` 一次性勾选已验证清单）提交结果。` +
+      `让子代理在项目 ${ws} 下直接调用 \`${claimCallLiteral}\`（一次返回完整任务需求、验收清单、分支目录与规范${specHint}，无需先调 taskboard_get），完成后调用 \`taskboard_submit_report\`（支持 \`checkAll: true\` 一次性勾选已验证清单）提交结果。` +
       `${uiBlock}`
     );
   }
@@ -880,7 +890,7 @@ export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
   return (
     `请处理项目 ${ws} 下的任务 ${taskId}：「${title}」${specHint}。` +
     `${extraBlock}` +
-    `直接调用 taskboard_claim({ taskId: "${taskId}" }) 即可一次获取任务需求说明、验收清单、分支目录与项目规范（无需重复调用 taskboard_get）；完成后调用 taskboard_submit_report（支持 checkAll: true 一次勾选全部已验证清单）提交结果。` +
+    `直接调用 ${claimCallLiteral} 即可一次获取任务需求说明、验收清单、分支目录与项目规范（无需重复调用 taskboard_get）；完成后调用 taskboard_submit_report（支持 checkAll: true 一次勾选全部已验证清单）提交结果。` +
     `${uiBlock}`
   );
 }
@@ -961,6 +971,16 @@ export function savePreferences(db, patch = {}) {
       ? current.agentCompletePolicy
       : DEFAULT_PREFERENCES.agentCompletePolicy;
   }
+  if (!VALID_DISPATCH_TARGETS.has(merged.defaultDispatchTarget)) {
+    merged.defaultDispatchTarget = VALID_DISPATCH_TARGETS.has(current.defaultDispatchTarget)
+      ? current.defaultDispatchTarget
+      : DEFAULT_PREFERENCES.defaultDispatchTarget;
+  }
+  if (!VALID_PROJECT_GLOBAL_FALLBACKS.has(merged.projectGlobalFallback)) {
+    merged.projectGlobalFallback = VALID_PROJECT_GLOBAL_FALLBACKS.has(current.projectGlobalFallback)
+      ? current.projectGlobalFallback
+      : DEFAULT_PREFERENCES.projectGlobalFallback;
+  }
   merged.allowAgentMergeWorktree = Boolean(merged.allowAgentMergeWorktree);
   merged.expandUiArtifactsByDefault = Boolean(merged.expandUiArtifactsByDefault);
   merged.showModelOnCards = merged.showModelOnCards !== false;
@@ -974,6 +994,17 @@ export function savePreferences(db, patch = {}) {
       ? current.sortBy
       : DEFAULT_PREFERENCES.sortBy;
   }
+  if (!VALID_BRANCH_PRESETS.has(merged.branchPreset)) {
+    merged.branchPreset = VALID_BRANCH_PRESETS.has(current.branchPreset)
+      ? current.branchPreset
+      : DEFAULT_PREFERENCES.branchPreset;
+  }
+  const rawBranchPrefix = String(merged.branchPrefix ?? current.branchPrefix ?? 'feat')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  merged.branchPrefix = rawBranchPrefix || DEFAULT_PREFERENCES.branchPrefix;
   merged.uiVerificationPrompt = String(merged.uiVerificationPrompt ?? '').trim();
   merged.enableAutoCodeReview = Boolean(merged.enableAutoCodeReview);
   merged.autoCheckUpdates = merged.autoCheckUpdates !== false;
@@ -1534,7 +1565,10 @@ export function listOverviewTasks(db, filter = {}) {
   }
   const rows = db.prepare(`
     SELECT t.id, t.workspace_path, t.title, t.module, t.status, t.priority, t.tags_json,
-           t.inventory_ref, t.spec_path, t.plan_approved, length(t.plan_markdown) > 0 AS has_plan,
+           t.inventory_ref, t.spec_path, t.track, t.plan_approved, length(t.plan_markdown) > 0 AS has_plan,
+           CASE WHEN t.status <> 'done' THEN (SELECT substr(json_extract(j.value,'$.text'),1,450)
+             FROM json_each(t.dod_json) j WHERE NOT coalesce(json_extract(j.value,'$.checked'),0) LIMIT 1) END AS unchecked,
+           CASE WHEN t.status <> 'done' THEN json_extract(a.data,'$.requests') END AS requests,
            t.created_at, t.updated_at, t.version, t.model_name, t.waiting_human,
            substr(t.waiting_reason,1,200) AS reason, t.external_source_id, t.external_key,
            t.quality_gate_status, t.review_verdict, t.active_conversation_id IS NOT NULL AS assigned,
@@ -1567,6 +1601,10 @@ export function listOverviewTasks(db, filter = {}) {
       workspacePath: r.workspace_path, projectName: path.basename(r.workspace_path),
       specPath: r.spec_path, modelDisplay: r.model_name || '', version: r.version,
       createdAt: r.created_at, updatedAt: r.updated_at, awaitingPlanApproval,
+      needsPlan: isOpen && r.track === 'slow' && !r.plan_approved, firstUnchecked: r.unchecked,
+      requests: JSON.parse(r.requests || '[]').filter(q => q.state !== 'closed')
+        .map(q => ({ state:q.state, type:q.type, reason:String(q.reason || '').slice(0,1000),
+          originalAction:q.originalAction, answer:q.answer })),
       waitingHuman, waitingReason: waitingHuman ? r.reason : null, needsAttention, needsRetest,
       dependenciesMet: !blockedBy.length, dependencyIds: blockedBy.map(d => d.id),
       externalSourceId: r.external_source_id, externalKey: r.external_key, externalBug, inventoryRef: r.inventory_ref,
@@ -2244,7 +2282,7 @@ function findRecentConversationAndModel(db, explicitConvId, workspacePath) {
   };
 }
 
-export function claimTask(db, input) {
+export function claimTask(db, input, automaticRunId = null) {
   const prefs = getPreferences(db);
   const taskId = String(input.taskId || '').trim();
   const explicitConvId = String(input.conversationId || '').trim();
@@ -2254,6 +2292,7 @@ export function claimTask(db, input) {
     if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
     assertVersion(Number(row.version), input.ifVersion, taskId);
 
+    guardManualClaim(db,row,automaticRunId);
     const taskWorkspace = path.resolve(String(row.workspace_path));
     const { conversationId, modelName: hookModelName } = findRecentConversationAndModel(
       db,
@@ -2266,8 +2305,12 @@ export function claimTask(db, input) {
       ? resolveWorkspaceForSession(db, input.workspacePath, conversationId)
       : taskWorkspace;
     const callerWorkspace = resolvedCallerWs ? path.resolve(resolvedCallerWs) : taskWorkspace;
+    const isDispatcherRuntimeCaller =
+      input.workspacePath === '.' &&
+      (callerWorkspace === path.join(PLUGIN_ROOT_DIR, 'sidecars', 'dispatcher') ||
+        callerWorkspace.includes(`${path.sep}sidecar_data${path.sep}taskboard`));
 
-    if (!prefs.allowClaimFromLinkedRoots && callerWorkspace !== taskWorkspace) {
+    if (!prefs.allowClaimFromLinkedRoots && !isDispatcherRuntimeCaller && callerWorkspace !== taskWorkspace) {
       throw new BoardError(
         'WORKSPACE_MISMATCH',
         `跨项目认领已阻止：任务属于 ${taskWorkspace}，当前对话位于 ${callerWorkspace}。`,
@@ -2810,6 +2853,7 @@ export function flagHumanOrComment(db, input) {
         'UPDATE tasks SET waiting_human = ?, waiting_reason = ?, version = version + 1, updated_at = ? WHERE id = ?'
       ).run(flagVal, reason, now, taskId);
       coordinate(db, row, input);
+      if (flagVal === 1) handOff(db,row,reason);
     }
 
     if (input.comment && String(input.comment).trim()) {
@@ -2857,21 +2901,37 @@ export function uiApprovePlan(db, input) {
     }
 
     let dispatchPrompt = '';
+    let dispatchAction = null;
+    let queued = false;
+    let targetConversationId = null;
     if (input.dispatchNow) {
+      const candidateConv =
+        input.targetConversationId !== undefined ? input.targetConversationId : row.target_conversation_id;
+      const validConv =
+        candidateConv && !isSentinelDispatchTarget(candidateConv) && conversationExistsLocally(candidateConv)
+          ? String(candidateConv)
+          : null;
       const enq = enqueueTaskDispatch(
         db,
         taskId,
-        row.target_conversation_id ? 'send_message' : 'new_conversation',
-        row.target_conversation_id || null,
+        validConv ? 'send_message' : 'new_conversation',
+        validConv,
         '',
-        '修改方案已通过确认，请按确认后的方案与项目规范完成代码实现与测试验证。'
+        '修改方案已通过确认，请按确认后的方案与项目规范完成代码实现与测试验证。',
+        { skipQueue: !validConv && Boolean(input.skipQueue) }
       );
       dispatchPrompt = enq.dispatchPrompt;
+      dispatchAction = enq.action;
+      queued = enq.queued;
+      targetConversationId = enq.targetConversationId;
     }
 
     return {
       task: getTaskDetail(db, taskId),
       dispatchPrompt,
+      dispatchAction,
+      queued,
+      targetConversationId,
     };
   });
 }
@@ -2971,12 +3031,19 @@ export function uiCompleteTask(db, input, options = {}) {
   });
 }
 
-export function agentApprovePlan(db, input) {
-  const prefs = getPreferences(db);
-  const policy = VALID_AGENT_COMPLETE_POLICIES.has(prefs.agentCompletePolicy)
-    ? prefs.agentCompletePolicy
-    : DEFAULT_PREFERENCES.agentCompletePolicy;
+export function getAgentPolicy(db, workspacePath) {
+  return resolveAgentPolicy(getPreferences(db), loadProjectConfig(workspacePath));
+}
 
+function agentDecision(db, taskId) {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  if (!row) throw new BoardError('TASK_NOT_FOUND', '未找到任务 ' + taskId);
+  return { row, ...getAgentPolicy(db, row.workspace_path) };
+}
+
+export function agentApprovePlan(db, input) {
+  const taskId = String(input.taskId || '').trim();
+  const { agentCompletePolicy: policy } = agentDecision(db, taskId);
   if (policy === 'ui_only') {
     throw new BoardError(
       'AGENT_APPROVE_DISABLED',
@@ -2984,14 +3051,13 @@ export function agentApprovePlan(db, input) {
     );
   }
 
-  const taskId = String(input.taskId || '').trim();
-  const rawNote = String(input.confirmationNote || '').trim();
+  const rawNote = typeof input.confirmationNote === 'string' ? input.confirmationNote.trim() : '';
   const feedback = String(input.feedback || '').trim();
 
-  if (policy === 'chat_confirmed' && rawNote.length < 2) {
+  if (rawNote.length < 2) {
     throw new BoardError(
       'CONFIRMATION_NOTE_REQUIRED',
-      '当前策略为「对话确认后允许 Agent 操作」(chat_confirmed)，调用 taskboard_approve_plan 必须填写 confirmationNote（记录用户在对话中同意该方案的明确依据）。'
+      '请先取得用户对当前方案的明确同意，并在 confirmationNote 记录确认依据。'
     );
   }
 
@@ -3014,7 +3080,7 @@ export function agentApprovePlan(db, input) {
     }
 
     const now = Date.now();
-    const effectiveNote = rawNote || '满足自动确认策略，批准修改方案';
+    const effectiveNote = rawNote;
     const nextStatus = row.status === 'in_progress' ? 'in_progress' : 'pending';
 
     db.prepare(
@@ -3044,11 +3110,8 @@ export function agentApprovePlan(db, input) {
 }
 
 export function agentCompleteTask(db, input, options = {}) {
-  const prefs = getPreferences(db);
-  const policy = VALID_AGENT_COMPLETE_POLICIES.has(prefs.agentCompletePolicy)
-    ? prefs.agentCompletePolicy
-    : DEFAULT_PREFERENCES.agentCompletePolicy;
-
+  const taskId = String(input.taskId || '').trim();
+  const { row, allowAgentMergeWorktree, agentCompletePolicy: policy } = agentDecision(db, taskId);
   if (policy === 'ui_only') {
     throw new BoardError(
       'AGENT_COMPLETE_DISABLED',
@@ -3056,8 +3119,7 @@ export function agentCompleteTask(db, input, options = {}) {
     );
   }
 
-  const taskId = String(input.taskId || '').trim();
-  const rawNote = String(input.confirmationNote || '').trim();
+  const rawNote = typeof input.confirmationNote === 'string' ? input.confirmationNote.trim() : '';
 
   if (policy === 'chat_confirmed' && rawNote.length < 2) {
     throw new BoardError(
@@ -3066,8 +3128,6 @@ export function agentCompleteTask(db, input, options = {}) {
     );
   }
 
-  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
-  if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
   assertVersion(Number(row.version), input.ifVersion, taskId);
 
   if (row.status !== 'review') {
@@ -3083,7 +3143,8 @@ export function agentCompleteTask(db, input, options = {}) {
     );
   }
 
-  const verifiedHeads = assertCompletion(db, row);
+  const automatic = policy === 'auto_on_pass' && rawNote.length < 2;
+  const verifiedHeads = assertCompletion(db, row, { automatic });
   const latestSucceededReport = db
     .prepare(
       "SELECT id, report_json FROM executions WHERE task_id = ? AND state = 'succeeded' AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1"
@@ -3156,7 +3217,7 @@ export function agentCompleteTask(db, input, options = {}) {
   let mergeOutcome = null;
 
   if (activeWorktree) {
-    if (!prefs.allowAgentMergeWorktree) {
+    if (!allowAgentMergeWorktree) {
       throw new BoardError(
         'WORKTREE_MERGE_NOT_ALLOWED',
         '当前任务绑定了独立 Git Worktree 分支目录，且设置中「允许 Agent 自动合并 Worktree」为关闭状态。请提示用户在看板中点击「合并分支并完成」，或在设置页开启该开关后再由 Agent 验收。'
@@ -3210,7 +3271,7 @@ export function agentCompleteTask(db, input, options = {}) {
     const freshRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!freshRow) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
     assertVersion(Number(freshRow.version), row.version, taskId);
-    if (!activeWorktree) assertCompletion(db, freshRow);
+    if (!activeWorktree) assertCompletion(db, freshRow, { automatic });
 
     let specSyncOutcome = null;
     if (mergeOutcome?.capturedSnapshots?.length > 0) {
@@ -3318,16 +3379,28 @@ export function uiRejectWithFeedback(db, input) {
     let dispatchId = null;
     let dispatchPrompt = '';
     let dispatchAction = null;
+    let queued = false;
+    let targetConversationId = null;
     if (input.wakeAgent) {
       const lastExec = db
         .prepare('SELECT conversation_id FROM executions WHERE task_id = ? ORDER BY started_at DESC LIMIT 1')
         .get(taskId);
-      const candidateConv = input.forceNewConversation
-        ? null
-        : row.target_conversation_id ||
-          (lastExec?.conversation_id && !String(lastExec.conversation_id).startsWith('conv-')
-            ? String(lastExec.conversation_id)
-            : null);
+      const explicitConv =
+        input.targetConversationId && !isSentinelDispatchTarget(input.targetConversationId)
+          ? String(input.targetConversationId)
+          : '';
+      const rowPinnedConv =
+        row.target_conversation_id && !isSentinelDispatchTarget(row.target_conversation_id)
+          ? String(row.target_conversation_id)
+          : '';
+      const candidateConv =
+        explicitConv ||
+        (input.forceNewConversation
+          ? null
+          : rowPinnedConv ||
+            (lastExec?.conversation_id && !String(lastExec.conversation_id).startsWith('conv-')
+              ? String(lastExec.conversation_id)
+              : null));
       const targetConv = candidateConv && conversationExistsLocally(candidateConv) ? candidateConv : null;
       const specReminder = row.spec_path
         ? `如果本次调整改变了需求边界或接口契约，请一并同步更新项目的 ${row.spec_path}。`
@@ -3338,11 +3411,14 @@ export function uiRejectWithFeedback(db, input) {
         targetConv ? 'send_message' : 'new_conversation',
         targetConv,
         '',
-        `收到修改意见：${reason} ${specReminder}`
+        `收到修改意见：${reason} ${specReminder}`,
+        { skipQueue: !targetConv && Boolean(input.skipQueue) }
       );
       dispatchId = enq.queueId;
       dispatchPrompt = enq.dispatchPrompt;
       dispatchAction = enq.action;
+      queued = enq.queued;
+      targetConversationId = enq.targetConversationId;
     }
 
     return {
@@ -3350,6 +3426,8 @@ export function uiRejectWithFeedback(db, input) {
       dispatchId,
       dispatchPrompt,
       dispatchAction,
+      queued,
+      targetConversationId,
       specSyncOutcome,
     };
   });
@@ -3442,7 +3520,7 @@ export function submitCodeReview(db, input) {
   });
 }
 
-export function enqueueCodeReviewDispatch(db, taskId) {
+export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
   const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(String(taskId || '').trim());
   if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
 
@@ -3452,17 +3530,34 @@ export function enqueueCodeReviewDispatch(db, taskId) {
     `请调用 \`invoke_subagent\` 委派给独立只读子代理 \`code-reviewer\` 对任务 ${row.id}（「${row.title}」，项目目录：${ws}${specHint}）进行代码复审：` +
     `让子代理严格保持源码只读，调用 \`taskboard_get("${row.id}")\` 阅读改动摘要与规范，审阅实际 Git Diff（检查越界改动、异常/边界处理、架构规范与测试覆盖），最后调用 \`taskboard_submit_review\` 提交结构化复审结论。`;
 
+  const rawTarget = options.targetConversationId && !isSentinelDispatchTarget(options.targetConversationId)
+    ? String(options.targetConversationId).trim()
+    : '';
+  const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? rawTarget : null;
+  if (!effectiveTarget && options.skipQueue) {
+    return {
+      queueId: null,
+      queued: false,
+      action: 'host_new_conversation',
+      targetConversationId: null,
+      dispatchPrompt,
+    };
+  }
+
+  const effectiveAction = effectiveTarget ? 'send_message' : 'new_conversation';
   const now = Date.now();
   const res = db
     .prepare(
       `INSERT INTO dispatch_queue (action, task_id, workspace_path, target_conversation_id, prompt, status, created_at, updated_at)
-       VALUES ('new_conversation', ?, ?, NULL, ?, 'pending', ?, ?)`
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
     )
-    .run(row.id, ws, dispatchPrompt, now, now);
+    .run(effectiveAction, row.id, ws, effectiveTarget, dispatchPrompt, now, now);
 
   return {
     queueId: Number(res.lastInsertRowid),
-    action: 'new_conversation',
+    queued: true,
+    action: effectiveAction,
+    targetConversationId: effectiveTarget,
     dispatchPrompt,
   };
 }
@@ -3676,6 +3771,7 @@ export function listTemplates(db) {
         checklist: JSON.parse(String(r.dod_json || '[]')),
         tags: parseTagsJson(r.tags_json),
         builtin: Boolean(r.builtin),
+        customized: Boolean(r.customized),
       };
     });
 }
@@ -3684,7 +3780,8 @@ export function saveTemplate(db, input) {
   const existing = input.id
     ? db.prepare('SELECT id, builtin FROM task_templates WHERE id = ?').get(String(input.id))
     : null;
-  const id = existing && !existing.builtin ? String(input.id) : makeShortId('tpl');
+  const isBuiltinEdit = Boolean(existing && existing.builtin);
+  const id = existing ? String(existing.id) : makeShortId('tpl');
   const name = String(input.name || '').trim();
   if (!name) throw new BoardError('INVALID_INPUT', '模板名称不能为空。');
   const checklist = Array.isArray(input.checklist)
@@ -3702,8 +3799,8 @@ export function saveTemplate(db, input) {
   const now = Date.now();
   db.prepare(
     `INSERT INTO task_templates
-     (id, name, summary, category, track, model_tier, model_name, reasoning_effort, priority, isolation_mode, title_prefix, description, prompt, dod_json, tags_json, builtin, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+     (id, name, summary, category, track, model_tier, model_name, reasoning_effort, priority, isolation_mode, title_prefix, description, prompt, dod_json, tags_json, builtin, customized, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        summary = excluded.summary,
@@ -3719,6 +3816,7 @@ export function saveTemplate(db, input) {
        prompt = excluded.prompt,
        dod_json = excluded.dod_json,
        tags_json = excluded.tags_json,
+       customized = excluded.customized,
        updated_at = excluded.updated_at`
   ).run(
     id,
@@ -3736,8 +3834,68 @@ export function saveTemplate(db, input) {
     String(input.prompt || ''),
     JSON.stringify(checklist),
     JSON.stringify(tags),
+    isBuiltinEdit ? 1 : 0,
+    isBuiltinEdit ? 1 : 0,
     now
   );
+  return listTemplates(db);
+}
+
+export function resetTemplate(db, templateId = '') {
+  const targetId = String(templateId || '').trim();
+  const targets =
+    !targetId || targetId === 'all'
+      ? BUILTIN_TEMPLATES
+      : BUILTIN_TEMPLATES.filter((t) => t.id === targetId);
+  if (targets.length === 0) {
+    throw new BoardError('INVALID_INPUT', '未找到对应的默认模板，无法恢复默认。');
+  }
+  const now = Date.now();
+  const upsert = db.prepare(
+    `INSERT INTO task_templates
+     (id, name, summary, category, track, model_tier, model_name, reasoning_effort, priority, isolation_mode, title_prefix, description, prompt, dod_json, tags_json, builtin, customized, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       summary = excluded.summary,
+       category = excluded.category,
+       track = excluded.track,
+       model_tier = excluded.model_tier,
+       model_name = excluded.model_name,
+       reasoning_effort = excluded.reasoning_effort,
+       priority = excluded.priority,
+       isolation_mode = excluded.isolation_mode,
+       title_prefix = excluded.title_prefix,
+       description = excluded.description,
+       prompt = excluded.prompt,
+       dod_json = excluded.dod_json,
+       tags_json = excluded.tags_json,
+       builtin = 1,
+       customized = 0,
+       updated_at = excluded.updated_at`
+  );
+  withTransaction(db, () => {
+    for (const tpl of targets) {
+      upsert.run(
+        tpl.id,
+        tpl.name,
+        tpl.summary,
+        tpl.category,
+        tpl.track,
+        tpl.model_tier,
+        tpl.model_name || '',
+        tpl.reasoning_effort || 'auto',
+        tpl.priority,
+        tpl.isolation_mode,
+        tpl.title_prefix,
+        tpl.description,
+        tpl.prompt,
+        tpl.dod_json,
+        tpl.tags_json || '[]',
+        now
+      );
+    }
+  });
   return listTemplates(db);
 }
 
@@ -3753,7 +3911,7 @@ export function exportFullBackup(db) {
     exportedAt: Date.now(),
     preferences: getPreferences(db),
     tagCatalog: getTagCatalog(db),
-    templates: db.prepare('SELECT * FROM task_templates WHERE builtin = 0').all(),
+    templates: db.prepare('SELECT * FROM task_templates WHERE builtin = 0 OR customized = 1').all(),
     tasks: db.prepare('SELECT * FROM tasks ORDER BY created_at ASC').all(),
     acceptance: db.prepare('SELECT * FROM task_acceptance').all(),
     dependencies: db.prepare('SELECT * FROM task_dependencies').all(),
@@ -3933,12 +4091,14 @@ export function enqueueTaskDispatch(
   action = 'new_conversation',
   targetConversationId = null,
   customPrompt = '',
-  extraContext = ''
+  extraContext = '',
+  options = {}
 ) {
   const prefs = getPreferences(db);
   const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
   if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
 
+  if (action === 'new_conversation') guardManualClaim(db,row);
   if (prefs.enableDependencies && prefs.gateManualDispatch) {
     const depCheck = checkDependenciesMet(db, taskId);
     if (!depCheck.met) {
@@ -3949,17 +4109,35 @@ export function enqueueTaskDispatch(
     }
   }
 
+  const rowPinnedConv =
+    row.target_conversation_id && !isSentinelDispatchTarget(row.target_conversation_id)
+      ? row.target_conversation_id
+      : null;
+  const explicitConv =
+    targetConversationId && !isSentinelDispatchTarget(targetConversationId)
+      ? targetConversationId
+      : null;
   const rawTarget =
-    action === 'new_conversation' && !targetConversationId
+    action === 'new_conversation' && !explicitConv
       ? null
-      : targetConversationId || row.target_conversation_id || null;
-  const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? rawTarget : null;
-  const effectiveAction = effectiveTarget ? 'send_message' : 'new_conversation';
+      : explicitConv || rowPinnedConv || null;
+  const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? String(rawTarget) : null;
   const projectConfig = loadProjectConfig(String(row.workspace_path || ''));
   const uiPrompt = projectConfig.uiVerification.prompt || prefs.uiVerificationPrompt || '';
   const dispatchPrompt =
     customPrompt || buildTaskDispatchPrompt(row, extraContext, { uiVerificationPrompt: uiPrompt });
 
+  if (!effectiveTarget && options.skipQueue) {
+    return {
+      queueId: null,
+      queued: false,
+      action: 'host_new_conversation',
+      targetConversationId: null,
+      dispatchPrompt,
+    };
+  }
+
+  const effectiveAction = effectiveTarget ? 'send_message' : 'new_conversation';
   const now = Date.now();
   const res = db
     .prepare(
@@ -3970,6 +4148,7 @@ export function enqueueTaskDispatch(
 
   return {
     queueId: Number(res.lastInsertRowid),
+    queued: true,
     action: effectiveAction,
     targetConversationId: effectiveTarget,
     dispatchPrompt,

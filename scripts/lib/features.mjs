@@ -1,3 +1,4 @@
+import { assessmentReader } from './feature-assessment.mjs';
 import { consolidateFeatureRows } from './feature-migration.mjs';
 import { acceptanceDetail } from './acceptance.mjs';
 import { randomUUID } from 'node:crypto';
@@ -35,7 +36,10 @@ function fields(input) {
   if (status === 'blocked') check(evidence, '请说明缺少的外部条件和需要协调的事项。');
   const ids = input.taskIds ?? [];
   check(Array.isArray(ids) && ids.every(i => typeof i === 'string' && i.trim()), '请检查关联任务编号。');
-  return { name, module, build, status, evidence, sourceRef: text('sourceRef', 1024), taskIds: [...new Set(ids.map(i => i.trim()))] };
+  const prototypeRefs = input.prototypeRefs ?? [];
+  check(Array.isArray(prototypeRefs) && prototypeRefs.length <= 100 &&
+    prototypeRefs.every(ref => typeof ref === 'string' && ref.length > 0 && ref.length <= 1024), '请检查原型来源。');
+  return { name, module, build, status, evidence, prototypeRefs: [...new Set(prototypeRefs)], sourceRef: text('sourceRef', 1024), taskIds: [...new Set(ids.map(i => i.trim()))] };
 }
 
 function linkedTasks(db, ws, ids) {
@@ -45,14 +49,25 @@ function linkedTasks(db, ws, ids) {
   return new Map(tasks.map(t => [t.id, t]));
 }
 
-function decode(row, tasks) {
+function decode(row, tasks, readAssessment) {
   const data = JSON.parse(row.data);
+  const assessment = readAssessment(row.workspace_path, data.assessment);
+  if (assessment) {
+    for (const id of data.taskIds) {
+      const task = tasks.get(id);
+      const version = assessment.linkedVersions?.[id];
+      if (task && version === task.version && task.workspace_path === row.workspace_path) continue;
+      assessment.outdated = true;
+      assessment.changes.push({kind:'task',file:id,from:assessment.linkedStates?.[id],to:task?.status,
+        detail:task ? '版本 '+(version ?? '未知')+' → '+task.version : '任务已移除或归档'});
+    }
+  }
   const stale = data.status === 'available' && data.taskIds.some(id => {
     const task = tasks.get(id);
     return !task || task.status !== 'done' || task.workspace_path !== row.workspace_path || task.version !== data.versions[id];
   });
   return { id: row.id, workspacePath: row.workspace_path, version: row.version, updatedAt: row.updated_at,
-    ...data, checks: data.taskIds.flatMap(taskId => {
+    ...data, assessment, checks: data.taskIds.flatMap(taskId => {
       const task = tasks.get(taskId);
       if (!task || task.workspace_path !== row.workspace_path) return [];
       return JSON.parse(task.dod_json).map(item => ({ taskId, text: item.text, checked: !!item.checked }));
@@ -70,7 +85,8 @@ export function listFeatures(db, filter = {}) {
       ${ws ? 'WHERE f.workspace_path=?' : ''}
     )`).all(...(ws ? [ws] : []));
   const index = new Map(tasks.map(t => [t.id, t]));
-  return rows.map(r => decode(r, index)).filter(f =>
+  const readAssessment = assessmentReader();
+  return rows.map(r => decode(r, index, readAssessment)).filter(f =>
     (!filter.module || f.module === filter.module) && (!filter.status || f.status === filter.status));
 }
 
@@ -81,8 +97,16 @@ export function saveFeature(db, input, origin = 'agent') {
     const current = input.id && db.prepare('SELECT * FROM feature_records WHERE id=? AND workspace_path=?').get(input.id, ws);
     check(!input.id || (current && current.version === input.ifVersion), '记录已变化，请刷新后重新打开。', 'FEATURE_CONFLICT');
     const previous = current && JSON.parse(current.data);
-    next.sourceRef = previous?.sourceRef || (origin === 'ui' ? next.sourceRef : '');
+    const organizing = origin === 'organize';
+    check(!organizing || (!current && next.status === 'pending' && next.sourceRef), '自动整理只可新增待验证的功能。');
+    next.sourceRef = previous?.sourceRef || (origin === 'ui' || organizing ? next.sourceRef : '');
+    next.prototypeRefs = previous?.prototypeRefs || (organizing ? next.prototypeRefs : []);
     const confirmed = status => ['available', 'unavailable'].includes(status);
+    if (next.sourceRef && !current) {
+      const linked = db.prepare(`SELECT id FROM feature_records WHERE workspace_path=?
+        AND json_extract(data,'$.sourceRef')=?`).get(ws, next.sourceRef);
+      check(!linked, '该来源已有对应功能，请刷新后查看。', 'FEATURE_DUPLICATE');
+    }
     if (origin === 'agent') {
       check(!confirmed(next.status) && !confirmed(previous?.status), '请在总览核对验证记录后确认可用性。');
     }
@@ -113,7 +137,10 @@ export function saveFeature(db, input, origin = 'agent') {
     }
     const history = previous ? [{ ...fields(previous), at: current.updated_at, origin: previous.origin },
       ...previous.history].slice(0, 10) : [];
-    const data = JSON.stringify({ ...next, versions, origin, history, priorChecks: previous?.priorChecks || [] });
+    const assessment = previous && previous.module === next.module && previous.name === next.name &&
+      previous.taskIds.length === next.taskIds.length && previous.taskIds.every(id => next.taskIds.includes(id))
+      ? previous.assessment : undefined;
+    const data = JSON.stringify({ ...next, assessment, versions, origin, history, priorChecks: previous?.priorChecks || [] });
     const values = [next.module, next.name, data, at, version, id, ws];
     if (current) {
       const result = db.prepare(`UPDATE feature_records SET module=?, name=?, data=?, updated_at=?,

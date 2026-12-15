@@ -1,12 +1,15 @@
 #!/usr/bin/env node
+import { processAutoRuns } from './lib/auto-run.mjs';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { probeAgentApiBinary } from './lib/config-service.mjs';
 import { openBoardDb, resolveDataDir, withTransaction } from './lib/db.mjs';
-import { checkDependenciesMet, enqueueTaskDispatch } from './lib/state-machine.mjs';
-import { conversationExistsLocally } from './lib/workspace-discovery.mjs';
+import { loadProjectConfig } from './lib/project-config.mjs';
+import { checkDependenciesMet, enqueueTaskDispatch, getPreferences } from './lib/state-machine.mjs';
+import { conversationExistsLocally, discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -79,10 +82,13 @@ export function buildAgentApiArgs(item, taskRow = null) {
 }
 
 async function executeAgentApi(item, taskRow = null) {
-  const binary = process.env.AGENTAPI_BIN || 'agentapi';
+  const probe = probeAgentApiBinary();
+  if (!probe.available) {
+    throw new Error(`未检测到后台派发命令行工具 (${probe.binary})，无法在后台静默拉起会话。`);
+  }
   const args = buildAgentApiArgs(item, taskRow);
 
-  await execFileAsync(binary, args, {
+  await execFileAsync(probe.binary, args, {
     cwd: fs.existsSync(String(item.workspace_path)) ? String(item.workspace_path) : process.cwd(),
     timeout: 30_000,
   });
@@ -132,11 +138,13 @@ export function evaluateCronSchedules(db, nowDate = new Date()) {
   const epochMinute = Math.floor(nowDate.getTime() / 60_000);
   const candidates = db
     .prepare(
-      `SELECT id, title, cron_expr, last_cron_minute
+      `SELECT id, title, workspace_path, target_conversation_id, cron_expr, last_cron_minute
        FROM tasks
        WHERE status = 'pending' AND cron_expr IS NOT NULL AND cron_expr != ''`
     )
     .all();
+  const prefs = candidates.length > 0 ? getPreferences(db) : null;
+  let discoveredProjects = null;
 
   for (const row of candidates) {
     if (row.last_cron_minute !== null && Number(row.last_cron_minute) >= epochMinute) {
@@ -161,23 +169,96 @@ export function evaluateCronSchedules(db, nowDate = new Date()) {
         );
         return;
       }
-      enqueueTaskDispatch(db, String(row.id), 'new_conversation');
+      let cronTargetConv =
+        row.target_conversation_id && conversationExistsLocally(row.target_conversation_id)
+          ? String(row.target_conversation_id)
+          : null;
+      if (!cronTargetConv && row.target_conversation_id !== '__DISPATCHER__') {
+        const projCfg = loadProjectConfig(String(row.workspace_path || ''));
+        const effTarget = projCfg.defaultDispatchTarget || prefs?.defaultDispatchTarget || 'project';
+        if (effTarget === 'project') {
+          if (projCfg.defaultConversationId && conversationExistsLocally(projCfg.defaultConversationId)) {
+            cronTargetConv = projCfg.defaultConversationId;
+          } else if (prefs?.projectGlobalFallback === 'reuse_recent') {
+            if (!discoveredProjects) discoveredProjects = discoverProjectsAndSessions(db);
+            const matchedProj = discoveredProjects.find(
+              (p) => p.path === path.resolve(String(row.workspace_path || ''))
+            );
+            const latestConv = matchedProj?.recentSessions?.[0]?.id;
+            if (latestConv && conversationExistsLocally(latestConv)) {
+              cronTargetConv = latestConv;
+            }
+          }
+        }
+      }
+      enqueueTaskDispatch(
+        db,
+        String(row.id),
+        cronTargetConv ? 'send_message' : 'new_conversation',
+        cronTargetConv
+      );
     });
   }
 }
 
+function recordDispatcherHeartbeat(db) {
+  try {
+    const now = Date.now();
+    const probe = probeAgentApiBinary();
+    const payload = {
+      pid: process.pid,
+      updatedAt: now,
+      agentApiAvailable: probe.available,
+      automaticRuns: true,
+      agentApiBin: probe.binary,
+    };
+    db.prepare(
+      `INSERT INTO board_settings (key, value_json, updated_at)
+       VALUES ('dispatcher_heartbeat', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+    ).run(JSON.stringify(payload), now);
+  } catch {}
+}
+
 async function startDaemon() {
   const dataDir = resolveDataDir();
-  const pollIntervalMs = Number(process.env.TASKBOARD_POLL_MS || 3000);
+  const heartbeatIntervalMs = Number(process.env.TASKBOARD_POLL_MS || 15_000);
   let lastCronMinuteChecked = -1;
+  let lastHeartbeatAt = 0;
+  let persistentDb = null;
+  let tickRunning = false;
+  let watchDebounceTimer = null;
 
-  const tick = async () => {
+  const ensureDb = () => {
     const dbPath = path.join(dataDir, 'taskboard.db');
-    if (!fs.existsSync(dbPath)) return;
+    if (!fs.existsSync(dbPath)) {
+      if (persistentDb) {
+        try {
+          persistentDb.close();
+        } catch {}
+        persistentDb = null;
+      }
+      return null;
+    }
+    if (!persistentDb) {
+      persistentDb = openBoardDb(dataDir).db;
+    }
+    return persistentDb;
+  };
 
-    const { db } = openBoardDb(dataDir);
+  const tick = async (writeHeartbeat = false) => {
+    if (tickRunning) return;
+    const db = ensureDb();
+    if (!db) return;
+    tickRunning = true;
     try {
+      const nowMs = Date.now();
+      if (writeHeartbeat || nowMs - lastHeartbeatAt >= 15_000) {
+        lastHeartbeatAt = nowMs;
+        recordDispatcherHeartbeat(db);
+      }
       await processPendingDispatches(db);
+      await processAutoRuns(db, executeAgentApi);
       const now = new Date();
       const currentMinute = Math.floor(now.getTime() / 60_000);
       if (currentMinute !== lastCronMinuteChecked) {
@@ -187,12 +268,41 @@ async function startDaemon() {
     } catch (err) {
       process.stderr.write(`[taskboard-sidecar] tick error: ${err}\n`);
     } finally {
-      db.close();
+      tickRunning = false;
     }
   };
 
-  await tick();
-  setInterval(tick, pollIntervalMs);
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const watcher = fs.watch(dataDir, (_eventType, filename) => {
+      const name = String(filename || '');
+      if (!name || name.startsWith('taskboard.db')) {
+        clearTimeout(watchDebounceTimer);
+        watchDebounceTimer = setTimeout(() => {
+          tick(false).catch(() => {});
+        }, 250);
+      }
+    });
+    watcher.on('error', () => {});
+  } catch {}
+
+  const shutdown = () => {
+    clearTimeout(watchDebounceTimer);
+    if (persistentDb) {
+      try {
+        persistentDb.close();
+      } catch {}
+      persistentDb = null;
+    }
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  await tick(true);
+  setInterval(() => {
+    tick(true).catch(() => {});
+  }, heartbeatIntervalMs);
 }
 
 const isDirectEntry = (() => {

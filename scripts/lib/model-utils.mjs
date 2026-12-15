@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -296,64 +296,165 @@ export function encodeModelSelectValue(modelTier, modelName) {
 
 let cachedCliModels = null;
 let cachedCliModelsAt = 0;
+let cliModelsRefreshInFlight = false;
 
-function queryAntigravityCliModels() {
-  const now = Date.now();
-  if (cachedCliModels && now - cachedCliModelsAt < 5 * 60_000) {
-    return cachedCliModels;
+const CLI_MODELS_CACHE_KEY = 'cli_models_cache';
+const CLI_MODELS_TTL_MS = 5 * 60_000;
+
+function parseCliModelsOutput(rawOut) {
+  const discovered = [];
+  const cleanOut = String(rawOut || '').replace(/\x1b\[[0-9;]*m/g, '');
+  const idMatches = cleanOut.match(
+    /\b(?:gemini-[a-z0-9.-]+|claude-[a-z0-9.-]+|gemma-[a-z0-9.-]+|orchestrator)\b/gi
+  );
+  if (idMatches) {
+    for (const token of idMatches) {
+      const lowerTok = token.toLowerCase();
+      if (lowerTok.includes('image') || lowerTok.includes('embedding')) continue;
+      const baseId = normalizeBaseModelId(lowerTok);
+      if (!baseId) continue;
+      const label = formatModelLabel(baseId);
+      if (!discovered.some((m) => m.id === baseId || m.label === label)) {
+        discovered.push({
+          id: baseId,
+          label,
+          tier: inferModelTier(baseId),
+          efforts: getSupportedEffortsForModel(baseId),
+        });
+      }
+    }
   }
+  return discovered;
+}
 
+function readPersistedCliModels(boardDb) {
+  if (!boardDb) return null;
+  try {
+    const row = boardDb
+      .prepare('SELECT value_json, updated_at FROM board_settings WHERE key = ?')
+      .get(CLI_MODELS_CACHE_KEY);
+    if (!row?.value_json) return null;
+    const parsed = JSON.parse(String(row.value_json));
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    return {
+      models: parsed.filter((m) => m && typeof m.id === 'string' && typeof m.label === 'string'),
+      updatedAt: Number(row.updated_at || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedCliModels(boardDb, models) {
+  if (!boardDb || !Array.isArray(models) || models.length === 0) return;
+  try {
+    boardDb
+      .prepare(
+        `INSERT INTO board_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+      )
+      .run(CLI_MODELS_CACHE_KEY, JSON.stringify(models), Date.now());
+  } catch {}
+}
+
+function resolveCandidateAgyBins() {
   const home = os.homedir();
-  const candidateBins = [
+  const pathDirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const raw = [
     process.env.AGY_BIN,
-    'agy',
+    ...pathDirs.map((d) => path.join(d, 'agy')),
     '/opt/homebrew/bin/agy',
     '/usr/local/bin/agy',
     path.join(home, '.local', 'bin', 'agy'),
     '/Applications/Antigravity.app/Contents/Resources/app/bin/agy',
   ].filter(Boolean);
 
-  const discovered = [];
-  for (const bin of candidateBins) {
+  const unique = [];
+  const seenReal = new Set();
+  for (const bin of raw) {
+    if (!fs.existsSync(bin)) continue;
+    let real = bin;
     try {
-      if (bin.startsWith('/') && !fs.existsSync(bin)) continue;
-      const rawOut = execFileSync(bin, ['models'], {
-        encoding: 'utf8',
-        timeout: 1800,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      const cleanOut = String(rawOut || '').replace(/\x1b\[[0-9;]*m/g, '');
-      const idMatches = cleanOut.match(
-        /\b(?:gemini-[a-z0-9.-]+|claude-[a-z0-9.-]+|gemma-[a-z0-9.-]+|orchestrator)\b/gi
-      );
-      if (idMatches) {
-        for (const token of idMatches) {
-          const lowerTok = token.toLowerCase();
-          if (lowerTok.includes('image') || lowerTok.includes('embedding')) continue;
-          const baseId = normalizeBaseModelId(lowerTok);
-          if (!baseId) continue;
-          const label = formatModelLabel(baseId);
-          if (!discovered.some((m) => m.id === baseId || m.label === label)) {
-            discovered.push({
-              id: baseId,
-              label,
-              tier: inferModelTier(baseId),
-              efforts: getSupportedEffortsForModel(baseId),
-            });
-          }
-        }
-      }
-      if (discovered.length > 0) break;
+      real = fs.realpathSync(bin);
     } catch {}
+    if (seenReal.has(real)) continue;
+    seenReal.add(real);
+    unique.push(bin);
   }
+  return unique;
+}
 
-  cachedCliModels = discovered;
-  cachedCliModelsAt = now;
-  return discovered;
+function refreshAntigravityCliModelsAsync(boardDb) {
+  if (cliModelsRefreshInFlight || process.env.TASKBOARD_SKIP_CLI_MODEL_PROBE === '1') return;
+  const bins = resolveCandidateAgyBins();
+  if (bins.length === 0) return;
+
+  cliModelsRefreshInFlight = true;
+  let idx = 0;
+
+  const tryNext = () => {
+    if (idx >= bins.length) {
+      cachedCliModelsAt = Date.now();
+      cliModelsRefreshInFlight = false;
+      return;
+    }
+    const bin = bins[idx++];
+    try {
+      const child = execFile(
+        bin,
+        ['models'],
+        {
+          encoding: 'utf8',
+          timeout: 1800,
+          killSignal: 'SIGKILL',
+          maxBuffer: 1024 * 1024,
+        },
+        (err, stdout) => {
+          if (!err && stdout) {
+            const discovered = parseCliModelsOutput(stdout);
+            if (discovered.length > 0) {
+              cachedCliModels = discovered;
+              cachedCliModelsAt = Date.now();
+              writePersistedCliModels(boardDb, discovered);
+              cliModelsRefreshInFlight = false;
+              return;
+            }
+          }
+          // Only try another binary path if this one wasn't executable/found; do not chain timeouts.
+          if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) {
+            tryNext();
+            return;
+          }
+          cachedCliModelsAt = Date.now();
+          cliModelsRefreshInFlight = false;
+        }
+      );
+      child.unref?.();
+    } catch {
+      tryNext();
+    }
+  };
+
+  tryNext();
+}
+
+function queryAntigravityCliModels(boardDb) {
+  const now = Date.now();
+  if (cachedCliModels === null) {
+    const persisted = readPersistedCliModels(boardDb);
+    if (persisted?.models?.length) {
+      cachedCliModels = persisted.models;
+      cachedCliModelsAt = persisted.updatedAt || 0;
+    }
+  }
+  if (now - cachedCliModelsAt >= CLI_MODELS_TTL_MS) {
+    refreshAntigravityCliModelsAsync(boardDb);
+  }
+  return Array.isArray(cachedCliModels) ? cachedCliModels : [];
 }
 
 export function discoverModelContext(boardDb) {
-  const cliModels = queryAntigravityCliModels();
+  const cliModels = queryAntigravityCliModels(boardDb);
   const baseList = cliModels.length > 0 ? [...cliModels] : DEFAULT_AGENT_MODELS.map((m) => ({ ...m }));
   const byLabel = new Set(baseList.map((m) => m.label.toLowerCase()));
   const byId = new Set(baseList.map((m) => m.id.toLowerCase()));

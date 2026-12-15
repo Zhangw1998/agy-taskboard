@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatModelLabel } from './model-utils.mjs';
+import { loadProjectConfig } from './project-config.mjs';
 import { discoverProjectSpecs } from './spec.mjs';
 
 const require = createRequire(import.meta.url);
@@ -380,9 +381,23 @@ export function discoverProjectsAndSessions(boardDb) {
     }
   } catch {}
 
+  let globalDispatchTarget = 'project';
+  try {
+    const prefRow = boardDb.prepare("SELECT value_json FROM board_settings WHERE key = 'preferences'").get();
+    if (prefRow?.value_json) {
+      const parsed = JSON.parse(String(prefRow.value_json));
+      if (parsed?.defaultDispatchTarget === 'project' || parsed?.defaultDispatchTarget === 'dispatcher') {
+        globalDispatchTarget = parsed.defaultDispatchTarget;
+      }
+    }
+  } catch {}
+
   return [...projectMap.values()]
     .map((p) => {
       const specInfo = discoverProjectSpecs(p.path);
+      const projCfg = loadProjectConfig(p.path);
+      const projectDispatchTarget = projCfg.defaultDispatchTarget || '';
+      const effectiveDispatchTarget = projectDispatchTarget || globalDispatchTarget;
       return {
         id: p.id || null,
         path: p.path,
@@ -391,6 +406,9 @@ export function discoverProjectsAndSessions(boardDb) {
         hasAgentsMd: specInfo.hasAgentsMd,
         defaultSpecPath: specInfo.defaultSpecPath,
         specFiles: specInfo.specFiles,
+        defaultDispatchTarget: projectDispatchTarget,
+        effectiveDispatchTarget,
+        defaultConversationId: projCfg.defaultConversationId || '',
         activeModelName: p.activeModelName || '',
         activeModelLabel: p.activeModelName ? formatModelLabel(p.activeModelName) : '',
         sessionCount: p.sessionsMap.size,
@@ -464,9 +482,17 @@ export function resolveWorkspaceForSession(boardDb, rawWorkspace, conversationId
   return projects.length > 0 ? projects[0].path : null;
 }
 
+export const DISPATCH_TARGET_PROJECT_NEW = '__PROJECT_NEW__';
+export const DISPATCH_TARGET_DISPATCHER = '__DISPATCHER__';
+
+export function isSentinelDispatchTarget(val) {
+  const s = String(val || '').trim();
+  return s === DISPATCH_TARGET_PROJECT_NEW || s === DISPATCH_TARGET_DISPATCHER || s.startsWith('__');
+}
+
 export function conversationExistsLocally(conversationId) {
   const cid = String(conversationId || '').trim();
-  if (!cid || cid.startsWith('conv-') || !/^[a-zA-Z0-9_-]+$/.test(cid)) {
+  if (!cid || cid.startsWith('conv-') || isSentinelDispatchTarget(cid) || !/^[a-zA-Z0-9_-]+$/.test(cid)) {
     return false;
   }
   const home = os.homedir();

@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'taskboard-redesign-')));
+process.env.TASKBOARD_DATA_DIR = path.join(root, 'mcp-data');
+
+const { DEFAULT_PREFERENCES, openBoardDb, withTransaction } = await import('../scripts/lib/db.mjs');
+const { getPreferences, pinWorkspace, savePreferences } = await import('../scripts/lib/state-machine.mjs');
+const { buildPolicyOverrideMatrix, getRuntimeHealth, inspectProjectConfig, saveProjectConfig } =
+  await import('../scripts/lib/config-service.mjs');
+const { composeAppHtml } = await import('../scripts/build-ui.mjs');
+const { assembleUiHtml, handleToolCall } = await import('../scripts/mcp-server.mjs');
+
+test.after(() => {
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch {}
+});
+
+test('1. 默认打开视图恢复为清爽看板 (kanban)，且 savePreferences 支持 branchPrefix 自定义分支前缀净化', () => {
+  assert.equal(DEFAULT_PREFERENCES.defaultLayout, 'kanban');
+  const dbDir = fs.mkdtempSync(path.join(root, 'prefs-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    const saved = savePreferences(db, {
+      branchPreset: 'prefix/slug-id',
+      branchPrefix: '  hotfix/auth@#  ',
+    });
+    assert.equal(saved.branchPreset, 'prefix/slug-id');
+    assert.equal(saved.branchPrefix, 'hotfix-auth');
+    assert.equal(getPreferences(db).branchPrefix, 'hotfix-auth');
+  } finally {
+    db.close();
+  }
+});
+
+test('2. config-service 支持可视化读写 .taskboard.json、计算全局/项目覆盖矩阵与一键清除项目覆盖', async () => {
+  const ws = fs.mkdtempSync(path.join(root, 'proj-cfg-'));
+  fs.writeFileSync(path.join(ws, 'AGENTS.md'), '# Project Rules\n- Run npm test\n', 'utf8');
+
+  const callUi = async (action, payload = {}) => {
+    const res = await handleToolCall('taskboard_ui_action', { action, payload });
+    assert.ok(!res.isError, res.content[0].text);
+    return JSON.parse(res.content[0].text);
+  };
+
+  await callUi('pin_workspace', { workspacePath: ws });
+
+  const initial = (await callUi('get_project_config', { workspacePath: ws })).projectConfigInfo;
+  assert.equal(initial.exists, false);
+  assert.equal(initial.hasAgentsMd, true);
+  assert.deepEqual(initial.overrideMatrix.overriddenKeys, []);
+
+  const saved = (
+    await callUi('save_project_config', {
+      workspacePath: ws,
+      defaultIsolation: 'direct',
+      defaultTrack: 'slow',
+      allowAgentMergeWorktree: true,
+      uiVerificationPrompt: 'npx playwright test',
+      qualityGates: [
+        { id: 'unit', name: '单元测试', command: 'node --test', timeoutSec: 90, required: true, whenTags: ['业务逻辑'] },
+      ],
+      diffRisk: { maxFiles: 8, maxChangedLines: 300 },
+    })
+  ).projectConfigInfo;
+
+  assert.equal(saved.exists, true);
+  assert.equal(saved.config.defaultIsolation, 'direct');
+  assert.equal(saved.config.defaultTrack, 'slow');
+  assert.equal(saved.config.allowAgentMergeWorktree, true);
+  assert.equal(saved.config.qualityGates.length, 1);
+  assert.equal(saved.config.qualityGates[0].id, 'unit');
+  assert.ok(saved.overrideMatrix.overriddenKeys.includes('defaultIsolation'));
+  assert.ok(saved.overrideMatrix.overriddenKeys.includes('defaultTrack'));
+  assert.ok(saved.overrideMatrix.overriddenKeys.includes('allowAgentMergeWorktree'));
+  assert.ok(saved.overrideMatrix.overriddenKeys.includes('uiVerificationPrompt'));
+
+  const reset = (await callUi('save_project_config', { workspacePath: ws, resetAll: true })).projectConfigInfo;
+  assert.equal(reset.exists, false);
+  assert.equal(fs.existsSync(path.join(ws, '.taskboard.json')), false);
+});
+
+test('3. get_runtime_health 返回数据库驱动、Sidecar 心跳与派发队列健康度', async () => {
+  const res = await handleToolCall('taskboard_ui_action', { action: 'get_runtime_health', payload: {} });
+  assert.ok(!res.isError);
+  const { runtimeHealth } = JSON.parse(res.content[0].text);
+  assert.ok(runtimeHealth.sqliteEngine === 'node:sqlite' || runtimeHealth.sqliteEngine === 'sqlite3-cli');
+  assert.equal(typeof runtimeHealth.agentApi.available, 'boolean');
+  assert.equal(typeof runtimeHealth.queue.pending, 'number');
+});
+
+test('4. 模块化 UI 产物与 scripts/ui/app.html 严格同步，且包含四分页设置、筛选浮层与独立模板标签库', () => {
+  const built = composeAppHtml();
+  const disk = fs.readFileSync(new URL('../scripts/ui/app.html', import.meta.url), 'utf8');
+  assert.equal(disk, built, 'scripts/ui/app.html must match modular scripts/build-ui.mjs output');
+
+  const assembled = assembleUiHtml();
+  assert.ok(assembled.includes('--ag-accent:'), 'CSS must define --ag-accent token');
+  assert.ok(assembled.includes('data-tab="general"'), 'Settings must include general tab');
+  assert.ok(assembled.includes('data-tab="execution"'), 'Settings must include execution tab');
+  assert.ok(assembled.includes('data-tab="automation"'), 'Settings must include automation tab');
+  assert.ok(assembled.includes('data-tab="project"'), 'Settings must include project tab');
+  assert.ok(assembled.includes('id="filterPopover"'), 'Topbar must include collapsible filter popover');
+  assert.ok(assembled.includes('id="catalogModal"'), 'App must include standalone Template & Tag Studio modal');
+  assert.ok(assembled.includes('id="prefBranchPrefixInput"'), 'Execution settings must expose branchPrefix input');
+});
+
+test('配置损坏、编辑期间变化或验收引用失效时原文件保持不变', t=>{
+  const {db}=openBoardDb(fs.mkdtempSync(path.join(root,'preserve-')));
+  t.after(()=>db.close());
+  const workspacePath=fs.mkdtempSync(path.join(root,'project-'));
+  const file=path.join(workspacePath,'.taskboard.json');
+  for (const bad of ['{"acceptance":', '[]', 'null']) {
+    fs.writeFileSync(file,bad);
+    assert.throws(()=>saveProjectConfig(db,{workspacePath,defaultTrack:'fast'}),{code:'INVALID_PROJECT_CONFIG'});
+    assert.equal(fs.readFileSync(file,'utf8'),bad);
+  }
+  const original=JSON.stringify({qualityGates:[{id:'unit',command:'npm test',cwd:'client',extra:42}],acceptance:{requiredGates:['unit']}});
+  fs.writeFileSync(file,original);
+  const {revision}=inspectProjectConfig(db,workspacePath);
+  assert.ok(revision);
+  assert.throws(()=>saveProjectConfig(db,{workspacePath,qualityGates:[]}),{code:'INVALID_PROJECT_CONFIG'});
+  assert.equal(fs.readFileSync(file,'utf8'),original);
+  fs.writeFileSync(file,original+'\n');
+  for(const resetAll of [false,true]) assert.throws(()=>saveProjectConfig(db,{workspacePath,revision,resetAll}),{code:'CONFIG_CHANGED'});
+  assert.equal(fs.readFileSync(file,'utf8'),original+'\n');
+  saveProjectConfig(db,{workspacePath,qualityGates:[{id:'unit',command:'npm run unit'}]});
+  const [gate]=JSON.parse(fs.readFileSync(file,'utf8')).qualityGates;
+  assert.equal(gate.cwd,'client');
+  assert.equal(gate.extra,42);
+});
+
+test('全局与项目策略交叉组合下，设置页与执行侧使用相同的审批和合并规则', async t=>{
+  const {getAgentPolicy}=await import('../scripts/lib/state-machine.mjs');
+  const {db}=openBoardDb(fs.mkdtempSync(path.join(root,'matrix-')));
+  t.after(()=>db.close());
+  const workspacePath=fs.mkdtempSync(path.join(root,'workspace-'));
+  const modes=['auto_on_pass','chat_confirmed','ui_only'];
+  for (const global of modes) for (const merge of [false,true]) {
+    savePreferences(db,{agentCompletePolicy:global,allowAgentMergeWorktree:merge});
+    for (const local of [...modes,'']) for (const override of [true,false,null]) {
+      const info=saveProjectConfig(db,{workspacePath,agentCompletePolicy:local,allowAgentMergeWorktree:override});
+      const rules=getAgentPolicy(db,workspacePath);
+      assert.equal(rules.agentCompletePolicy,local||global);
+      assert.equal(rules.allowAgentMergeWorktree,override??merge);
+      for (const [k,v] of Object.entries(rules)) assert.equal(info.overrideMatrix.fields[k].effectiveValue,v);
+    }
+  }
+  fs.writeFileSync(path.join(workspacePath,'.taskboard.json'),'{');
+  assert.deepEqual(getAgentPolicy(db,workspacePath),{agentCompletePolicy:'ui_only',allowAgentMergeWorktree:false});
+});
+
+test('项目门禁在指定目录执行，目录缺失时报告失败且不在根目录执行',async ()=>{
+  const {runProjectQualityGates}=await import('../scripts/lib/project-config.mjs');
+  const ws=fs.mkdtempSync(path.join(root,'gate-'));
+  fs.mkdirSync(path.join(ws,'client'));
+  const result=runProjectQualityGates({qualityGates:[
+    {id:'ok',name:'client',command:'pwd',cwd:'client',timeoutSec:15,required:true},
+    {id:'bad',name:'missing',command:'printf fallback',cwd:'missing',timeoutSec:15,required:true},
+  ]},ws);
+  assert.equal(result.results[0].passed,true);
+  assert.match(result.results[0].output,/client/);
+  assert.equal(result.requiredPassed,false);
+  assert.match(result.results[1].output,/工作目录无效/);
+});
+
+test('项目级人工验收策略同步到 MCP，并保留方案确认要求', async ()=>{
+  const workspacePath=fs.mkdtempSync(path.join(root,'policy-mcp-'));
+  const ui=async (action,payload)=>handleToolCall('taskboard_ui_action',{action,payload});
+  await ui('pin_workspace',{workspacePath});
+  await ui('save_preferences',{agentCompletePolicy:'auto_on_pass'});
+  await ui('save_project_config',{workspacePath,agentCompletePolicy:'ui_only'});
+  const result=await ui('create_task',{workspacePath,title:'审查方案',track:'slow',isolationMode:'direct'});
+  const taskId=JSON.parse(result.content[0].text).task.id;
+  const plan=await handleToolCall('taskboard_submit_plan',{taskId,planMarkdown:'引入新数据格式，评估兼容方案，确认前等待人工决策并保留旧格式。'});
+  assert.match(plan.content[0].text,/在 Taskboard 看板中确认方案/);
+  await assert.rejects(handleToolCall('taskboard_approve_plan',{taskId,confirmationNote:'已批准'}),{code:'AGENT_APPROVE_DISABLED'});
+});
+
+test('默认派发会话位置为「优先在对应项目中执行」(project)，支持项目级覆盖、哨兵值过滤与 skipQueue 无重复入队', async ()=>{
+  assert.equal(DEFAULT_PREFERENCES.defaultDispatchTarget, 'project');
+  assert.equal(DEFAULT_PREFERENCES.projectGlobalFallback, 'ask');
+
+  const ws=fs.mkdtempSync(path.join(root,'dispatch-routing-'));
+  const callUi=async (action,payload={})=>{
+    const res=await handleToolCall('taskboard_ui_action',{action,payload});
+    assert.ok(!res.isError,res.content[0].text);
+    return JSON.parse(res.content[0].text);
+  };
+
+  await callUi('pin_workspace',{workspacePath:ws});
+  await callUi('save_preferences',{defaultDispatchTarget:'project',projectGlobalFallback:'reuse_recent'});
+
+  const cfgSaved=(await callUi('save_project_config',{
+    workspacePath:ws,
+    defaultDispatchTarget:'dispatcher',
+    defaultConversationId:'proj-conv-001',
+  })).projectConfigInfo;
+  assert.equal(cfgSaved.config.defaultDispatchTarget,'dispatcher');
+  assert.equal(cfgSaved.config.defaultConversationId,'proj-conv-001');
+  assert.ok(cfgSaved.overrideMatrix.overriddenKeys.includes('defaultDispatchTarget'));
+  assert.equal(cfgSaved.overrideMatrix.fields.defaultDispatchTarget.effectiveValue,'dispatcher');
+
+  // 清除覆盖后回到全局默认 project
+  const cfgCleared=(await callUi('save_project_config',{
+    workspacePath:ws,
+    defaultDispatchTarget:'',
+    defaultConversationId:'',
+  })).projectConfigInfo;
+  assert.equal(cfgCleared.overrideMatrix.fields.defaultDispatchTarget.effectiveValue,'project');
+
+  // 创建携带 __PROJECT_NEW__ 哨兵值的任务，验证宿主直发 (skipQueue: true) 不会向 Sidecar 队列重复入队
+  const created=await callUi('create_task',{
+    workspacePath:ws,
+    title:'在对应项目中执行且不重复入队',
+    track:'fast',
+    isolationMode:'direct',
+    targetConversationId:'__PROJECT_NEW__',
+  });
+  const taskId=created.task.id;
+  const healthBefore=(await callUi('get_runtime_health')).runtimeHealth;
+  const dispatched=await callUi('dispatch_now',{
+    taskId,
+    targetConversationId:'__PROJECT_NEW__',
+    skipQueue:true,
+  });
+  assert.equal(dispatched.queued,false);
+  assert.equal(dispatched.action,'host_new_conversation');
+  assert.equal(dispatched.targetConversationId,null);
+  assert.ok(dispatched.dispatchPrompt.includes(ws),'dispatchPrompt must carry explicit project workspacePath');
+
+  const healthAfter=(await callUi('get_runtime_health')).runtimeHealth;
+  assert.equal(healthAfter.queue.pending,healthBefore.queue.pending,'skipQueue:true must not enqueue duplicate Sidecar job');
+});
+
+test('默认内置模板支持就地编辑且重启不被覆盖，并可单条或一键恢复默认', async ()=>{
+  const { openBoardDb, BUILTIN_TEMPLATES } = await import('../scripts/lib/db.mjs');
+  const callUi=async (action,payload={})=>{
+    const res=await handleToolCall('taskboard_ui_action',{action,payload});
+    assert.ok(!res.isError,res.content[0].text);
+    return JSON.parse(res.content[0].text);
+  };
+
+  const builtinOrig=BUILTIN_TEMPLATES[0];
+  // 1. 新建自定义模板确保恢复默认不会误删自定义模板
+  const withCustom=await callUi('save_template',{name:'团队自定义模板',category:'团队',track:'fast',description:'自定义说明'});
+  const customTpl=withCustom.templates.find(t=>t.name==='团队自定义模板');
+  assert.ok(customTpl && !customTpl.builtin);
+
+  // 2. 就地修改内置默认模板
+  const edited=await callUi('save_template',{
+    id:builtinOrig.id,
+    name:'新功能（团队版）',
+    summary:'自定义简介',
+    category:builtinOrig.category,
+    track:'fast',
+    description:'自定义提纲',
+    prompt:'自定义提示词',
+    checklist:['自测项 A'],
+  });
+  const updated=edited.templates.find(t=>t.id===builtinOrig.id);
+  assert.ok(updated);
+  assert.equal(updated.builtin,true);
+  assert.equal(updated.customized,true);
+  assert.equal(updated.name,'新功能（团队版）');
+  assert.deepEqual(updated.checklist,['自测项 A']);
+
+  // 3. 重新打开数据库（模拟插件重启升级），已修改的内置模板不得被覆盖
+  const reopened=openBoardDb(process.env.TASKBOARD_DATA_DIR);
+  const persistedRow=reopened.db.prepare('SELECT name, builtin, customized FROM task_templates WHERE id = ?').get(builtinOrig.id);
+  reopened.db.close();
+  assert.equal(persistedRow.name,'新功能（团队版）');
+  assert.equal(persistedRow.builtin,1);
+  assert.equal(persistedRow.customized,1);
+
+  // 4. 单条恢复默认，恢复原始内容且保留自定义模板
+  const afterResetOne=await callUi('reset_template',{templateId:builtinOrig.id});
+  const restored=afterResetOne.templates.find(t=>t.id===builtinOrig.id);
+  assert.equal(restored.name,builtinOrig.name);
+  assert.equal(restored.customized,false);
+  assert.ok(afterResetOne.templates.some(t=>t.id===customTpl.id),'custom template must survive reset');
+
+  // 5. 批量恢复全部默认模板
+  await callUi('save_template',{id:BUILTIN_TEMPLATES[1].id,name:'改过的缺陷修复',category:'缺陷修复',track:'fast'});
+  const afterResetAll=await callUi('reset_template',{});
+  assert.equal(afterResetAll.templates.find(t=>t.id===BUILTIN_TEMPLATES[1].id).name,BUILTIN_TEMPLATES[1].name);
+  assert.equal(afterResetAll.templates.filter(t=>t.builtin && t.customized).length,0);
+  assert.ok(afterResetAll.templates.some(t=>t.id===customTpl.id),'custom template must survive reset all');
+
+  // 6. 校验 UI：总览默认聚焦 plan 分区、.ag-input 具备水平内边距、包含模板恢复默认按钮
+  const html=fs.readFileSync(new URL('../scripts/ui/app.html',import.meta.url),'utf8');
+  assert.match(html,/overviewSection:\s*'plan'/);
+  assert.match(html,/\.ag-input\s*\{[^}]*padding:\s*0 10px/);
+  assert.match(html,/data-reset-tpl=/);
+  assert.match(html,/btnResetAllTemplates/);
+  assert.match(html,/id="bootLoader"/);
+});
+
+test('bootstrap 与模型列表查询为非阻塞冷启动，不在首屏同步等待 CLI 探测', async ()=>{
+  const t0 = performance.now();
+  const res = await handleToolCall('taskboard_ui_action', { action: 'bootstrap', payload: {} });
+  const elapsed = performance.now() - t0;
+  assert.ok(!res.isError, res.content[0].text);
+  const data = JSON.parse(res.content[0].text);
+  assert.ok(Array.isArray(data.modelCatalog?.models));
+  assert.ok(elapsed < 1000, `bootstrap cold path should not block on CLI probe, took ${elapsed.toFixed(1)}ms`);
+});
+
+

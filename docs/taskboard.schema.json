@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Taskboard Project Configuration (.taskboard.json)",
+  "description": "Project-scoped overrides, quality gates, acceptance policies, and diff risk thresholds for Antigravity Taskboard.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": { "type": "string" },
+    "defaultIsolation": {
+      "type": "string",
+      "enum": ["worktree", "direct"],
+      "description": "Override global default directory isolation mode for new tasks in this project."
+    },
+    "defaultTrack": {
+      "type": "string",
+      "enum": ["fast", "slow"],
+      "description": "Override global default execution track (fast = direct execution, slow = plan approval first)."
+    },
+    "agentCompletePolicy": {
+      "type": "string",
+      "enum": ["ui_only", "chat_confirmed", "auto_on_pass"],
+      "description": "Override global completion governance policy for tasks in this project."
+    },
+    "allowAgentMergeWorktree": {
+      "type": "boolean",
+      "description": "Override whether Agent may auto-merge and clean up Git worktree branches upon completion."
+    },
+    "qualityGates": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 40 },
+          "name": { "type": "string", "maxLength": 60 },
+          "command": { "type": "string", "minLength": 1 },
+          "timeoutSec": { "type": "integer", "minimum": 5, "maximum": 600, "default": 120 },
+          "required": { "type": "boolean", "default": true },
+          "whenTags": { "type": "array", "items": { "type": "string" } },
+          "cwd": { "type": "string" }
+        }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "properties": {
+        "requiredGates": { "type": "array", "items": { "type": "string" } },
+        "whenTags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "uiVerification": {
+      "type": "object",
+      "properties": {
+        "prompt": { "type": "string" },
+        "artifactGroups": { "type": "array" }
+      }
+    },
+    "diffRisk": {
+      "type": "object",
+      "properties": {
+        "maxFiles": { "type": "integer", "minimum": 1, "maximum": 200, "default": 12 },
+        "maxChangedLines": { "type": "integer", "minimum": 20, "maximum": 10000, "default": 500 },
+        "highRiskPaths": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
