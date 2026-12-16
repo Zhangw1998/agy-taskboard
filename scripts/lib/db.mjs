@@ -212,7 +212,7 @@ export function normalizeTaskStatus(raw, fallback = '') {
 
 export const DEFAULT_PREFERENCES = {
   theme: 'auto', // 'auto' | 'light' | 'dark'
-  defaultLayout: 'kanban', // 'kanban' | 'list' | 'overview'
+  defaultLayout: 'kanban', // 'kanban' | 'list' | 'overview' | 'triage'
   compactMode: false,
   autoRefreshBoard: true,
   expandUiArtifactsByDefault: false,
@@ -1143,6 +1143,20 @@ export function openBoardDb(dataDir) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_ext_att_item ON external_item_attachments(item_id, id ASC);
+    CREATE TABLE IF NOT EXISTS standalone_dispatch_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action TEXT NOT NULL CHECK (action IN ('new_conversation', 'send_message')),
+      workspace_path TEXT NOT NULL,
+      target_conversation_id TEXT,
+      title TEXT NOT NULL DEFAULT '',
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'done', 'failed')),
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_standalone_dispatch_pending
+      ON standalone_dispatch_queue(status, created_at ASC);
   `);
   const legacy = db.prepare(`SELECT id, waiting_reason, updated_at FROM tasks
     WHERE waiting_human = 1 AND status NOT IN ('done','archived')

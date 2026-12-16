@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   deleteConnection,
+  dispatchStandalonePrompt,
   getExternalItemDetail,
   getTriageSummary,
   hydrateExternalItem,
@@ -19,11 +20,14 @@ import {
   saveExternalItemDiagnosis,
   syncConnection,
   testConnectorConnection,
+  recoverStaleDiagnosingItems,
+  rewindTimestampCursor,
   updateExternalItemLocal,
   writebackExternalItems,
 } from '../scripts/lib/connectors.mjs';
 import { openBoardDb } from '../scripts/lib/db.mjs';
-import { createTask, uiMoveTaskStatus } from '../scripts/lib/state-machine.mjs';
+import { createTask, exportFullBackup, importFullBackup, uiMoveTaskStatus } from '../scripts/lib/state-machine.mjs';
+import { buildAgentApiArgs, processStandaloneDispatches } from '../scripts/sidecar-dispatcher.mjs';
 
 const TINY_PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
@@ -361,3 +365,158 @@ test('pluggable connectors: discovery, secret masking, sync, hydrate, diagnose, 
   const taskStillExists = db.prepare('SELECT id FROM tasks WHERE id = ?').get(promoted.taskId);
   assert.ok(taskStillExists);
 });
+
+test('connectors robustness: stale diagnosing auto-recovery, 1s cursor overlap, and backup-v10 secret stripping & restore', async (t) => {
+  const { tmpDir, dataDir, workspaceDir } = createTempWorkspaceAndConnector();
+  const { db } = openBoardDb(dataDir);
+  t.after(() => {
+    try {
+      db.close();
+    } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // 1. 1-second timestamp cursor rewind preserves space-separated & ISO formats
+  assert.equal(rewindTimestampCursor('2026-12-15 10:30:00', 1000), '2026-12-15 10:29:59');
+  assert.equal(rewindTimestampCursor('2026-12-15T10:30:00.000Z', 1000), '2026-12-15T10:29:59.000Z');
+
+  // 2. Save connection, sync, and verify stale diagnosing auto-recovery (>20 min)
+  const conn = saveConnection(db, dataDir, {
+    pluginId: 'mock-tracker',
+    name: 'Prod Tracker',
+    workspacePath: workspaceDir,
+    remoteProjectId: 'P-42',
+    config: { apiToken: 'plain-secret-xyz987', safeEnvRef: 'env:TB_PUBLIC_ENV' },
+  });
+  await syncConnection(db, dataDir, conn.id, { full: true });
+  const items = listExternalItems(db, { workspacePath: workspaceDir, stage: 'inbox' }).items;
+  assert.equal(items.length, 2);
+  const [first, second] = items;
+
+  // Save diagnosis on second item, then put both into 'diagnosing' 25 minutes ago
+  saveExternalItemDiagnosis(db, dataDir, {
+    itemId: second.id,
+    category: 'Timeout',
+    confidence: 91,
+    suspectedFiles: ['src/checkout.ts'],
+    rootCauseSummary: 'Missing abort controller cleanup',
+  });
+  const staleTs = Date.now() - 25 * 60_000;
+  db.prepare("UPDATE external_items SET triage_state = 'diagnosing', updated_at = ? WHERE id IN (?, ?)").run(
+    staleTs,
+    first.id,
+    second.id
+  );
+  const recovered = recoverStaleDiagnosingItems(db, Date.now());
+  assert.equal(recovered, 2);
+  assert.equal(getExternalItemDetail(db, dataDir, first.id).item.triageState, 'inbox');
+  assert.equal(getExternalItemDetail(db, dataDir, second.id).item.triageState, 'triaged');
+
+  // 3.getTriageSummary exposes topItems for Overview Command Center closed-loop card
+  const summary = getTriageSummary(db);
+  assert.ok(Array.isArray(summary.topItems) && summary.topItems.length >= 2);
+  assert.ok(summary.topItems.some((it) => it.diagnosis?.confidence === 91));
+
+  // 4. Full backup v10 strips plain secrets, preserves env: refs, and safely disables stripped connections on restore into fresh DB
+  db.prepare("UPDATE external_items SET triage_state = 'diagnosing' WHERE id = ?").run(first.id);
+  const backup = exportFullBackup(db, { dataDir });
+  assert.equal(backup.schema, 'taskboard-backup-v10');
+  assert.equal(backup.externalConnections.length, 1);
+  const exportedCfg = JSON.parse(backup.externalConnections[0].config_json);
+  assert.equal(exportedCfg.apiToken, '');
+  assert.equal(exportedCfg.safeEnvRef, 'env:TB_PUBLIC_ENV');
+  assert.equal(backup.externalConnections[0].secrets_stripped, 1);
+  assert.equal(JSON.stringify(backup).includes('plain-secret-xyz987'), false);
+
+  const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-restore-v10-'));
+  const { db: db2 } = openBoardDb(freshDir);
+  t.after(() => {
+    try {
+      db2.close();
+    } catch {}
+    fs.rmSync(freshDir, { recursive: true, force: true });
+  });
+  const preview = importFullBackup(db2, backup, { previewOnly: true });
+  assert.equal(preview.connectionCount, 1);
+  assert.equal(preview.externalItemCount, 3);
+
+  const restored = importFullBackup(db2, backup, { previewOnly: false });
+  assert.equal(restored.importedConnections, 1);
+  assert.equal(restored.importedExternalItems, 3);
+  const restoredConnRow = db2.prepare('SELECT enabled FROM external_connections WHERE id = ?').get(conn.id);
+  assert.equal(restoredConnRow.enabled, 0, 'connection with stripped secret must restore disabled until re-authed');
+  const restoredFirst = db2.prepare('SELECT triage_state FROM external_items WHERE id = ?').get(first.id);
+  assert.equal(restoredFirst.triage_state, 'inbox', 'in-flight diagnosing item must reset to inbox/triaged on restore');
+});
+
+test('sidecar send-message and standalone triage dispatch always deliver with --as-user', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-as-user-'));
+  const dataDir = path.join(tmpDir, 'data');
+  const fakeAppData = path.join(tmpDir, 'agy-data');
+  const convId = '11111111-2222-3333-4444-555555555555';
+  fs.mkdirSync(path.join(fakeAppData, 'conversations'), { recursive: true });
+  fs.writeFileSync(path.join(fakeAppData, 'conversations', `${convId}.db`), '');
+
+  const fakeBin = path.join(tmpDir, 'fake-agentapi');
+  const logFile = path.join(tmpDir, 'calls.jsonl');
+  fs.writeFileSync(
+    fakeBin,
+    `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`,
+    { mode: 0o755 }
+  );
+
+  const prevAppData = process.env.ANTIGRAVITY_USER_DATA_DIR;
+  const prevBin = process.env.AGENTAPI_BIN;
+  process.env.ANTIGRAVITY_USER_DATA_DIR = fakeAppData;
+  process.env.AGENTAPI_BIN = fakeBin;
+
+  const { db } = openBoardDb(dataDir);
+  t.after(() => {
+    try {
+      db.close();
+    } catch {}
+    if (prevAppData === undefined) delete process.env.ANTIGRAVITY_USER_DATA_DIR;
+    else process.env.ANTIGRAVITY_USER_DATA_DIR = prevAppData;
+    if (prevBin === undefined) delete process.env.AGENTAPI_BIN;
+    else process.env.AGENTAPI_BIN = prevBin;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // 1. buildAgentApiArgs uses --as-user for existing conversations
+  const args = buildAgentApiArgs({
+    action: 'send_message',
+    target_conversation_id: convId,
+    prompt: 'Fix issue #101',
+  });
+  assert.deepEqual(args, ['send-message', '--as-user', convId, 'Fix issue #101']);
+
+  // 2. Standalone triage prompt routes through sidecar queue when heartbeat is active
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO board_settings (key, value_json, updated_at)
+     VALUES ('dispatcher_heartbeat', ?, ?)`
+  ).run(JSON.stringify({ pid: process.pid, updatedAt: now, agentApiAvailable: true }), now);
+
+  const queued = await dispatchStandalonePrompt(db, {
+    workspacePath: tmpDir,
+    targetConversationId: convId,
+    title: '[AI分析] #101',
+    prompt: 'Analyze issue #101',
+  });
+  assert.equal(queued.ok, true);
+  assert.equal(queued.queued, true);
+  assert.equal(queued.action, 'send_message');
+
+  await processStandaloneDispatches(db);
+  const row = db.prepare('SELECT status, error FROM standalone_dispatch_queue WHERE id = ?').get(queued.queueId);
+  assert.equal(row.status, 'done');
+  assert.equal(row.error, null);
+
+  const calls = fs
+    .readFileSync(logFile, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(calls, [['send-message', '--as-user', convId, 'Analyze issue #101']]);
+});
+

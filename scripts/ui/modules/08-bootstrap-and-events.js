@@ -44,6 +44,7 @@
         state.tasks = nextTasks;
         state.overviewTasks = snap.overviewTasks || null;
         state.features = snap.features || [];
+        if (snap.triageSummary) state.triageSummary = snap.triageSummary;
         if (changedIds.length > 0) {
           for (const cid of changedIds) state.justSyncedIds.add(cid);
           setTimeout(() => {
@@ -152,7 +153,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.24.0' },
+              appInfo: { name: 'Taskboard', version: '0.25.0' },
               appCapabilities: {},
             },
             2500
@@ -190,7 +191,7 @@
             state.projectConfigWorkspace = data.projectConfigInfo.workspacePath || '';
             initProjectConfigDraftFromInfo(state.projectConfigInfo);
           }
-          state.layout = ['overview', 'kanban', 'list'].includes(state.preferences.defaultLayout)
+          state.layout = ['overview', 'kanban', 'list', 'triage'].includes(state.preferences.defaultLayout)
             ? state.preferences.defaultLayout
             : 'kanban';
           state.sortBy = state.preferences.sortBy || 'priority_updated';
@@ -221,6 +222,18 @@
          ===================================================================== */
       window.addEventListener('keydown', async (e) => {
         if (featureDialog.open || inventoryDialog.open) return;
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          if (state.view === 'board' && !activeAppDialog) {
+            e.preventDefault();
+            const targetInput =
+              state.layout === 'triage'
+                ? document.getElementById('triageSearchInput')
+                : document.getElementById('searchInput');
+            targetInput?.focus();
+            targetInput?.select?.();
+            return;
+          }
+        }
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
           if (state.activeTask && !document.getElementById('detailBackdrop').classList.contains('hidden')) {
             e.preventDefault();
@@ -464,6 +477,11 @@
         await Promise.all([ensureProjectConfigLoaded(false), refreshRuntimeHealth(true)]);
         if (state.view === 'settings' && !isEditingFormControl()) renderSettingsPane();
       });
+      document.getElementById('topbarTriageSyncBtn')?.addEventListener('click', async () => {
+        if (typeof runTriageSync === 'function') {
+          await runTriageSync({ full: false });
+        }
+      });
       document.getElementById('topbarUpdateBtn')?.addEventListener('click', () => {
         state.filterPopoverOpen = false;
         state.view = 'settings';
@@ -535,6 +553,33 @@
       });
 
       document.querySelector('.workspace-body').addEventListener('click', async (e) => {
+        const ovWb = e.target.closest('[data-ov-triage-writeback]');
+        if (ovWb) {
+          e.stopPropagation();
+          const itemId = ovWb.dataset.ovTriageWriteback;
+          if (itemId && typeof window.openTriageWritebackFromOverview === 'function') {
+            await window.openTriageWritebackFromOverview(itemId);
+          }
+          return;
+        }
+        const ovTriage = e.target.closest('[data-ov-open-triage]');
+        if (ovTriage) {
+          e.stopPropagation();
+          const targetStage = ovTriage.dataset.ovOpenTriage || 'inbox';
+          const targetItemId = ovTriage.dataset.triageItemId || '';
+          state.layout = 'triage';
+          state.triage.stage = targetStage;
+          if (targetItemId) {
+            state.triage.selectedItemId = targetItemId;
+            state.triage.narrowDetailOpen = true;
+          }
+          state.triage.loaded = true;
+          renderBoardOrSettings(false);
+          if (typeof loadTriageInbox === 'function') {
+            await loadTriageInbox({ silent: false, keepSelection: Boolean(targetItemId) });
+          }
+          return;
+        }
         const ovSec = e.target.closest('[data-ov-sec]');
         if (ovSec) {
           state.overviewSection = ovSec.dataset.ovSec || 'plan';

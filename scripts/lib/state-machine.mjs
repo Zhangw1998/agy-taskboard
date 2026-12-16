@@ -1,4 +1,5 @@
 import { guardManualClaim, handOff } from './auto-state.mjs';
+import { exportConnectorsForBackup, importConnectorsFromBackup } from './connectors.mjs';
 import { consolidateFeatureRows } from './feature-migration.mjs';
 import { restoreFeatures } from './features.mjs';
 import { acceptanceDetail, assertCompletion, beforeChecks, collectProof, coordinate, startCycle } from './acceptance.mjs';
@@ -66,7 +67,7 @@ const VALID_TRACKS = new Set(['fast', 'slow']);
 const VALID_MODEL_TIERS = new Set(['inherit', 'pro', 'flash']);
 const VALID_ISOLATION = new Set(['worktree', 'direct']);
 const VALID_CRON_POLICIES = new Set(['spawn_next', 'reset_todo']);
-const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list']);
+const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list', 'triage']);
 const VALID_BRANCH_PRESETS = new Set(['task/slug-id', 'task/id', 'prefix/slug-id', 'prefix/id']);
 const VALID_PROJECT_GLOBAL_FALLBACKS = new Set(['ask', 'reuse_recent', 'dispatcher']);
 const VALID_SORT_MODES = new Set([
@@ -3917,9 +3918,10 @@ export function deleteTemplate(db, templateId) {
   return listTemplates(db);
 }
 
-export function exportFullBackup(db) {
+export function exportFullBackup(db, options = {}) {
+  const connectorData = exportConnectorsForBackup(db, options.dataDir || '');
   return {
-    schema: 'taskboard-backup-v9',
+    schema: 'taskboard-backup-v10',
     features: db.prepare('SELECT * FROM feature_records').all(),
     exportedAt: Date.now(),
     preferences: getPreferences(db),
@@ -3930,6 +3932,8 @@ export function exportFullBackup(db) {
     dependencies: db.prepare('SELECT * FROM task_dependencies').all(),
     comments: db.prepare('SELECT * FROM comments ORDER BY created_at ASC').all(),
     executions: db.prepare('SELECT * FROM executions ORDER BY started_at ASC').all(),
+    externalConnections: connectorData.externalConnections,
+    externalItems: connectorData.externalItems,
   };
 }
 
@@ -3945,6 +3949,8 @@ export function importFullBackup(db, payload, options = {}) {
     return {
       previewOnly: true,
       featureCount: Array.isArray(payload.features) ? consolidateFeatureRows(payload.features).length : 0,
+      connectionCount: Array.isArray(payload.externalConnections) ? payload.externalConnections.length : 0,
+      externalItemCount: Array.isArray(payload.externalItems) ? payload.externalItems.length : 0,
       total: payload.tasks.length,
       newCount: toInsert.length,
       overwriteCount: toUpdate.length,
@@ -4054,11 +4060,14 @@ export function importFullBackup(db, payload, options = {}) {
       const restoredId = t.inventory_ref.startsWith('feature:') && restoredIds.get(t.inventory_ref.slice(8));
       restoreInventory.run(restoredId ? 'feature:' + restoredId : t.inventory_ref, t.id, t.workspace_path);
     }
+    const connRes = importConnectorsFromBackup(db, payload);
     return {
       previewOnly: false,
       importedCount: payload.tasks.length,
       newCount: toInsert.length,
       overwriteCount: toUpdate.length,
+      importedConnections: connRes.importedConnections,
+      importedExternalItems: connRes.importedItems,
     };
   });
 }

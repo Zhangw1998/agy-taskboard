@@ -152,6 +152,7 @@
           syncMenuOpen: false,
           moreStageOpen: false,
           detailMoreOpen: false,
+          narrowDetailOpen: false,
           noteDrawerOpen: false,
           noteDraftItemId: '',
           noteDraftText: undefined,

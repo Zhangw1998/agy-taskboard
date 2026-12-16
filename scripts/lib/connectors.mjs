@@ -13,9 +13,62 @@ const execFileAsync = promisify(execFile);
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_SYNC_PAGES = 20;
 const CLI_CALL_TIMEOUT_MS = 45_000;
+export const STALE_DIAGNOSING_MS = 20 * 60_000;
 
 const DEFAULT_TERMINAL_STATUSES = ['resolved', 'verified', 'closed', 'done'];
 const DEFAULT_REJECTED_STATUSES = ['rejected', 'wontfix', 'cancelled', 'canceled', 'duplicate'];
+const SECRET_KEY_PATTERN = /(?:token|secret|password|passwd|cookie|api[_-]?key|credential|private[_-]?key|auth)/i;
+
+function safeRealpath(rawPath) {
+  const clean = String(rawPath || '').trim();
+  if (!clean) return '';
+  const resolved = path.resolve(clean);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function workspaceMatchCandidates(ws) {
+  const clean = String(ws || '').trim();
+  if (!clean || clean === '__ALL__') return [];
+  return [...new Set([path.resolve(clean), safeRealpath(clean)].filter(Boolean))];
+}
+
+export function rewindTimestampCursor(cursorStr, ms = 1000) {
+  const raw = String(cursorStr || '').trim();
+  if (!raw) return '';
+  const spaceFmt = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(raw);
+  if (spaceFmt) {
+    const d = new Date(`${spaceFmt[1]}T${spaceFmt[2]}Z`);
+    if (!Number.isNaN(d.getTime())) {
+      const rew = new Date(d.getTime() - ms).toISOString();
+      return `${rew.slice(0, 10)} ${rew.slice(11, 19)}`;
+    }
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) {
+      return new Date(d.getTime() - ms).toISOString();
+    }
+  }
+  return raw;
+}
+
+export function recoverStaleDiagnosingItems(db, nowMs = Date.now()) {
+  const threshold = nowMs - STALE_DIAGNOSING_MS;
+  const res = db
+    .prepare(
+      `UPDATE external_items
+       SET triage_state = CASE WHEN diagnosis_json IS NOT NULL AND diagnosis_json != '' THEN 'triaged' ELSE 'inbox' END,
+           version = version + 1,
+           updated_at = ?
+       WHERE triage_state = 'diagnosing' AND updated_at <= ?`
+    )
+    .run(nowMs, threshold);
+  return Number(res?.changes || 0);
+}
 
 const CONNECTORS_README = `# Taskboard External Connectors
 
@@ -145,6 +198,22 @@ export function ensureConnectorTables(db) {
 
     CREATE INDEX IF NOT EXISTS idx_ext_att_item
       ON external_item_attachments(item_id, id ASC);
+
+    CREATE TABLE IF NOT EXISTS standalone_dispatch_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action TEXT NOT NULL CHECK (action IN ('new_conversation', 'send_message')),
+      workspace_path TEXT NOT NULL,
+      target_conversation_id TEXT,
+      title TEXT NOT NULL DEFAULT '',
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'done', 'failed')),
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_standalone_dispatch_pending
+      ON standalone_dispatch_queue(status, created_at ASC);
   `);
 }
 
@@ -631,13 +700,17 @@ function hydrateConnectionRow(db, row, manifestMap) {
 export function listConnectorsAndConnections(db, dataDir, { workspacePath = '' } = {}) {
   const catalog = listInstalledConnectors(dataDir);
   const manifestMap = new Map(catalog.plugins.map((p) => [p.id, p]));
-  const ws = String(workspacePath || '').trim();
+  const wsCandidates = workspaceMatchCandidates(workspacePath);
   const rows =
-    ws && ws !== '__ALL__'
+    wsCandidates.length === 2
       ? db
-          .prepare('SELECT * FROM external_connections WHERE workspace_path = ? ORDER BY updated_at DESC')
-          .all(path.resolve(ws))
-      : db.prepare('SELECT * FROM external_connections ORDER BY updated_at DESC').all();
+          .prepare('SELECT * FROM external_connections WHERE workspace_path IN (?, ?) ORDER BY updated_at DESC')
+          .all(wsCandidates[0], wsCandidates[1])
+      : wsCandidates.length === 1
+        ? db
+            .prepare('SELECT * FROM external_connections WHERE workspace_path = ? ORDER BY updated_at DESC')
+            .all(wsCandidates[0])
+        : db.prepare('SELECT * FROM external_connections ORDER BY updated_at DESC').all();
 
   return {
     connectorsDir: catalog.dir,
@@ -970,8 +1043,9 @@ export async function syncConnection(db, dataDir, connectionId, { full = false }
     }
 
     const cutoff = full ? '' : String(connRow.sync_cursor || '');
+    const querySince = cutoff ? rewindTimestampCursor(cutoff, 1000) : '';
     let page = 1;
-    let cursor = cutoff;
+    let cursor = querySince;
     let maxCursor = cutoff;
     let fetched = 0;
     let created = 0;
@@ -982,7 +1056,7 @@ export async function syncConnection(db, dataDir, connectionId, { full = false }
     while (page <= MAX_SYNC_PAGES) {
       const res = await adapter.call('listItems', effectiveConfig, {
         remoteProjectId,
-        since: cutoff || undefined,
+        since: querySince || undefined,
         cursor: cursor || undefined,
         page,
         limit: 200,
@@ -996,13 +1070,25 @@ export async function syncConnection(db, dataDir, connectionId, { full = false }
         for (const raw of list) {
           const item = normalizeRemoteItem(raw, connRow, statusMap);
           if (!item.externalKey) continue;
-          if (cutoff && item.remoteModifiedAt && item.remoteModifiedAt <= cutoff) {
+          if (cutoff && item.remoteModifiedAt && item.remoteModifiedAt < cutoff) {
             reachedCutoff = true;
             continue;
           }
           const existing = db
-            .prepare('SELECT id, triage_state, linked_task_id, is_hydrated, attachment_count, version FROM external_items WHERE id = ?')
+            .prepare(
+              'SELECT id, triage_state, linked_task_id, is_hydrated, attachment_count, remote_modified_at, remote_status, title, version FROM external_items WHERE id = ?'
+            )
             .get(item.id);
+          if (
+            cutoff &&
+            item.remoteModifiedAt === cutoff &&
+            existing &&
+            existing.remote_modified_at === item.remoteModifiedAt &&
+            existing.remote_status === item.remoteStatus &&
+            existing.title === item.title
+          ) {
+            continue;
+          }
           const nextState = deriveSyncedTriageState(
             existing?.triage_state || null,
             item.remoteStatus,
@@ -1151,11 +1237,12 @@ export async function syncConnection(db, dataDir, connectionId, { full = false }
   }
 }
 
-async function cacheAttachmentFile({ db, dataDir, adapter, effectiveConfig, itemRow, att, index }) {
+async function cacheAttachmentFile({ db, dataDir, adapter, effectiveConfig, itemRow, att, index, force = false }) {
   const attId = `${itemRow.id}:${index}`;
   const existing = db.prepare('SELECT * FROM external_item_attachments WHERE id = ?').get(attId);
   const attachDir = resolveTriageAttachmentsDir(dataDir);
   if (
+    !force &&
     existing &&
     existing.status === 'cached' &&
     existing.local_rel_path &&
@@ -1266,7 +1353,9 @@ export async function hydrateExternalItem(db, dataDir, itemId, { force = false }
   const attachments = Array.isArray(res?.attachments) ? res.attachments : [];
 
   let cachedCount = 0;
+  const activeAttIds = new Set();
   for (let i = 0; i < attachments.length; i++) {
+    activeAttIds.add(`${row.id}:${i}`);
     const savedAtt = await cacheAttachmentFile({
       db,
       dataDir,
@@ -1275,8 +1364,17 @@ export async function hydrateExternalItem(db, dataDir, itemId, { force = false }
       itemRow: row,
       att: attachments[i],
       index: i,
+      force,
     });
     if (savedAtt?.status === 'cached') cachedCount++;
+  }
+  if (Array.isArray(res?.attachments)) {
+    const existingAttRows = db.prepare('SELECT id FROM external_item_attachments WHERE item_id = ?').all(row.id);
+    for (const oldAtt of existingAttRows) {
+      if (!activeAttIds.has(oldAtt.id)) {
+        db.prepare('DELETE FROM external_item_attachments WHERE id = ?').run(oldAtt.id);
+      }
+    }
   }
 
   const now = Date.now();
@@ -1447,9 +1545,11 @@ function formatExternalItemRow(row) {
 }
 
 export function listExternalItems(db, options = {}) {
-  const ws = String(options.workspacePath || '').trim();
+  recoverStaleDiagnosingItems(db);
+  const wsCandidates = workspaceMatchCandidates(options.workspacePath);
   const connId = String(options.connectionId || '').trim();
   const stageFilter = String(options.stage || '').trim();
+  const keepItemId = String(options.keepItemId || '').trim();
   const search = String(options.search || '').trim().toLowerCase();
   const severityFilter = String(options.severity || '').trim();
   const remoteStatusFilter = String(options.remoteStatus || '').trim();
@@ -1458,9 +1558,12 @@ export function listExternalItems(db, options = {}) {
 
   const where = [];
   const params = [];
-  if (ws && ws !== '__ALL__') {
+  if (wsCandidates.length === 2) {
+    where.push('i.workspace_path IN (?, ?)');
+    params.push(wsCandidates[0], wsCandidates[1]);
+  } else if (wsCandidates.length === 1) {
     where.push('i.workspace_path = ?');
-    params.push(path.resolve(ws));
+    params.push(wsCandidates[0]);
   }
   if (connId) {
     where.push('i.connection_id = ?');
@@ -1529,7 +1632,10 @@ export function listExternalItems(db, options = {}) {
     if (item.effectiveStage in counts) counts[item.effectiveStage]++;
   }
 
-  let filtered = stageFilter && stageFilter !== 'all' ? preStage.filter((i) => i.effectiveStage === stageFilter) : preStage;
+  let filtered =
+    stageFilter && stageFilter !== 'all'
+      ? preStage.filter((i) => i.effectiveStage === stageFilter || (keepItemId && i.id === keepItemId && i.triageState === 'diagnosing'))
+      : preStage;
 
   if (sort === 'updated_desc') {
     filtered = [...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1555,6 +1661,7 @@ export function listExternalItems(db, options = {}) {
 }
 
 export function getExternalItemDetail(db, dataDir, itemId) {
+  recoverStaleDiagnosingItems(db);
   const row = db
     .prepare(
       `SELECT i.*,
@@ -1700,9 +1807,51 @@ export function saveExternalItemDiagnosis(db, dataDir, input = {}) {
   return getExternalItemDetail(db, dataDir, row.id);
 }
 
-export async function dispatchStandalonePrompt({ workspacePath = '', prompt = '', title = '', targetConversationId = '' } = {}) {
+function isSidecarHeartbeatActive(db, nowMs = Date.now()) {
+  if (!db) return false;
+  try {
+    const row = db.prepare("SELECT value_json, updated_at FROM board_settings WHERE key = 'dispatcher_heartbeat'").get();
+    if (!row?.value_json) return false;
+    const parsed = safeJsonParse(String(row.value_json), null);
+    const updatedAt = Number(parsed?.updatedAt || row.updated_at || 0);
+    return updatedAt > 0 && nowMs - updatedAt < 60_000;
+  } catch {
+    return false;
+  }
+}
+
+export async function dispatchStandalonePrompt(
+  db,
+  { workspacePath = '', prompt = '', title = '', targetConversationId = '' } = {}
+) {
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new BoardError('INVALID_INPUT', '派发内容不能为空。');
+  const convId = String(targetConversationId || '').trim();
+  const canSendToExisting = Boolean(convId && conversationExistsLocally(convId));
+  const action = canSendToExisting ? 'send_message' : 'new_conversation';
+  const cleanTitle = String(title || '').trim().slice(0, 80);
+  const wsPath = workspacePath ? String(workspacePath) : process.cwd();
+
+  // Prefer routing through the sidecar daemon so `agentapi send-message --as-user`
+  // delivers as a normal user message (the `--as-user` flag is restricted to sidecars).
+  if (db && isSidecarHeartbeatActive(db)) {
+    ensureConnectorTables(db);
+    const now = Date.now();
+    const res = db
+      .prepare(
+        `INSERT INTO standalone_dispatch_queue (action, workspace_path, target_conversation_id, title, prompt, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
+      )
+      .run(action, wsPath, canSendToExisting ? convId : null, cleanTitle, cleanPrompt, now, now);
+    return {
+      ok: true,
+      queued: true,
+      queueId: Number(res.lastInsertRowid),
+      action,
+      targetConversationId: canSendToExisting ? convId : null,
+    };
+  }
+
   const probe = probeAgentApiBinary();
   if (!probe.available) {
     throw new BoardError(
@@ -1710,16 +1859,26 @@ export async function dispatchStandalonePrompt({ workspacePath = '', prompt = ''
       `未检测到后台派发命令行工具 (${probe.binary})，无法投递到指定项目会话。`
     );
   }
-  const convId = String(targetConversationId || '').trim();
-  const canSendToExisting = Boolean(convId && conversationExistsLocally(convId));
-  const args = canSendToExisting
-    ? ['send-message', convId, cleanPrompt]
-    : ['new-conversation', ...(title ? [`--title=${String(title).slice(0, 80)}`] : []), '--', cleanPrompt];
-  const cwd = workspacePath && fs.existsSync(String(workspacePath)) ? String(workspacePath) : process.cwd();
-  await execFileAsync(probe.binary, args, { cwd, timeout: 30_000 });
+  const cwd = wsPath && fs.existsSync(wsPath) ? wsPath : process.cwd();
+  if (canSendToExisting) {
+    try {
+      await execFileAsync(probe.binary, ['send-message', '--as-user', convId, cleanPrompt], { cwd, timeout: 30_000 });
+    } catch (err) {
+      const msg = String(err?.stderr || err?.message || err);
+      if (/as-user|sidecar|unknown flag|unrecognized/i.test(msg)) {
+        await execFileAsync(probe.binary, ['send-message', convId, cleanPrompt], { cwd, timeout: 30_000 });
+      } else {
+        throw err;
+      }
+    }
+  } else {
+    const args = ['new-conversation', ...(cleanTitle ? [`--title=${cleanTitle}`] : []), '--', cleanPrompt];
+    await execFileAsync(probe.binary, args, { cwd, timeout: 30_000 });
+  }
   return {
     ok: true,
-    action: canSendToExisting ? 'send_message' : 'new_conversation',
+    queued: false,
+    action,
     targetConversationId: canSendToExisting ? convId : null,
   };
 }
@@ -2065,36 +2224,322 @@ export async function writebackExternalItems(db, dataDir, input = {}) {
 }
 
 export function getTriageSummary(db) {
+  recoverStaleDiagnosingItems(db);
   const connRow = db
     .prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS enabled FROM external_connections')
     .get();
   const rows = db
     .prepare(
-      `SELECT i.workspace_path, i.triage_state, t.status AS linked_task_status
+      `SELECT i.id, i.connection_id, i.plugin_id, i.workspace_path, i.external_key, i.title,
+              i.severity, i.module, i.remote_status, i.remote_status_label,
+              i.triage_state, i.linked_task_id, i.diagnosis_json, i.writeback_at, i.updated_at,
+              c.name AS connection_name,
+              t.status AS linked_task_status, t.title AS linked_task_title
        FROM external_items i
-       LEFT JOIN tasks t ON t.id = i.linked_task_id`
+       LEFT JOIN external_connections c ON c.id = i.connection_id
+       LEFT JOIN tasks t ON t.id = i.linked_task_id
+       ORDER BY i.updated_at DESC`
     )
     .all();
   const totals = { inbox: 0, in_progress: 0, ready_writeback: 0, synced: 0, ignored: 0, total: rows.length };
   const byWorkspace = {};
+  const actionable = [];
+  const stageRank = (r, stage) => {
+    if (stage === 'ready_writeback') return 0;
+    if (r.triage_state === 'diagnosing') return 1;
+    if (r.triage_state === 'triaged') return 2;
+    if (stage === 'in_progress') return 3;
+    if (stage === 'inbox') return 4;
+    return 9;
+  };
+
   for (const r of rows) {
     const stage = computeEffectiveStage(r);
     if (stage in totals) totals[stage]++;
     const ws = String(r.workspace_path || '');
     if (ws) {
-      if (!byWorkspace[ws]) {
-        byWorkspace[ws] = { inbox: 0, in_progress: 0, ready_writeback: 0, synced: 0, ignored: 0, total: 0 };
+      const keys = [...new Set([ws, safeRealpath(ws)].filter(Boolean))];
+      for (const k of keys) {
+        if (!byWorkspace[k]) {
+          byWorkspace[k] = { inbox: 0, in_progress: 0, ready_writeback: 0, synced: 0, ignored: 0, total: 0 };
+        }
+        byWorkspace[k].total++;
+        if (stage in byWorkspace[k]) byWorkspace[k][stage]++;
       }
-      byWorkspace[ws].total++;
-      if (stage in byWorkspace[ws]) byWorkspace[ws][stage]++;
+    }
+    if (stage !== 'synced' && stage !== 'ignored') {
+      const diag = safeJsonParse(r.diagnosis_json, null);
+      actionable.push({
+        id: r.id,
+        connectionId: r.connection_id,
+        connectionName: r.connection_name || r.plugin_id,
+        pluginId: r.plugin_id,
+        workspacePath: ws,
+        externalKey: r.external_key,
+        title: r.title,
+        severity: r.severity || '',
+        module: r.module || '',
+        remoteStatusLabel: r.remote_status_label || r.remote_status || '',
+        triageState: r.triage_state,
+        effectiveStage: stage,
+        stageLabel: computeStageDetailLabel(r, stage),
+        linkedTaskId: r.linked_task_id || null,
+        linkedTaskStatus: r.linked_task_status || '',
+        linkedTaskTitle: r.linked_task_title || '',
+        diagnosis: diag
+          ? {
+              category: diag.category || '',
+              confidence: Number(diag.confidence ?? 0),
+              riskLevel: diag.riskLevel || 'medium',
+              suspectedFiles: Array.isArray(diag.suspectedFiles) ? diag.suspectedFiles.slice(0, 3) : [],
+              rootCauseSummary: String(diag.rootCauseSummary || '').slice(0, 220),
+              manualReview: Boolean(diag.manualReview),
+            }
+          : null,
+        updatedAt: Number(r.updated_at || 0),
+        _rank: stageRank(r, stage),
+      });
     }
   }
+
+  actionable.sort((a, b) => a._rank - b._rank || b.updatedAt - a.updatedAt);
+  const topItems = actionable.slice(0, 16).map(({ _rank, ...rest }) => rest);
+
   return {
     connectionsTotal: Number(connRow?.total || 0),
     connectionsEnabled: Number(connRow?.enabled || 0),
     counts: totals,
     byWorkspace,
+    topItems,
   };
+}
+
+export function exportConnectorsForBackup(db, dataDir = '') {
+  ensureConnectorTables(db);
+  const manifestMap = new Map();
+  if (dataDir) {
+    try {
+      const cat = listInstalledConnectors(dataDir);
+      for (const p of cat.plugins) manifestMap.set(p.id, p);
+    } catch {}
+  }
+  const connRows = db.prepare('SELECT * FROM external_connections ORDER BY created_at ASC').all();
+  const sanitizedConnections = connRows.map((row) => {
+    const rawCfg = safeJsonParse(row.config_json, {});
+    const schema = manifestMap.get(row.plugin_id)?.configSchema || [];
+    const schemaSecretKeys = new Set(schema.filter((f) => f.secret).map((f) => f.key));
+    const cleanCfg = {};
+    let secretsStripped = false;
+    for (const [k, v] of Object.entries(rawCfg || {})) {
+      const isSecret = schemaSecretKeys.has(k) || SECRET_KEY_PATTERN.test(k);
+      if (isSecret) {
+        const sVal = String(v ?? '').trim();
+        if (sVal.startsWith('env:')) {
+          cleanCfg[k] = sVal;
+        } else {
+          cleanCfg[k] = '';
+          if (sVal) secretsStripped = true;
+        }
+      } else {
+        cleanCfg[k] = v;
+      }
+    }
+    return {
+      ...row,
+      config_json: JSON.stringify(cleanCfg),
+      secrets_stripped: secretsStripped ? 1 : 0,
+    };
+  });
+
+  const itemRows = db
+    .prepare('SELECT * FROM external_items ORDER BY created_at ASC')
+    .all()
+    .map((row) => ({
+      ...row,
+      triage_state:
+        row.triage_state === 'diagnosing'
+          ? row.diagnosis_json
+            ? 'triaged'
+            : 'inbox'
+          : row.triage_state,
+    }));
+
+  return {
+    externalConnections: sanitizedConnections,
+    externalItems: itemRows,
+  };
+}
+
+export function importConnectorsFromBackup(db, payload = {}) {
+  ensureConnectorTables(db);
+  const conns = Array.isArray(payload.externalConnections) ? payload.externalConnections : [];
+  const items = Array.isArray(payload.externalItems) ? payload.externalItems : [];
+  let importedConnections = 0;
+  let importedItems = 0;
+
+  const upsertConn = db.prepare(
+    `INSERT INTO external_connections (
+      id, plugin_id, name, workspace_path, remote_project_id, remote_project_name,
+      config_json, enabled, auto_sync_minutes, default_writeback_status,
+      terminal_statuses_json, rejected_statuses_json, sync_cursor, last_sync_at,
+      last_sync_error, status_map_json, users_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      plugin_id = excluded.plugin_id,
+      name = excluded.name,
+      workspace_path = excluded.workspace_path,
+      remote_project_id = excluded.remote_project_id,
+      remote_project_name = excluded.remote_project_name,
+      config_json = excluded.config_json,
+      enabled = excluded.enabled,
+      auto_sync_minutes = excluded.auto_sync_minutes,
+      default_writeback_status = excluded.default_writeback_status,
+      terminal_statuses_json = excluded.terminal_statuses_json,
+      rejected_statuses_json = excluded.rejected_statuses_json,
+      status_map_json = excluded.status_map_json,
+      users_json = excluded.users_json,
+      updated_at = excluded.updated_at`
+  );
+
+  for (const c of conns) {
+    if (!c?.id || !c?.plugin_id || !c?.workspace_path) continue;
+    const existing = db.prepare('SELECT config_json, enabled FROM external_connections WHERE id = ?').get(String(c.id));
+    const incomingCfg = safeJsonParse(c.config_json, {});
+    const mergedCfg = { ...incomingCfg };
+    let hasRetainedSecrets = false;
+    if (existing) {
+      const prevCfg = safeJsonParse(existing.config_json, {});
+      for (const [k, prevVal] of Object.entries(prevCfg)) {
+        if ((mergedCfg[k] === '' || mergedCfg[k] === undefined) && String(prevVal || '').trim() !== '') {
+          mergedCfg[k] = prevVal;
+          hasRetainedSecrets = true;
+        }
+      }
+    }
+    const stripped = Boolean(c.secrets_stripped) && !hasRetainedSecrets;
+    const enabledVal = stripped ? 0 : Number(c.enabled ?? 1) ? 1 : 0;
+    const now = Date.now();
+    upsertConn.run(
+      String(c.id),
+      String(c.plugin_id),
+      String(c.name || c.plugin_id),
+      String(c.workspace_path),
+      String(c.remote_project_id || ''),
+      String(c.remote_project_name || ''),
+      JSON.stringify(mergedCfg),
+      enabledVal,
+      Number(c.auto_sync_minutes || 0),
+      String(c.default_writeback_status || 'resolved'),
+      typeof c.terminal_statuses_json === 'string'
+        ? c.terminal_statuses_json
+        : JSON.stringify(DEFAULT_TERMINAL_STATUSES),
+      typeof c.rejected_statuses_json === 'string'
+        ? c.rejected_statuses_json
+        : JSON.stringify(DEFAULT_REJECTED_STATUSES),
+      String(c.sync_cursor || ''),
+      c.last_sync_at ? Number(c.last_sync_at) : null,
+      stripped ? '已从备份恢复连接配置，请重新填写密钥后启用' : c.last_sync_error || null,
+      typeof c.status_map_json === 'string' ? c.status_map_json : '{}',
+      typeof c.users_json === 'string' ? c.users_json : '[]',
+      Number(c.created_at || now),
+      Number(c.updated_at || now)
+    );
+    importedConnections++;
+  }
+
+  const validConnIds = new Set(
+    db.prepare('SELECT id FROM external_connections').all().map((r) => String(r.id))
+  );
+  const validTaskIds = new Set(
+    db.prepare('SELECT id FROM tasks').all().map((r) => String(r.id))
+  );
+  const allowedTriageStates = new Set([
+    'inbox',
+    'triaged',
+    'linked',
+    'ready_writeback',
+    'synced',
+    'ignored',
+  ]);
+
+  const upsertItem = db.prepare(
+    `INSERT INTO external_items (
+      id, connection_id, plugin_id, workspace_path, remote_project_id,
+      external_key, external_url, item_type, title, description_raw, description_clean,
+      severity, priority, module, reporter, assignee, remote_status, remote_status_label,
+      remote_created_at, remote_modified_at, triage_state, linked_task_id, diagnosis_json,
+      repair_note, is_hydrated, attachment_count, writeback_at, writeback_note, raw_json,
+      version, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      title = excluded.title,
+      description_raw = excluded.description_raw,
+      description_clean = excluded.description_clean,
+      severity = excluded.severity,
+      priority = excluded.priority,
+      module = excluded.module,
+      reporter = excluded.reporter,
+      assignee = excluded.assignee,
+      remote_status = excluded.remote_status,
+      remote_status_label = excluded.remote_status_label,
+      remote_modified_at = excluded.remote_modified_at,
+      triage_state = excluded.triage_state,
+      linked_task_id = excluded.linked_task_id,
+      diagnosis_json = COALESCE(excluded.diagnosis_json, external_items.diagnosis_json),
+      repair_note = CASE WHEN excluded.repair_note != '' THEN excluded.repair_note ELSE external_items.repair_note END,
+      writeback_at = COALESCE(excluded.writeback_at, external_items.writeback_at),
+      writeback_note = CASE WHEN excluded.writeback_note != '' THEN excluded.writeback_note ELSE external_items.writeback_note END,
+      updated_at = excluded.updated_at`
+  );
+
+  for (const it of items) {
+    if (!it?.id || !it?.connection_id || !it?.external_key || !validConnIds.has(String(it.connection_id))) continue;
+    const rawState = String(it.triage_state || 'inbox');
+    const normState = allowedTriageStates.has(rawState)
+      ? rawState
+      : it.diagnosis_json
+        ? 'triaged'
+        : 'inbox';
+    const linkedTask = it.linked_task_id && validTaskIds.has(String(it.linked_task_id)) ? String(it.linked_task_id) : null;
+    const now = Date.now();
+    upsertItem.run(
+      String(it.id),
+      String(it.connection_id),
+      String(it.plugin_id || ''),
+      String(it.workspace_path || ''),
+      String(it.remote_project_id || ''),
+      String(it.external_key),
+      String(it.external_url || ''),
+      String(it.item_type || 'bug'),
+      String(it.title || '(无标题)'),
+      String(it.description_raw || ''),
+      String(it.description_clean || ''),
+      String(it.severity || ''),
+      String(it.priority || ''),
+      String(it.module || ''),
+      String(it.reporter || ''),
+      String(it.assignee || ''),
+      String(it.remote_status || ''),
+      String(it.remote_status_label || ''),
+      String(it.remote_created_at || ''),
+      String(it.remote_modified_at || ''),
+      normState,
+      linkedTask,
+      it.diagnosis_json || null,
+      String(it.repair_note || ''),
+      0,
+      Number(it.attachment_count || 0),
+      it.writeback_at ? Number(it.writeback_at) : null,
+      String(it.writeback_note || ''),
+      typeof it.raw_json === 'string' ? it.raw_json : '{}',
+      Number(it.version || 1),
+      Number(it.created_at || now),
+      Number(it.updated_at || now)
+    );
+    importedItems++;
+  }
+
+  return { importedConnections, importedItems };
 }
 
 export async function runDueConnectorSyncs(db, dataDir, nowMs = Date.now()) {

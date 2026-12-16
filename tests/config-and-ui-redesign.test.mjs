@@ -310,4 +310,30 @@ test('bootstrap 与模型列表查询为非阻塞冷启动，不在首屏同步�
   assert.ok(elapsed < 1000, `bootstrap cold path should not block on CLI probe, took ${elapsed.toFixed(1)}ms`);
 });
 
+test('默认视图支持工单 (triage) 且前端消除失效弹窗引用并集成总览工单闭环与窄屏主从切换', () => {
+  const dbDir = fs.mkdtempSync(path.join(root, 'triage-pref-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    assert.equal(DEFAULT_PREFERENCES.defaultLayout, 'kanban');
+    const saved = savePreferences(db, { defaultLayout: 'triage' });
+    assert.equal(saved.defaultLayout, 'triage');
+    assert.equal(getPreferences(db).defaultLayout, 'triage');
+  } finally {
+    db.close();
+  }
+
+  const html = composeAppHtml();
+  assert.doesNotMatch(html, /openDetailModal\(/, 'must not call nonexistent openDetailModal');
+  assert.doesNotMatch(html, /renderLightboxImage\(/, 'must not call nonexistent renderLightboxImage');
+  assert.match(html, /renderLightboxCurrent\(\)/);
+  assert.match(html, /data-triage-action="cancel_diagnose"/);
+  assert.match(html, /data-triage-action="back_to_list"/);
+  assert.match(html, /\.btn-sm\s*\{/);
+  assert.match(html, /@keyframes\s+tbPulse/);
+  assert.match(html, /\.compact-cards\s+\.task-card\s*\{/);
+  assert.match(html, /Bug 根因分析与回写/);
+  assert.match(html, /<option value="triage"/);
+});
+
+
 

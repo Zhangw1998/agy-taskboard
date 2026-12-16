@@ -4,9 +4,9 @@
       <div class="topbar-left" id="headerBoardControls">
         <select id="projectSelect" class="ag-select" title="切换项目"></select>
         <div class="segmented" id="layoutSegmented">
+          <button type="button" data-layout="overview">总览</button>
           <button type="button" data-layout="kanban" class="active">看板</button>
           <button type="button" data-layout="list">列表</button>
-          <button type="button" data-layout="overview">总览</button>
           <button type="button" data-layout="triage">工单<span id="triageTabBadge" class="triage-tab-badge hidden">0</span></button>
         </div>
       </div>
@@ -27,7 +27,7 @@
             <circle cx="11" cy="11" r="8"></circle>
             <path d="m21 21-4.3-4.3"></path>
           </svg>
-          <input id="searchInput" type="text" class="ag-input search-input" placeholder="搜索…" />
+          <input id="searchInput" type="text" class="ag-input search-input" placeholder="搜索任务… (⌘K)" />
         </div>
 
         <div class="filter-popover-wrap" id="filterPopoverWrap">
@@ -83,6 +83,10 @@
             </div>
           </div>
         </div>
+
+        <button id="topbarTriageSyncBtn" type="button" class="btn btn-xs btn-outline hidden" title="立即同步外部连接器工单">
+          ↻ 同步工单
+        </button>
 
         <button id="topbarUpdateBtn" type="button" class="btn btn-xs btn-outline hidden" title="发现新版本">
           ↑ 更新

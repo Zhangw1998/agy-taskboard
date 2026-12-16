@@ -1483,6 +1483,34 @@
       border-radius: 5px;
     }
 
+    .btn-sm {
+      height: 28px;
+      padding: 0 11px;
+      font-size: 12.5px;
+      border-radius: 6px;
+    }
+
+    @keyframes tbPulse {
+      0%, 100% {
+        opacity: 0.38;
+        transform: scale(0.92);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.14);
+      }
+    }
+
+    .mono-id,
+    .issue-key,
+    .col-count,
+    .triage-tab-badge,
+    .triage-stage-cnt,
+    .ov-kpi-value,
+    .ov-module-pct {
+      font-variant-numeric: tabular-nums;
+    }
+
     .module-pill {
       display: inline-flex;
       align-items: center;
@@ -4197,6 +4225,16 @@
       border-color: var(--ag-border-strong) !important;
     }
 
+    .compact-cards .task-card {
+      padding: 8px 10px !important;
+      gap: 5px !important;
+    }
+
+    .compact-cards .calm-card-title {
+      font-size: 13px;
+      -webkit-line-clamp: 1;
+    }
+
     .calm-card-head {
       display: flex;
       align-items: flex-start;
@@ -4784,10 +4822,17 @@
       padding: 20px 24px 28px;
     }
 
-    /* Hide noisy preset chips in Composer */
-    .composer-chk-presets,
+    /* Keep Composer preset chips accessible while hiding legacy noisy badge */
     .composer-req-badge {
       display: none !important;
+    }
+
+    .composer-chk-presets {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
     }
 
     /* Unified Native <dialog> Styling */
@@ -6362,6 +6407,283 @@
       color: var(--ag-text-primary);
     }
 
+    /* =====================================================================
+       v0.25 Product-Grade Overview Command Center & Bug Closed-Loop Panel
+       ===================================================================== */
+    .ov-kpi-card {
+      box-shadow: var(--ag-shadow-card);
+      transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .ov-kpi-card:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--ag-shadow-card-hover);
+    }
+
+    .ov-kpi-card.has-writeback {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 36%, var(--ag-border-primary));
+      background: color-mix(in srgb, var(--ag-success-bg) 42%, var(--ag-bg-primary));
+    }
+
+    .ov-kpi-dot.is-success {
+      background: var(--ag-success-fg);
+    }
+
+    .ov-kpi-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 19px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 620;
+      background: var(--ag-bg-tertiary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-kpi-badge.is-ready {
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .ov-kpi-badge.is-live {
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+    }
+
+    .ov-plan-command-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.36fr) minmax(300px, 0.94fr);
+      gap: 12px;
+      align-items: start;
+      min-height: 0;
+    }
+
+    .ov-plan-command-grid.is-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ov-bug-loop-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 12px;
+      background: var(--tb-section-card-bg);
+      box-shadow: var(--ag-shadow-card);
+      overflow: hidden;
+    }
+
+    .ov-bug-loop-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .ov-bug-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-pill.is-writeback {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 30%, transparent);
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .ov-bug-pill.is-diagnosing {
+      border-color: color-mix(in srgb, var(--ag-info-fg) 30%, transparent);
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+    }
+
+    .ov-bug-list {
+      padding: 10px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .ov-bug-item {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-primary);
+      transition: border-color 0.14s ease;
+    }
+
+    .ov-bug-item:hover {
+      border-color: var(--ag-border-strong);
+    }
+
+    .ov-bug-item.is-ready-wb {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 34%, var(--ag-border-primary));
+    }
+
+    .ov-bug-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ov-bug-ident {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .ov-bug-key {
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.44;
+      color: var(--ag-text-primary);
+      cursor: pointer;
+      text-align: left;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    .ov-bug-title:hover {
+      color: var(--ag-accent);
+    }
+
+    .ov-bug-diag-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-secondary);
+      font-size: 11.5px;
+      color: var(--ag-text-secondary);
+    }
+
+    .ov-bug-conf {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-conf-track {
+      width: 44px;
+      height: 4.5px;
+      border-radius: 999px;
+      background: var(--ag-bg-tertiary);
+      overflow: hidden;
+    }
+
+    .ov-bug-conf-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-success-fg);
+    }
+
+    .ov-bug-conf-fill.is-mid {
+      background: var(--ag-warning-fg);
+    }
+
+    .ov-bug-conf-fill.is-low {
+      background: var(--ag-danger-fg);
+    }
+
+    .ov-bug-file {
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--tb-code-bg);
+      border: 1px solid var(--ag-border-secondary);
+      color: var(--ag-text-secondary);
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ov-bug-summary {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--ag-text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .ov-bug-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .ov-bug-empty {
+      margin: 12px 14px 14px;
+      padding: 20px 14px;
+      border-radius: 9px;
+      border: 1px dashed var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--ag-text-tertiary);
+    }
+
+    .ov-entry-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ov-entry-row > .ov-entry {
+      flex: 1;
+      min-width: 0;
+    }
+
+    @media (max-width: 1040px) {
+      .ov-plan-command-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
     @media (max-width: 860px) {
       .ov-feature-stack.has-workplan,
       .ov-modules-split {
@@ -7767,16 +8089,81 @@ html[data-theme="dark"] .btn-writeback-cta {
   background: var(--ag-danger-fg);
 }
 
+/* Mobile / Narrow Sidebar Master-Detail Navigation Bar */
+.triage-mobile-nav {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ag-border-secondary);
+  background: var(--ag-bg-secondary);
+  flex-shrink: 0;
+}
+
+.triage-mobile-nav-pos {
+  font-size: 11.5px;
+  color: var(--ag-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.triage-ai-live-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ag-info-fg) 32%, var(--ag-border-primary));
+  background: var(--ag-info-bg);
+  color: var(--ag-info-fg);
+  font-size: 12.2px;
+  line-height: 1.45;
+}
+
 @media (max-width: 920px) {
+  .triage-bar {
+    flex-wrap: wrap;
+    padding: 6px 12px;
+  }
+  .triage-search-box {
+    flex: 1;
+    width: auto;
+    min-width: 130px;
+  }
   .triage-split {
     flex-direction: column;
   }
   .triage-queue-pane {
     width: 100% !important;
+    min-width: 0;
     max-width: none;
-    height: 44%;
+    height: 100%;
+    flex: 1;
     border-right: none;
-    border-bottom: 1px solid var(--ag-border-secondary);
+    border-bottom: none;
+  }
+  .triage-detail-pane {
+    display: none;
+  }
+  .triage-split.is-narrow-detail .triage-queue-pane {
+    display: none;
+  }
+  .triage-split.is-narrow-detail .triage-detail-pane {
+    display: flex;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+  }
+  .triage-mobile-nav {
+    display: flex;
+  }
+  .triage-detail-scroll {
+    padding: 14px 16px 20px;
+  }
+  .triage-dock-bar {
+    padding: 9px 14px;
+    flex-wrap: wrap;
   }
   .triage-resizer {
     display: none;
@@ -7801,9 +8188,9 @@ html[data-theme="dark"] .btn-writeback-cta {
       <div class="topbar-left" id="headerBoardControls">
         <select id="projectSelect" class="ag-select" title="切换项目"></select>
         <div class="segmented" id="layoutSegmented">
+          <button type="button" data-layout="overview">总览</button>
           <button type="button" data-layout="kanban" class="active">看板</button>
           <button type="button" data-layout="list">列表</button>
-          <button type="button" data-layout="overview">总览</button>
           <button type="button" data-layout="triage">工单<span id="triageTabBadge" class="triage-tab-badge hidden">0</span></button>
         </div>
       </div>
@@ -7824,7 +8211,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             <circle cx="11" cy="11" r="8"></circle>
             <path d="m21 21-4.3-4.3"></path>
           </svg>
-          <input id="searchInput" type="text" class="ag-input search-input" placeholder="搜索…" />
+          <input id="searchInput" type="text" class="ag-input search-input" placeholder="搜索任务… (⌘K)" />
         </div>
 
         <div class="filter-popover-wrap" id="filterPopoverWrap">
@@ -7880,6 +8267,10 @@ html[data-theme="dark"] .btn-writeback-cta {
             </div>
           </div>
         </div>
+
+        <button id="topbarTriageSyncBtn" type="button" class="btn btn-xs btn-outline hidden" title="立即同步外部连接器工单">
+          ↻ 同步工单
+        </button>
 
         <button id="topbarUpdateBtn" type="button" class="btn btn-xs btn-outline hidden" title="发现新版本">
           ↑ 更新
@@ -8230,6 +8621,7 @@ html[data-theme="dark"] .btn-writeback-cta {
           syncMenuOpen: false,
           moreStageOpen: false,
           detailMoreOpen: false,
+          narrowDetailOpen: false,
           noteDrawerOpen: false,
           noteDraftItemId: '',
           noteDraftText: undefined,
@@ -9579,6 +9971,12 @@ html[data-theme="dark"] .btn-writeback-cta {
         const inTriage = !inSettings && state.layout === 'triage';
         document.querySelector('.search-wrap')?.classList.toggle('hidden', inTriage);
         document.getElementById('filterPopoverWrap')?.classList.toggle('hidden', inTriage);
+        const topTriageSyncBtn = document.getElementById('topbarTriageSyncBtn');
+        if (topTriageSyncBtn) {
+          topTriageSyncBtn.classList.toggle('hidden', !inTriage);
+          topTriageSyncBtn.disabled = Boolean(state.triage?.syncing);
+          topTriageSyncBtn.textContent = state.triage?.syncing ? '同步中…' : '↻ 同步工单';
+        }
 
         const sel = document.getElementById('projectSelect');
         const validPaths = new Set(state.projects.map((p) => p.path));
@@ -10763,10 +11161,18 @@ html[data-theme="dark"] .btn-writeback-cta {
               ${markers.length ? `<span class="ov-cause">${esc(markers.join(' · '))}</span>` : ''}
             </span>${renderStatusPillHtml(t.status, t.awaitingPlanApproval)}
           </button>`;
-          if (key !== 'unlinked') return entry;
-          return `<div class="ov-link-row">${entry}
-            <button type="button" class="btn btn-xs btn-outline" data-ft-link="${esc(t.id)}">关联功能</button>
-          </div>`;
+          if (key === 'unlinked') {
+            return `<div class="ov-link-row">${entry}
+              <button type="button" class="btn btn-xs btn-outline" data-ft-link="${esc(t.id)}">关联功能</button>
+            </div>`;
+          }
+          if (t.status === 'pending' && t.dependenciesMet && !t.needsAttention && !t.assigned) {
+            return `<div class="ov-entry-row">${entry}<button type="button" class="btn btn-xs btn-outline" data-quick-dispatch="${esc(t.id)}" title="立即派发执行">执行</button></div>`;
+          }
+          if (t.status === 'review' && !t.awaitingPlanApproval && t.batchReviewEligible) {
+            return `<div class="ov-entry-row">${entry}<button type="button" class="btn btn-xs btn-primary" data-quick-complete="${esc(t.id)}" data-has-wt="${t.hasWorktree ? '1' : '0'}" title="一键合并验收">验收</button></div>`;
+          }
+          return entry;
         };
         const coreGroups = new Set(['open', 'ready', 'attention', 'review', 'done']);
         const visibleGroups = groups.filter(([id, , items]) => coreGroups.has(id) || items.length > 0 || key === id);
@@ -10904,33 +11310,143 @@ html[data-theme="dark"] .btn-writeback-cta {
         const featureCount = scopedFeatures().length;
         const kpiActive = (g) => showQueue && state.overviewGroup === g ? ' is-active' : '';
 
+        const selWs = state.selectedProject && state.selectedProject !== '__ALL__' ? state.selectedProject : '';
+        const ts = state.triageSummary || null;
+        const scopedTriageCounts =
+          selWs && ts?.byWorkspace
+            ? ts.byWorkspace[selWs] || { inbox: 0, in_progress: 0, ready_writeback: 0, total: 0 }
+            : ts?.counts || { inbox: 0, in_progress: 0, ready_writeback: 0, total: 0 };
+        const hasConnections = Number(ts?.connectionsTotal ?? ts?.connectionCount ?? 0) > 0 || Number(scopedTriageCounts.total || 0) > 0;
+        const wbReadyCount = Number(scopedTriageCounts.ready_writeback || 0);
+        const inboxTriageCount = Number(scopedTriageCounts.inbox || 0);
+        const inProgTriageCount = Number(scopedTriageCounts.in_progress || 0);
+        const openTriageTotal = wbReadyCount + inboxTriageCount + inProgTriageCount;
+        const boardBugTasks = tasks.filter((t) => t.status !== 'done' && t.externalBug);
+        const triageKpiVal = hasConnections ? (wbReadyCount > 0 ? wbReadyCount : openTriageTotal) : boardBugTasks.length;
+        const triageKpiSub = hasConnections
+          ? `待回写 ${wbReadyCount} · 待分析 ${inboxTriageCount}${inProgTriageCount ? ` · 修复中 ${inProgTriageCount}` : ''}`
+          : boardBugTasks.length > 0
+            ? `外部 Bug 任务 ${boardBugTasks.length} 项`
+            : `未启用连接器 · 待处理 ${openCount}`;
+
+        const renderBugLoopCard = () => {
+          const rawTop = Array.isArray(ts?.topItems) ? ts.topItems : [];
+          const scopedTop = rawTop
+            .filter((it) => !selWs || !it.workspacePath || it.workspacePath === selWs)
+            .filter((it) => !state.moduleFilter || (it.module || '__UNASSIGNED__').toLowerCase() === state.moduleFilter.toLowerCase())
+            .slice(0, 4);
+          const linkedIds = new Set(scopedTop.map((it) => it.linkedTaskId).filter(Boolean));
+          const extraBugTasks = boardBugTasks.filter((t) => !linkedIds.has(t.id)).slice(0, Math.max(0, 4 - scopedTop.length));
+          const shortKey = (k) => {
+            const s = String(k || '');
+            return s.length > 10 ? s.slice(-7) : s;
+          };
+          const renderExtRow = (it) => {
+            const diag = it.diagnosis;
+            const conf = Number(diag?.confidence || 0);
+            const confCls = conf >= 80 ? '' : conf >= 55 ? 'is-mid' : 'is-low';
+            const firstFile = Array.isArray(diag?.suspectedFiles) && diag.suspectedFiles[0] ? diag.suspectedFiles[0] : '';
+            const isReadyWb = it.effectiveStage === 'ready_writeback';
+            const isDiagnosing = it.triageState === 'diagnosing';
+            const pillCls = isReadyWb ? 'is-writeback' : isDiagnosing ? 'is-diagnosing' : '';
+            return `<div class="ov-bug-item${isReadyWb ? ' is-ready-wb' : ''}">
+              <div class="ov-bug-top">
+                <div class="ov-bug-ident">
+                  <span class="ov-bug-key">#${esc(shortKey(it.externalKey))}</span>
+                  ${it.module ? `<span class="ft-muted" style="font-size:11.5px;">${esc(it.module)}</span>` : ''}
+                </div>
+                <span class="ov-bug-pill ${pillCls}">${esc(isDiagnosing ? 'AI 分析中…' : it.stageLabel || '待分析')}</span>
+              </div>
+              <button type="button" class="ov-bug-title" data-ov-open-triage="${esc(it.effectiveStage || 'inbox')}" data-triage-item-id="${esc(it.id)}">${esc(it.title)}</button>
+              ${
+                diag
+                  ? `<div class="ov-bug-diag-strip">
+                      <span class="ov-bug-conf"><span>AI 置信度 ${conf}%</span><span class="ov-bug-conf-track"><span class="ov-bug-conf-fill ${confCls}" style="width:${conf}%;"></span></span></span>
+                      ${firstFile ? `<span class="ov-bug-file" title="${esc(firstFile)}">${esc(firstFile)}</span>` : ''}
+                    </div>
+                    ${diag.rootCauseSummary ? `<div class="ov-bug-summary">${esc(diag.rootCauseSummary)}</div>` : ''}`
+                  : isDiagnosing
+                    ? `<div class="ov-bug-diag-strip"><span>Antigravity 正在执行只读根因定位…</span></div>`
+                    : ''
+              }
+              <div class="ov-bug-foot">
+                <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="ft-muted" style="font-size:11.5px;">${esc(it.connectionName || it.pluginId || '外部工单')}</span>
+                  ${it.linkedTaskId ? `<button type="button" class="btn btn-xs btn-outline" data-open-task="${esc(it.linkedTaskId)}">${esc(it.linkedTaskId)}</button>` : ''}
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  ${
+                    isReadyWb
+                      ? `<button type="button" class="btn btn-xs btn-writeback-cta" data-ov-triage-writeback="${esc(it.id)}">✓ 验收回写</button>`
+                      : `<button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="${esc(it.effectiveStage || 'inbox')}" data-triage-item-id="${esc(it.id)}">${diag ? '转任务修复' : '去分析'}</button>`
+                  }
+                </div>
+              </div>
+            </div>`;
+          };
+          const renderBoardBugRow = (t) => `<div class="ov-bug-item">
+            <div class="ov-bug-top">
+              <div class="ov-bug-ident">
+                <span class="ov-bug-key">${esc(t.externalKey ? '#' + shortKey(t.externalKey) : t.id)}</span>
+                ${t.module ? `<span class="ft-muted" style="font-size:11.5px;">${esc(t.module)}</span>` : ''}
+              </div>
+              ${renderStatusPillHtml(t.status, t.awaitingPlanApproval)}
+            </div>
+            <button type="button" class="ov-bug-title" data-open-task="${esc(t.id)}">${esc(t.title)}</button>
+            <div class="ov-bug-foot">
+              <span class="ft-muted" style="font-size:11.5px;">${esc(t.externalSourceId || '看板外部 Bug')}</span>
+              <button type="button" class="btn btn-xs btn-outline" data-open-task="${esc(t.id)}">查看任务</button>
+            </div>
+          </div>`;
+
+          return `<aside class="ov-bug-loop-card" aria-label="Bug 根因分析与回写">
+            <div class="ov-panel-head ov-wrap">
+              <div class="ov-head-title-group">
+                <span class="ov-card-heading">Bug 根因分析与回写</span>
+                <div class="ov-bug-loop-pills">
+                  ${wbReadyCount > 0 ? `<span class="ov-bug-pill is-writeback">待回写 ${wbReadyCount}</span>` : ''}
+                  <span class="ov-bug-pill">待分析 ${inboxTriageCount}</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}">打开工单台 →</button>
+            </div>
+            <div class="ov-panel-scroll">
+              ${
+                scopedTop.length || extraBugTasks.length
+                  ? `<div class="ov-bug-list">${scopedTop.map(renderExtRow).join('')}${extraBugTasks.map(renderBoardBugRow).join('')}</div>`
+                  : `<div class="ov-bug-empty">
+                      <strong style="color:var(--ag-text-secondary);font-size:13px;">${hasConnections ? '当前范围暂无待处理外部工单' : '连接外部缺陷源以启用 AI 根因分析与闭环回写'}</strong>
+                      <span>支持拉取截图缓存、Antigravity 只读源码根因分析、一键转看板修复及人工确认回写。</span>
+                      <div style="display:flex;gap:8px;margin-top:4px;">
+                        <button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="inbox">进入外部工单</button>
+                        <button type="button" class="btn btn-xs btn-outline" data-ov-create="外部 Bug">+ 登记外部 Bug</button>
+                      </div>
+                    </div>`
+              }
+            </div>
+          </aside>`;
+        };
+
         container.innerHTML = `
           <div class="overview-inner">
-            <!-- Compact Top KPI Strip -->
+            <!-- Executive Pulse KPI Strip -->
             <div class="ov-kpi-grid">
               <button type="button" class="ov-kpi-card${kpiActive('done')}" data-ov-group="done" title="任务完成率（不含归档）">
                 <div class="ov-kpi-head">
-                  <span class="ov-kpi-label">完成率</span>
+                  <span class="ov-kpi-label">交付进度</span>
                   <span class="ov-kpi-value">${donePct}</span>
                 </div>
                 <div class="ov-kpi-foot">
                   <div class="ov-kpi-meter"><div class="ov-kpi-meter-fill" style="width:${doneRatio}%"></div></div>
-                  <span class="ov-kpi-sub">${doneCount}/${total}</span>
+                  <span class="ov-kpi-sub">${doneCount}/${total} 已完成</span>
                 </div>
-              </button>
-              <button type="button" class="ov-kpi-card${kpiActive('open')}" data-ov-group="open">
-                <div class="ov-kpi-head">
-                  <span class="ov-kpi-label">未完成</span>
-                  <span class="ov-kpi-value">${openCount}</span>
-                </div>
-                <span class="ov-kpi-sub">待处理 ${pendingCount} · 待确认 ${reviewCount}</span>
               </button>
               <button type="button" class="ov-kpi-card${inProgressCount > 0 ? ' is-live' : ''}${kpiActive('running')}" data-ov-group="running">
                 <div class="ov-kpi-head">
                   <span class="ov-kpi-label"><span>进行中</span>${inProgressCount > 0 ? '<span class="ov-kpi-dot is-info"></span>' : ''}</span>
                   <span class="ov-kpi-value">${inProgressCount}</span>
                 </div>
-                <span class="ov-kpi-sub">查看执行会话</span>
+                <span class="ov-kpi-sub">待处理 ${pendingCount} · 待确认 ${reviewCount}</span>
               </button>
               <button type="button" class="ov-kpi-card${attentionCount > 0 ? ' has-alert' : ''}${kpiActive('attention')}" data-ov-group="attention">
                 <div class="ov-kpi-head">
@@ -10939,14 +11455,26 @@ html[data-theme="dark"] .btn-writeback-cta {
                 </div>
                 <span class="ov-kpi-sub">协助 ${waitingHumanCount} · 方案 ${planPendingCount}</span>
               </button>
+              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections && kpiActive('bugs') ? ' is-active' : ''}" ${
+                hasConnections
+                  ? `data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}"`
+                  : `data-ov-group="${boardBugTasks.length > 0 ? 'bugs' : 'open'}"`
+              }>
+                <div class="ov-kpi-head">
+                  <span class="ov-kpi-label"><span>${hasConnections || boardBugTasks.length > 0 ? '外部工单与回写' : '未完成与工单'}</span>${wbReadyCount > 0 ? '<span class="ov-kpi-dot is-success"></span>' : ''}</span>
+                  <span class="ov-kpi-value">${hasConnections || boardBugTasks.length > 0 ? triageKpiVal : openCount}</span>
+                </div>
+                <span class="ov-kpi-sub">${esc(triageKpiSub)}</span>
+              </button>
             </div>
 
             <!-- Workspace Sub-Navigation -->
             <div class="ov-subnav-bar">
               <div class="ov-subnav-tabs" role="tablist" aria-label="总览分区">
-                <button type="button" class="ov-subnav-btn${sec === 'plan' || sec === 'all' ? ' active' : ''}" data-ov-sec="plan">推进与功能 <b id="ovSecPlanCount">${featureCount}</b></button>
+                <button type="button" class="ov-subnav-btn${sec === 'plan' ? ' active' : ''}" data-ov-sec="plan">推进与闭环 <b id="ovSecPlanCount">${featureCount}</b></button>
                 <button type="button" class="ov-subnav-btn${sec === 'queue' ? ' active' : ''}" data-ov-sec="queue">任务队列 <b>${openCount}</b></button>
                 <button type="button" class="ov-subnav-btn${sec === 'modules' ? ' active' : ''}" data-ov-sec="modules">模块与分布 <b>${modules.length}</b></button>
+                <button type="button" class="ov-subnav-btn${sec === 'all' ? ' active' : ''}" data-ov-sec="all">一屏全览</button>
               </div>
               ${
                 hasFilters
@@ -10959,7 +11487,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             </div>
 
             <div class="ov-stage${sec === 'all' ? ' is-all' : ''}">
-              ${showPlan ? renderFeatures() : ''}
+              ${showPlan ? `<div class="ov-plan-command-grid">${renderFeatures()}${renderBugLoopCard()}</div>` : ''}
               ${showQueue ? renderOverviewQueue(tasks) : ''}
 
               ${
@@ -13977,7 +14505,7 @@ html[data-theme="dark"] .btn-writeback-cta {
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.24.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.25.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -13987,9 +14515,10 @@ html[data-theme="dark"] .btn-writeback-cta {
                 <div class="setting-row">
                   <div class="setting-label"><strong>默认视图</strong></div>
                   <select class="ag-select" data-pref-select="defaultLayout" style="height:34px;min-width:160px;">
+                    <option value="overview" ${p.defaultLayout === 'overview' ? 'selected' : ''}>总览</option>
                     <option value="kanban" ${(p.defaultLayout || 'kanban') === 'kanban' ? 'selected' : ''}>看板</option>
                     <option value="list" ${p.defaultLayout === 'list' ? 'selected' : ''}>列表</option>
-                    <option value="overview" ${p.defaultLayout === 'overview' ? 'selected' : ''}>总览</option>
+                    <option value="triage" ${p.defaultLayout === 'triage' ? 'selected' : ''}>工单</option>
                   </select>
                 </div>
                 <div class="setting-row">
@@ -14495,6 +15024,7 @@ html[data-theme="dark"] .btn-writeback-cta {
         state.tasks = nextTasks;
         state.overviewTasks = snap.overviewTasks || null;
         state.features = snap.features || [];
+        if (snap.triageSummary) state.triageSummary = snap.triageSummary;
         if (changedIds.length > 0) {
           for (const cid of changedIds) state.justSyncedIds.add(cid);
           setTimeout(() => {
@@ -14603,7 +15133,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.24.0' },
+              appInfo: { name: 'Taskboard', version: '0.25.0' },
               appCapabilities: {},
             },
             2500
@@ -14641,7 +15171,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             state.projectConfigWorkspace = data.projectConfigInfo.workspacePath || '';
             initProjectConfigDraftFromInfo(state.projectConfigInfo);
           }
-          state.layout = ['overview', 'kanban', 'list'].includes(state.preferences.defaultLayout)
+          state.layout = ['overview', 'kanban', 'list', 'triage'].includes(state.preferences.defaultLayout)
             ? state.preferences.defaultLayout
             : 'kanban';
           state.sortBy = state.preferences.sortBy || 'priority_updated';
@@ -14672,6 +15202,18 @@ html[data-theme="dark"] .btn-writeback-cta {
          ===================================================================== */
       window.addEventListener('keydown', async (e) => {
         if (featureDialog.open || inventoryDialog.open) return;
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          if (state.view === 'board' && !activeAppDialog) {
+            e.preventDefault();
+            const targetInput =
+              state.layout === 'triage'
+                ? document.getElementById('triageSearchInput')
+                : document.getElementById('searchInput');
+            targetInput?.focus();
+            targetInput?.select?.();
+            return;
+          }
+        }
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
           if (state.activeTask && !document.getElementById('detailBackdrop').classList.contains('hidden')) {
             e.preventDefault();
@@ -14915,6 +15457,11 @@ html[data-theme="dark"] .btn-writeback-cta {
         await Promise.all([ensureProjectConfigLoaded(false), refreshRuntimeHealth(true)]);
         if (state.view === 'settings' && !isEditingFormControl()) renderSettingsPane();
       });
+      document.getElementById('topbarTriageSyncBtn')?.addEventListener('click', async () => {
+        if (typeof runTriageSync === 'function') {
+          await runTriageSync({ full: false });
+        }
+      });
       document.getElementById('topbarUpdateBtn')?.addEventListener('click', () => {
         state.filterPopoverOpen = false;
         state.view = 'settings';
@@ -14986,6 +15533,33 @@ html[data-theme="dark"] .btn-writeback-cta {
       });
 
       document.querySelector('.workspace-body').addEventListener('click', async (e) => {
+        const ovWb = e.target.closest('[data-ov-triage-writeback]');
+        if (ovWb) {
+          e.stopPropagation();
+          const itemId = ovWb.dataset.ovTriageWriteback;
+          if (itemId && typeof window.openTriageWritebackFromOverview === 'function') {
+            await window.openTriageWritebackFromOverview(itemId);
+          }
+          return;
+        }
+        const ovTriage = e.target.closest('[data-ov-open-triage]');
+        if (ovTriage) {
+          e.stopPropagation();
+          const targetStage = ovTriage.dataset.ovOpenTriage || 'inbox';
+          const targetItemId = ovTriage.dataset.triageItemId || '';
+          state.layout = 'triage';
+          state.triage.stage = targetStage;
+          if (targetItemId) {
+            state.triage.selectedItemId = targetItemId;
+            state.triage.narrowDetailOpen = true;
+          }
+          state.triage.loaded = true;
+          renderBoardOrSettings(false);
+          if (typeof loadTriageInbox === 'function') {
+            await loadTriageInbox({ silent: false, keepSelection: Boolean(targetItemId) });
+          }
+          return;
+        }
         const ovSec = e.target.closest('[data-ov-sec]');
         if (ovSec) {
           state.overviewSection = ovSec.dataset.ovSec || 'plan';
@@ -17373,6 +17947,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             remoteStatus: state.triage.remoteStatusFilter || '',
             assignee: state.triage.assigneeFilter || '',
             sort: state.triage.sort || 'modified_desc',
+            keepItemId: keepSelection ? state.triage.selectedItemId || '' : '',
           });
           if (token !== triageLoadToken) return;
           state.triage.items = res.items || [];
@@ -17396,6 +17971,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             state.triage.activeDetail = null;
             state.triage.noteDrawerOpen = false;
             state.triage.noteSaveState = '';
+            if (!state.triage.selectedItemId) state.triage.narrowDetailOpen = false;
           }
         } catch (err) {
           if (!silent) showToast(err.message || '加载外部工单失败');
@@ -17470,19 +18046,24 @@ html[data-theme="dark"] .btn-writeback-cta {
             const loaded = triageAttachmentDataCache.get(a.id);
             return {
               id: a.id,
+              key: `triage:${a.id}`,
               label: a.name || '工单截图',
               path: a.localPath || a.sourceUrl || '',
+              category: 'device',
               dataUrl: loaded?.dataUrl || '',
             };
           })
           .filter((x) => x.dataUrl);
         if (!cachedImgs.length) return showToast('截图正在加载中，请稍候');
         const startIdx = Math.max(0, cachedImgs.findIndex((x) => x.id === attachmentId));
-        state.lightboxImages = cachedImgs;
+        state.lightboxItems = cachedImgs;
         state.lightboxIndex = startIdx;
-        state.lightboxZoom1x = false;
-        if (typeof renderLightboxImage === 'function') {
-          renderLightboxImage();
+        const body = document.getElementById('lightboxBody');
+        if (body) body.classList.remove('zoom-actual');
+        const zoomBtn = document.getElementById('lightboxZoomToggleBtn');
+        if (zoomBtn) zoomBtn.textContent = '1:1 原图';
+        if (typeof renderLightboxCurrent === 'function') {
+          renderLightboxCurrent();
           document.getElementById('artifactLightboxBackdrop')?.classList.remove('hidden');
         }
       }
@@ -17936,7 +18517,19 @@ html[data-theme="dark"] .btn-writeback-cta {
         const confLevel = diag ? (diag.confidence >= 75 ? '' : diag.confidence >= 55 ? 'is-mid' : 'is-low') : '';
         const isReadyOrSynced = item.effectiveStage === 'ready_writeback' || item.effectiveStage === 'synced';
 
+        const curIdx = items.findIndex((i) => i.id === item.id);
+        const hasPrev = curIdx > 0;
+        const hasNext = curIdx >= 0 && curIdx < items.length - 1;
+
         pane.innerHTML = `
+          <div class="triage-mobile-nav">
+            <button type="button" class="btn btn-xs btn-outline" data-triage-action="back_to_list">← 返回工单列表</button>
+            <span class="triage-mobile-nav-pos">${curIdx >= 0 ? `${curIdx + 1} / ${items.length}` : ''}</span>
+            <div style="display:inline-flex;gap:5px;">
+              <button type="button" class="btn btn-xs btn-outline" data-triage-action="step_item" data-step="-1" ${hasPrev ? '' : 'disabled'} title="上一条工单">↑</button>
+              <button type="button" class="btn btn-xs btn-outline" data-triage-action="step_item" data-step="1" ${hasNext ? '' : 'disabled'} title="下一条工单">↓</button>
+            </div>
+          </div>
           <div class="triage-detail-scroll">
             <div class="triage-detail-head">
               <div class="triage-detail-head-top">
@@ -18026,6 +18619,7 @@ html[data-theme="dark"] .btn-writeback-cta {
                         <div style="font-size:12px;color:var(--ag-text-tertiary);margin-top:2px;">分析完成后会自动把根因、疑似源码路径与修复步骤回写到此处。</div>
                       </div>
                     </div>
+                    <button type="button" class="btn btn-xs btn-outline" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}" title="若分析会话已中断，可取消分析状态">取消分析</button>
                   </div>`
                 : !diag
                   ? `<div class="triage-ai-empty">
@@ -18047,10 +18641,22 @@ html[data-theme="dark"] .btn-writeback-cta {
                             <span>置信度 ${diag.confidence}%</span>
                             <span class="triage-conf-track"><span class="triage-conf-fill ${confLevel}" style="width:${diag.confidence}%;"></span></span>
                           </span>
-                          <button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="diagnose_one" data-item-id="${esc(item.id)}">重新分析</button>
+                          ${
+                            item.triageState === 'diagnosing'
+                              ? `<button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}">取消分析</button>`
+                              : `<button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="diagnose_one" data-item-id="${esc(item.id)}">重新分析</button>`
+                          }
                         </div>
                       </div>
                       <div class="triage-card-body">
+                        ${
+                          item.triageState === 'diagnosing'
+                            ? `<div class="triage-ai-live-banner">
+                                <span style="display:inline-flex;align-items:center;gap:7px;"><span class="triage-sync-dot is-syncing"></span><span>Antigravity 正在重新执行只读根因分析… 以下为上次诊断结果</span></span>
+                                <button type="button" class="btn btn-xs btn-outline" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}">取消</button>
+                              </div>`
+                            : ''
+                        }
                         ${
                           diag.manualReview
                             ? `<div class="triage-ai-alert">
@@ -18217,11 +18823,67 @@ html[data-theme="dark"] .btn-writeback-cta {
         if (!partial || !root.querySelector('#triageSplitShell')) {
           ensureTriageWorkbenchShell();
         }
+        const splitEl = root.querySelector('#triageSplitShell');
+        if (splitEl) {
+          splitEl.classList.toggle(
+            'is-narrow-detail',
+            Boolean(state.triage.narrowDetailOpen && state.triage.selectedItemId)
+          );
+        }
         renderTriageTopBarControls();
         renderTriageStageBar();
         renderTriageQueueList();
         renderTriageDetailPane();
       }
+
+      async function runTriageSync({ full = false } = {}) {
+        if (state.triage.syncing) return;
+        state.triage.syncMenuOpen = false;
+        if (!state.triage.connectorsLoaded) {
+          const ws = state.selectedProject && state.selectedProject !== '__ALL__' ? state.selectedProject : '';
+          await loadConnectorsCatalog(ws);
+        }
+        const conns = (state.triage.connections || []).filter(
+          (c) => c.enabled && (!state.triage.connectionFilter || c.id === state.triage.connectionFilter)
+        );
+        if (!conns.length) return showToast('没有可同步的已启用连接');
+        state.triage.syncing = true;
+        renderHeader();
+        renderTriageTopBarControls();
+        let totalFetched = 0;
+        let failMsg = '';
+        try {
+          for (const c of conns) {
+            try {
+              const res = await callUiAction('connector_sync', {
+                connectionId: c.id,
+                full: Boolean(full),
+              });
+              totalFetched += Number(res.sync?.fetched || 0);
+              if (res.triageSummary) state.triageSummary = res.triageSummary;
+            } catch (err) {
+              failMsg = err.message || '同步失败';
+            }
+          }
+        } finally {
+          state.triage.syncing = false;
+          renderHeader();
+        }
+        await loadTriageInbox({ silent: false, keepSelection: true });
+        showToast(failMsg ? `同步异常：${failMsg}` : `同步完成，拉取 ${totalFetched} 条更新`);
+      }
+
+      async function openTriageWritebackFromOverview(itemId) {
+        if (!itemId) return;
+        try {
+          if (!state.triage.activeDetail || state.triage.activeDetail.item?.id !== itemId) {
+            const det = await callUiAction('triage_detail', { itemId, hydrate: false, force: false });
+            state.triage.activeDetail = det;
+          }
+        } catch {}
+        openTriageWritebackModal([itemId]);
+      }
+      window.openTriageWritebackFromOverview = openTriageWritebackFromOverview;
 
       /* ---------------------------------------------------------------------
          Dedicated Human Writeback Gate Modal
@@ -19140,7 +19802,7 @@ html[data-theme="dark"] .btn-writeback-cta {
           if (openTaskEl) {
             e.stopPropagation();
             const taskId = openTaskEl.dataset.triageOpenTask;
-            if (taskId && typeof openDetailModal === 'function') openDetailModal(taskId);
+            if (taskId && typeof openTaskModal === 'function') openTaskModal(taskId, 'overview');
             return;
           }
 
@@ -19284,29 +19946,7 @@ html[data-theme="dark"] .btn-writeback-cta {
               return;
             }
             if (action === 'sync_now' || action === 'sync_full') {
-              state.triage.syncMenuOpen = false;
-              const conns = (state.triage.connections || []).filter(
-                (c) => c.enabled && (!state.triage.connectionFilter || c.id === state.triage.connectionFilter)
-              );
-              if (!conns.length) return showToast('没有可同步的已启用连接');
-              state.triage.syncing = true;
-              renderTriageTopBarControls();
-              let totalFetched = 0;
-              let failMsg = '';
-              for (const c of conns) {
-                try {
-                  const res = await callUiAction('connector_sync', {
-                    connectionId: c.id,
-                    full: action === 'sync_full',
-                  });
-                  totalFetched += Number(res.sync?.fetched || 0);
-                } catch (err) {
-                  failMsg = err.message || '同步失败';
-                }
-              }
-              state.triage.syncing = false;
-              await loadTriageInbox({ silent: false, keepSelection: true });
-              showToast(failMsg ? `同步异常：${failMsg}` : `同步完成，拉取 ${totalFetched} 条更新`);
+              await runTriageSync({ full: action === 'sync_full' });
               return;
             }
             if (action === 'hydrate_force' && itemId) {
@@ -19330,15 +19970,63 @@ html[data-theme="dark"] .btn-writeback-cta {
               }
               return;
             }
+            if (action === 'back_to_list') {
+              state.triage.narrowDetailOpen = false;
+              document.getElementById('triageSplitShell')?.classList.remove('is-narrow-detail');
+              return;
+            }
+            if (action === 'step_item') {
+              const delta = Number(actionBtn.dataset.step || 0);
+              const items = state.triage.items || [];
+              const curIdx = items.findIndex((i) => i.id === state.triage.selectedItemId);
+              const nextItem = items[curIdx + delta];
+              if (nextItem) {
+                state.triage.selectedItemId = nextItem.id;
+                state.triage.activeDetail = null;
+                state.triage.noteDrawerOpen = false;
+                state.triage.detailMoreOpen = false;
+                state.triage.narrowDetailOpen = true;
+                renderTriageQueueList();
+                renderTriageDetailPane();
+                loadTriageItemDetail(nextItem.id, { hydrate: true, force: false, silent: false });
+              }
+              return;
+            }
+            if (action === 'cancel_diagnose') {
+              if (!itemId) return;
+              const targetItem =
+                (state.triage.activeDetail?.item?.id === itemId && state.triage.activeDetail.item) ||
+                state.triage.items.find((x) => x.id === itemId);
+              const fallbackState = targetItem?.diagnosis ? 'triaged' : 'inbox';
+              try {
+                const res = await callUiAction('triage_update_item', {
+                  itemId,
+                  triageState: fallbackState,
+                });
+                if (res.triageSummary) state.triageSummary = res.triageSummary;
+                if (state.triage.activeDetail?.item?.id === itemId && res.item) {
+                  state.triage.activeDetail.item = res.item;
+                }
+                showToast('已重置分析中状态，可随时重新发起分析');
+                await loadTriageInbox({ silent: true, keepSelection: true });
+              } catch (err) {
+                showToast(err.message || '取消分析状态失败');
+              }
+              return;
+            }
             if (action === 'diagnose_one' || action === 'batch_diagnose') {
               const targetIds = action === 'batch_diagnose' ? [...state.triage.selectedIds] : [itemId].filter(Boolean);
               if (!targetIds.length) return showToast('请先选择工单');
               const prevStates = new Map(
-                targetIds.map((id) => [id, state.triage.items.find((x) => x.id === id)?.triageState || 'inbox'])
+                targetIds.map((id) => [
+                  id,
+                  state.triage.items.find((x) => x.id === id)?.diagnosis ? 'triaged' : 'inbox',
+                ])
               );
               try {
                 const res = await callUiAction('triage_diagnose', { itemIds: targetIds });
                 if (res.triageSummary) state.triageSummary = res.triageSummary;
+                await loadTriageInbox({ silent: true, keepSelection: true });
                 const firstItem = state.triage.items.find((x) => x.id === targetIds[0]);
                 const title =
                   targetIds.length === 1 && firstItem
@@ -19351,10 +20039,8 @@ html[data-theme="dark"] .btn-writeback-cta {
                 });
                 if (out?.canceled) {
                   for (const id of targetIds) {
-                    const prev = prevStates.get(id);
-                    if (prev && prev !== 'diagnosing') {
-                      await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
-                    }
+                    const prev = prevStates.get(id) || 'inbox';
+                    await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
                   }
                 } else if (out?.toast) {
                   showToast(out.toast);
@@ -19362,10 +20048,8 @@ html[data-theme="dark"] .btn-writeback-cta {
                 await loadTriageInbox({ silent: true, keepSelection: true });
               } catch (err) {
                 for (const id of targetIds) {
-                  const prev = prevStates.get(id);
-                  if (prev && prev !== 'diagnosing') {
-                    await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
-                  }
+                  const prev = prevStates.get(id) || 'inbox';
+                  await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
                 }
                 showToast(err.message || '发起 AI 分析失败');
               }
@@ -19403,7 +20087,7 @@ html[data-theme="dark"] .btn-writeback-cta {
                 }
                 if (isBatch) state.triage.selectedIds.clear();
                 await loadTriageInbox({ silent: true, keepSelection: true });
-                if (!dispatchNow && res.taskId && typeof openDetailModal === 'function') openDetailModal(res.taskId);
+                if (!dispatchNow && res.taskId && typeof openTaskModal === 'function') openTaskModal(res.taskId, 'overview');
               } catch (err) {
                 showToast(err.message || '转入看板失败');
               }
@@ -19422,14 +20106,18 @@ html[data-theme="dark"] .btn-writeback-cta {
           const card = e.target.closest('[data-triage-select-id]');
           if (card) {
             const id = card.dataset.triageSelectId;
-            if (id && id !== state.triage.selectedItemId) {
-              state.triage.selectedItemId = id;
-              state.triage.activeDetail = null;
-              state.triage.noteDrawerOpen = false;
-              state.triage.detailMoreOpen = false;
-              renderTriageQueueList();
-              renderTriageDetailPane();
-              loadTriageItemDetail(id, { hydrate: true, force: false, silent: false });
+            if (id) {
+              state.triage.narrowDetailOpen = true;
+              document.getElementById('triageSplitShell')?.classList.add('is-narrow-detail');
+              if (id !== state.triage.selectedItemId) {
+                state.triage.selectedItemId = id;
+                state.triage.activeDetail = null;
+                state.triage.noteDrawerOpen = false;
+                state.triage.detailMoreOpen = false;
+                renderTriageQueueList();
+                renderTriageDetailPane();
+                loadTriageItemDetail(id, { hydrate: true, force: false, silent: false });
+              }
             }
           }
         });

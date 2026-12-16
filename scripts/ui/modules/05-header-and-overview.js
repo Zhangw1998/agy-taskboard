@@ -103,6 +103,12 @@
         const inTriage = !inSettings && state.layout === 'triage';
         document.querySelector('.search-wrap')?.classList.toggle('hidden', inTriage);
         document.getElementById('filterPopoverWrap')?.classList.toggle('hidden', inTriage);
+        const topTriageSyncBtn = document.getElementById('topbarTriageSyncBtn');
+        if (topTriageSyncBtn) {
+          topTriageSyncBtn.classList.toggle('hidden', !inTriage);
+          topTriageSyncBtn.disabled = Boolean(state.triage?.syncing);
+          topTriageSyncBtn.textContent = state.triage?.syncing ? '同步中…' : '↻ 同步工单';
+        }
 
         const sel = document.getElementById('projectSelect');
         const validPaths = new Set(state.projects.map((p) => p.path));
@@ -1287,10 +1293,18 @@
               ${markers.length ? `<span class="ov-cause">${esc(markers.join(' · '))}</span>` : ''}
             </span>${renderStatusPillHtml(t.status, t.awaitingPlanApproval)}
           </button>`;
-          if (key !== 'unlinked') return entry;
-          return `<div class="ov-link-row">${entry}
-            <button type="button" class="btn btn-xs btn-outline" data-ft-link="${esc(t.id)}">关联功能</button>
-          </div>`;
+          if (key === 'unlinked') {
+            return `<div class="ov-link-row">${entry}
+              <button type="button" class="btn btn-xs btn-outline" data-ft-link="${esc(t.id)}">关联功能</button>
+            </div>`;
+          }
+          if (t.status === 'pending' && t.dependenciesMet && !t.needsAttention && !t.assigned) {
+            return `<div class="ov-entry-row">${entry}<button type="button" class="btn btn-xs btn-outline" data-quick-dispatch="${esc(t.id)}" title="立即派发执行">执行</button></div>`;
+          }
+          if (t.status === 'review' && !t.awaitingPlanApproval && t.batchReviewEligible) {
+            return `<div class="ov-entry-row">${entry}<button type="button" class="btn btn-xs btn-primary" data-quick-complete="${esc(t.id)}" data-has-wt="${t.hasWorktree ? '1' : '0'}" title="一键合并验收">验收</button></div>`;
+          }
+          return entry;
         };
         const coreGroups = new Set(['open', 'ready', 'attention', 'review', 'done']);
         const visibleGroups = groups.filter(([id, , items]) => coreGroups.has(id) || items.length > 0 || key === id);
@@ -1428,33 +1442,143 @@
         const featureCount = scopedFeatures().length;
         const kpiActive = (g) => showQueue && state.overviewGroup === g ? ' is-active' : '';
 
+        const selWs = state.selectedProject && state.selectedProject !== '__ALL__' ? state.selectedProject : '';
+        const ts = state.triageSummary || null;
+        const scopedTriageCounts =
+          selWs && ts?.byWorkspace
+            ? ts.byWorkspace[selWs] || { inbox: 0, in_progress: 0, ready_writeback: 0, total: 0 }
+            : ts?.counts || { inbox: 0, in_progress: 0, ready_writeback: 0, total: 0 };
+        const hasConnections = Number(ts?.connectionsTotal ?? ts?.connectionCount ?? 0) > 0 || Number(scopedTriageCounts.total || 0) > 0;
+        const wbReadyCount = Number(scopedTriageCounts.ready_writeback || 0);
+        const inboxTriageCount = Number(scopedTriageCounts.inbox || 0);
+        const inProgTriageCount = Number(scopedTriageCounts.in_progress || 0);
+        const openTriageTotal = wbReadyCount + inboxTriageCount + inProgTriageCount;
+        const boardBugTasks = tasks.filter((t) => t.status !== 'done' && t.externalBug);
+        const triageKpiVal = hasConnections ? (wbReadyCount > 0 ? wbReadyCount : openTriageTotal) : boardBugTasks.length;
+        const triageKpiSub = hasConnections
+          ? `待回写 ${wbReadyCount} · 待分析 ${inboxTriageCount}${inProgTriageCount ? ` · 修复中 ${inProgTriageCount}` : ''}`
+          : boardBugTasks.length > 0
+            ? `外部 Bug 任务 ${boardBugTasks.length} 项`
+            : `未启用连接器 · 待处理 ${openCount}`;
+
+        const renderBugLoopCard = () => {
+          const rawTop = Array.isArray(ts?.topItems) ? ts.topItems : [];
+          const scopedTop = rawTop
+            .filter((it) => !selWs || !it.workspacePath || it.workspacePath === selWs)
+            .filter((it) => !state.moduleFilter || (it.module || '__UNASSIGNED__').toLowerCase() === state.moduleFilter.toLowerCase())
+            .slice(0, 4);
+          const linkedIds = new Set(scopedTop.map((it) => it.linkedTaskId).filter(Boolean));
+          const extraBugTasks = boardBugTasks.filter((t) => !linkedIds.has(t.id)).slice(0, Math.max(0, 4 - scopedTop.length));
+          const shortKey = (k) => {
+            const s = String(k || '');
+            return s.length > 10 ? s.slice(-7) : s;
+          };
+          const renderExtRow = (it) => {
+            const diag = it.diagnosis;
+            const conf = Number(diag?.confidence || 0);
+            const confCls = conf >= 80 ? '' : conf >= 55 ? 'is-mid' : 'is-low';
+            const firstFile = Array.isArray(diag?.suspectedFiles) && diag.suspectedFiles[0] ? diag.suspectedFiles[0] : '';
+            const isReadyWb = it.effectiveStage === 'ready_writeback';
+            const isDiagnosing = it.triageState === 'diagnosing';
+            const pillCls = isReadyWb ? 'is-writeback' : isDiagnosing ? 'is-diagnosing' : '';
+            return `<div class="ov-bug-item${isReadyWb ? ' is-ready-wb' : ''}">
+              <div class="ov-bug-top">
+                <div class="ov-bug-ident">
+                  <span class="ov-bug-key">#${esc(shortKey(it.externalKey))}</span>
+                  ${it.module ? `<span class="ft-muted" style="font-size:11.5px;">${esc(it.module)}</span>` : ''}
+                </div>
+                <span class="ov-bug-pill ${pillCls}">${esc(isDiagnosing ? 'AI 分析中…' : it.stageLabel || '待分析')}</span>
+              </div>
+              <button type="button" class="ov-bug-title" data-ov-open-triage="${esc(it.effectiveStage || 'inbox')}" data-triage-item-id="${esc(it.id)}">${esc(it.title)}</button>
+              ${
+                diag
+                  ? `<div class="ov-bug-diag-strip">
+                      <span class="ov-bug-conf"><span>AI 置信度 ${conf}%</span><span class="ov-bug-conf-track"><span class="ov-bug-conf-fill ${confCls}" style="width:${conf}%;"></span></span></span>
+                      ${firstFile ? `<span class="ov-bug-file" title="${esc(firstFile)}">${esc(firstFile)}</span>` : ''}
+                    </div>
+                    ${diag.rootCauseSummary ? `<div class="ov-bug-summary">${esc(diag.rootCauseSummary)}</div>` : ''}`
+                  : isDiagnosing
+                    ? `<div class="ov-bug-diag-strip"><span>Antigravity 正在执行只读根因定位…</span></div>`
+                    : ''
+              }
+              <div class="ov-bug-foot">
+                <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="ft-muted" style="font-size:11.5px;">${esc(it.connectionName || it.pluginId || '外部工单')}</span>
+                  ${it.linkedTaskId ? `<button type="button" class="btn btn-xs btn-outline" data-open-task="${esc(it.linkedTaskId)}">${esc(it.linkedTaskId)}</button>` : ''}
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  ${
+                    isReadyWb
+                      ? `<button type="button" class="btn btn-xs btn-writeback-cta" data-ov-triage-writeback="${esc(it.id)}">✓ 验收回写</button>`
+                      : `<button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="${esc(it.effectiveStage || 'inbox')}" data-triage-item-id="${esc(it.id)}">${diag ? '转任务修复' : '去分析'}</button>`
+                  }
+                </div>
+              </div>
+            </div>`;
+          };
+          const renderBoardBugRow = (t) => `<div class="ov-bug-item">
+            <div class="ov-bug-top">
+              <div class="ov-bug-ident">
+                <span class="ov-bug-key">${esc(t.externalKey ? '#' + shortKey(t.externalKey) : t.id)}</span>
+                ${t.module ? `<span class="ft-muted" style="font-size:11.5px;">${esc(t.module)}</span>` : ''}
+              </div>
+              ${renderStatusPillHtml(t.status, t.awaitingPlanApproval)}
+            </div>
+            <button type="button" class="ov-bug-title" data-open-task="${esc(t.id)}">${esc(t.title)}</button>
+            <div class="ov-bug-foot">
+              <span class="ft-muted" style="font-size:11.5px;">${esc(t.externalSourceId || '看板外部 Bug')}</span>
+              <button type="button" class="btn btn-xs btn-outline" data-open-task="${esc(t.id)}">查看任务</button>
+            </div>
+          </div>`;
+
+          return `<aside class="ov-bug-loop-card" aria-label="Bug 根因分析与回写">
+            <div class="ov-panel-head ov-wrap">
+              <div class="ov-head-title-group">
+                <span class="ov-card-heading">Bug 根因分析与回写</span>
+                <div class="ov-bug-loop-pills">
+                  ${wbReadyCount > 0 ? `<span class="ov-bug-pill is-writeback">待回写 ${wbReadyCount}</span>` : ''}
+                  <span class="ov-bug-pill">待分析 ${inboxTriageCount}</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}">打开工单台 →</button>
+            </div>
+            <div class="ov-panel-scroll">
+              ${
+                scopedTop.length || extraBugTasks.length
+                  ? `<div class="ov-bug-list">${scopedTop.map(renderExtRow).join('')}${extraBugTasks.map(renderBoardBugRow).join('')}</div>`
+                  : `<div class="ov-bug-empty">
+                      <strong style="color:var(--ag-text-secondary);font-size:13px;">${hasConnections ? '当前范围暂无待处理外部工单' : '连接外部缺陷源以启用 AI 根因分析与闭环回写'}</strong>
+                      <span>支持拉取截图缓存、Antigravity 只读源码根因分析、一键转看板修复及人工确认回写。</span>
+                      <div style="display:flex;gap:8px;margin-top:4px;">
+                        <button type="button" class="btn btn-xs btn-outline" data-ov-open-triage="inbox">进入外部工单</button>
+                        <button type="button" class="btn btn-xs btn-outline" data-ov-create="外部 Bug">+ 登记外部 Bug</button>
+                      </div>
+                    </div>`
+              }
+            </div>
+          </aside>`;
+        };
+
         container.innerHTML = `
           <div class="overview-inner">
-            <!-- Compact Top KPI Strip -->
+            <!-- Executive Pulse KPI Strip -->
             <div class="ov-kpi-grid">
               <button type="button" class="ov-kpi-card${kpiActive('done')}" data-ov-group="done" title="任务完成率（不含归档）">
                 <div class="ov-kpi-head">
-                  <span class="ov-kpi-label">完成率</span>
+                  <span class="ov-kpi-label">交付进度</span>
                   <span class="ov-kpi-value">${donePct}</span>
                 </div>
                 <div class="ov-kpi-foot">
                   <div class="ov-kpi-meter"><div class="ov-kpi-meter-fill" style="width:${doneRatio}%"></div></div>
-                  <span class="ov-kpi-sub">${doneCount}/${total}</span>
+                  <span class="ov-kpi-sub">${doneCount}/${total} 已完成</span>
                 </div>
-              </button>
-              <button type="button" class="ov-kpi-card${kpiActive('open')}" data-ov-group="open">
-                <div class="ov-kpi-head">
-                  <span class="ov-kpi-label">未完成</span>
-                  <span class="ov-kpi-value">${openCount}</span>
-                </div>
-                <span class="ov-kpi-sub">待处理 ${pendingCount} · 待确认 ${reviewCount}</span>
               </button>
               <button type="button" class="ov-kpi-card${inProgressCount > 0 ? ' is-live' : ''}${kpiActive('running')}" data-ov-group="running">
                 <div class="ov-kpi-head">
                   <span class="ov-kpi-label"><span>进行中</span>${inProgressCount > 0 ? '<span class="ov-kpi-dot is-info"></span>' : ''}</span>
                   <span class="ov-kpi-value">${inProgressCount}</span>
                 </div>
-                <span class="ov-kpi-sub">查看执行会话</span>
+                <span class="ov-kpi-sub">待处理 ${pendingCount} · 待确认 ${reviewCount}</span>
               </button>
               <button type="button" class="ov-kpi-card${attentionCount > 0 ? ' has-alert' : ''}${kpiActive('attention')}" data-ov-group="attention">
                 <div class="ov-kpi-head">
@@ -1463,14 +1587,26 @@
                 </div>
                 <span class="ov-kpi-sub">协助 ${waitingHumanCount} · 方案 ${planPendingCount}</span>
               </button>
+              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections && kpiActive('bugs') ? ' is-active' : ''}" ${
+                hasConnections
+                  ? `data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}"`
+                  : `data-ov-group="${boardBugTasks.length > 0 ? 'bugs' : 'open'}"`
+              }>
+                <div class="ov-kpi-head">
+                  <span class="ov-kpi-label"><span>${hasConnections || boardBugTasks.length > 0 ? '外部工单与回写' : '未完成与工单'}</span>${wbReadyCount > 0 ? '<span class="ov-kpi-dot is-success"></span>' : ''}</span>
+                  <span class="ov-kpi-value">${hasConnections || boardBugTasks.length > 0 ? triageKpiVal : openCount}</span>
+                </div>
+                <span class="ov-kpi-sub">${esc(triageKpiSub)}</span>
+              </button>
             </div>
 
             <!-- Workspace Sub-Navigation -->
             <div class="ov-subnav-bar">
               <div class="ov-subnav-tabs" role="tablist" aria-label="总览分区">
-                <button type="button" class="ov-subnav-btn${sec === 'plan' || sec === 'all' ? ' active' : ''}" data-ov-sec="plan">推进与功能 <b id="ovSecPlanCount">${featureCount}</b></button>
+                <button type="button" class="ov-subnav-btn${sec === 'plan' ? ' active' : ''}" data-ov-sec="plan">推进与闭环 <b id="ovSecPlanCount">${featureCount}</b></button>
                 <button type="button" class="ov-subnav-btn${sec === 'queue' ? ' active' : ''}" data-ov-sec="queue">任务队列 <b>${openCount}</b></button>
                 <button type="button" class="ov-subnav-btn${sec === 'modules' ? ' active' : ''}" data-ov-sec="modules">模块与分布 <b>${modules.length}</b></button>
+                <button type="button" class="ov-subnav-btn${sec === 'all' ? ' active' : ''}" data-ov-sec="all">一屏全览</button>
               </div>
               ${
                 hasFilters
@@ -1483,7 +1619,7 @@
             </div>
 
             <div class="ov-stage${sec === 'all' ? ' is-all' : ''}">
-              ${showPlan ? renderFeatures() : ''}
+              ${showPlan ? `<div class="ov-plan-command-grid">${renderFeatures()}${renderBugLoopCard()}</div>` : ''}
               ${showQueue ? renderOverviewQueue(tasks) : ''}
 
               ${

@@ -286,6 +286,16 @@
       border-color: var(--ag-border-strong) !important;
     }
 
+    .compact-cards .task-card {
+      padding: 8px 10px !important;
+      gap: 5px !important;
+    }
+
+    .compact-cards .calm-card-title {
+      font-size: 13px;
+      -webkit-line-clamp: 1;
+    }
+
     .calm-card-head {
       display: flex;
       align-items: flex-start;
@@ -873,10 +883,17 @@
       padding: 20px 24px 28px;
     }
 
-    /* Hide noisy preset chips in Composer */
-    .composer-chk-presets,
+    /* Keep Composer preset chips accessible while hiding legacy noisy badge */
     .composer-req-badge {
       display: none !important;
+    }
+
+    .composer-chk-presets {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
     }
 
     /* Unified Native <dialog> Styling */
@@ -2449,6 +2466,283 @@
       font-size: 13px;
       font-weight: 600;
       color: var(--ag-text-primary);
+    }
+
+    /* =====================================================================
+       v0.25 Product-Grade Overview Command Center & Bug Closed-Loop Panel
+       ===================================================================== */
+    .ov-kpi-card {
+      box-shadow: var(--ag-shadow-card);
+      transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .ov-kpi-card:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--ag-shadow-card-hover);
+    }
+
+    .ov-kpi-card.has-writeback {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 36%, var(--ag-border-primary));
+      background: color-mix(in srgb, var(--ag-success-bg) 42%, var(--ag-bg-primary));
+    }
+
+    .ov-kpi-dot.is-success {
+      background: var(--ag-success-fg);
+    }
+
+    .ov-kpi-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 19px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 620;
+      background: var(--ag-bg-tertiary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-kpi-badge.is-ready {
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .ov-kpi-badge.is-live {
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+    }
+
+    .ov-plan-command-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.36fr) minmax(300px, 0.94fr);
+      gap: 12px;
+      align-items: start;
+      min-height: 0;
+    }
+
+    .ov-plan-command-grid.is-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ov-bug-loop-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 12px;
+      background: var(--tb-section-card-bg);
+      box-shadow: var(--ag-shadow-card);
+      overflow: hidden;
+    }
+
+    .ov-bug-loop-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .ov-bug-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-pill.is-writeback {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 30%, transparent);
+      background: var(--ag-success-bg);
+      color: var(--ag-success-fg);
+    }
+
+    .ov-bug-pill.is-diagnosing {
+      border-color: color-mix(in srgb, var(--ag-info-fg) 30%, transparent);
+      background: var(--ag-info-bg);
+      color: var(--ag-info-fg);
+    }
+
+    .ov-bug-list {
+      padding: 10px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .ov-bug-item {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-primary);
+      transition: border-color 0.14s ease;
+    }
+
+    .ov-bug-item:hover {
+      border-color: var(--ag-border-strong);
+    }
+
+    .ov-bug-item.is-ready-wb {
+      border-color: color-mix(in srgb, var(--ag-success-fg) 34%, var(--ag-border-primary));
+    }
+
+    .ov-bug-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ov-bug-ident {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .ov-bug-key {
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      color: var(--ag-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.44;
+      color: var(--ag-text-primary);
+      cursor: pointer;
+      text-align: left;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    .ov-bug-title:hover {
+      color: var(--ag-accent);
+    }
+
+    .ov-bug-diag-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-secondary);
+      font-size: 11.5px;
+      color: var(--ag-text-secondary);
+    }
+
+    .ov-bug-conf {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-bug-conf-track {
+      width: 44px;
+      height: 4.5px;
+      border-radius: 999px;
+      background: var(--ag-bg-tertiary);
+      overflow: hidden;
+    }
+
+    .ov-bug-conf-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-success-fg);
+    }
+
+    .ov-bug-conf-fill.is-mid {
+      background: var(--ag-warning-fg);
+    }
+
+    .ov-bug-conf-fill.is-low {
+      background: var(--ag-danger-fg);
+    }
+
+    .ov-bug-file {
+      font-family: var(--ag-font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--tb-code-bg);
+      border: 1px solid var(--ag-border-secondary);
+      color: var(--ag-text-secondary);
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ov-bug-summary {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--ag-text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .ov-bug-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .ov-bug-empty {
+      margin: 12px 14px 14px;
+      padding: 20px 14px;
+      border-radius: 9px;
+      border: 1px dashed var(--ag-border-primary);
+      background: var(--ag-bg-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--ag-text-tertiary);
+    }
+
+    .ov-entry-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ov-entry-row > .ov-entry {
+      flex: 1;
+      min-width: 0;
+    }
+
+    @media (max-width: 1040px) {
+      .ov-plan-command-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     @media (max-width: 860px) {

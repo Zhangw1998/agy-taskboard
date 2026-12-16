@@ -124,6 +124,7 @@
             remoteStatus: state.triage.remoteStatusFilter || '',
             assignee: state.triage.assigneeFilter || '',
             sort: state.triage.sort || 'modified_desc',
+            keepItemId: keepSelection ? state.triage.selectedItemId || '' : '',
           });
           if (token !== triageLoadToken) return;
           state.triage.items = res.items || [];
@@ -147,6 +148,7 @@
             state.triage.activeDetail = null;
             state.triage.noteDrawerOpen = false;
             state.triage.noteSaveState = '';
+            if (!state.triage.selectedItemId) state.triage.narrowDetailOpen = false;
           }
         } catch (err) {
           if (!silent) showToast(err.message || '加载外部工单失败');
@@ -221,19 +223,24 @@
             const loaded = triageAttachmentDataCache.get(a.id);
             return {
               id: a.id,
+              key: `triage:${a.id}`,
               label: a.name || '工单截图',
               path: a.localPath || a.sourceUrl || '',
+              category: 'device',
               dataUrl: loaded?.dataUrl || '',
             };
           })
           .filter((x) => x.dataUrl);
         if (!cachedImgs.length) return showToast('截图正在加载中，请稍候');
         const startIdx = Math.max(0, cachedImgs.findIndex((x) => x.id === attachmentId));
-        state.lightboxImages = cachedImgs;
+        state.lightboxItems = cachedImgs;
         state.lightboxIndex = startIdx;
-        state.lightboxZoom1x = false;
-        if (typeof renderLightboxImage === 'function') {
-          renderLightboxImage();
+        const body = document.getElementById('lightboxBody');
+        if (body) body.classList.remove('zoom-actual');
+        const zoomBtn = document.getElementById('lightboxZoomToggleBtn');
+        if (zoomBtn) zoomBtn.textContent = '1:1 原图';
+        if (typeof renderLightboxCurrent === 'function') {
+          renderLightboxCurrent();
           document.getElementById('artifactLightboxBackdrop')?.classList.remove('hidden');
         }
       }
@@ -687,7 +694,19 @@
         const confLevel = diag ? (diag.confidence >= 75 ? '' : diag.confidence >= 55 ? 'is-mid' : 'is-low') : '';
         const isReadyOrSynced = item.effectiveStage === 'ready_writeback' || item.effectiveStage === 'synced';
 
+        const curIdx = items.findIndex((i) => i.id === item.id);
+        const hasPrev = curIdx > 0;
+        const hasNext = curIdx >= 0 && curIdx < items.length - 1;
+
         pane.innerHTML = `
+          <div class="triage-mobile-nav">
+            <button type="button" class="btn btn-xs btn-outline" data-triage-action="back_to_list">← 返回工单列表</button>
+            <span class="triage-mobile-nav-pos">${curIdx >= 0 ? `${curIdx + 1} / ${items.length}` : ''}</span>
+            <div style="display:inline-flex;gap:5px;">
+              <button type="button" class="btn btn-xs btn-outline" data-triage-action="step_item" data-step="-1" ${hasPrev ? '' : 'disabled'} title="上一条工单">↑</button>
+              <button type="button" class="btn btn-xs btn-outline" data-triage-action="step_item" data-step="1" ${hasNext ? '' : 'disabled'} title="下一条工单">↓</button>
+            </div>
+          </div>
           <div class="triage-detail-scroll">
             <div class="triage-detail-head">
               <div class="triage-detail-head-top">
@@ -777,6 +796,7 @@
                         <div style="font-size:12px;color:var(--ag-text-tertiary);margin-top:2px;">分析完成后会自动把根因、疑似源码路径与修复步骤回写到此处。</div>
                       </div>
                     </div>
+                    <button type="button" class="btn btn-xs btn-outline" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}" title="若分析会话已中断，可取消分析状态">取消分析</button>
                   </div>`
                 : !diag
                   ? `<div class="triage-ai-empty">
@@ -798,10 +818,22 @@
                             <span>置信度 ${diag.confidence}%</span>
                             <span class="triage-conf-track"><span class="triage-conf-fill ${confLevel}" style="width:${diag.confidence}%;"></span></span>
                           </span>
-                          <button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="diagnose_one" data-item-id="${esc(item.id)}">重新分析</button>
+                          ${
+                            item.triageState === 'diagnosing'
+                              ? `<button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}">取消分析</button>`
+                              : `<button type="button" class="btn btn-xs btn-ghost-link" data-triage-action="diagnose_one" data-item-id="${esc(item.id)}">重新分析</button>`
+                          }
                         </div>
                       </div>
                       <div class="triage-card-body">
+                        ${
+                          item.triageState === 'diagnosing'
+                            ? `<div class="triage-ai-live-banner">
+                                <span style="display:inline-flex;align-items:center;gap:7px;"><span class="triage-sync-dot is-syncing"></span><span>Antigravity 正在重新执行只读根因分析… 以下为上次诊断结果</span></span>
+                                <button type="button" class="btn btn-xs btn-outline" data-triage-action="cancel_diagnose" data-item-id="${esc(item.id)}">取消</button>
+                              </div>`
+                            : ''
+                        }
                         ${
                           diag.manualReview
                             ? `<div class="triage-ai-alert">
@@ -968,11 +1000,67 @@
         if (!partial || !root.querySelector('#triageSplitShell')) {
           ensureTriageWorkbenchShell();
         }
+        const splitEl = root.querySelector('#triageSplitShell');
+        if (splitEl) {
+          splitEl.classList.toggle(
+            'is-narrow-detail',
+            Boolean(state.triage.narrowDetailOpen && state.triage.selectedItemId)
+          );
+        }
         renderTriageTopBarControls();
         renderTriageStageBar();
         renderTriageQueueList();
         renderTriageDetailPane();
       }
+
+      async function runTriageSync({ full = false } = {}) {
+        if (state.triage.syncing) return;
+        state.triage.syncMenuOpen = false;
+        if (!state.triage.connectorsLoaded) {
+          const ws = state.selectedProject && state.selectedProject !== '__ALL__' ? state.selectedProject : '';
+          await loadConnectorsCatalog(ws);
+        }
+        const conns = (state.triage.connections || []).filter(
+          (c) => c.enabled && (!state.triage.connectionFilter || c.id === state.triage.connectionFilter)
+        );
+        if (!conns.length) return showToast('没有可同步的已启用连接');
+        state.triage.syncing = true;
+        renderHeader();
+        renderTriageTopBarControls();
+        let totalFetched = 0;
+        let failMsg = '';
+        try {
+          for (const c of conns) {
+            try {
+              const res = await callUiAction('connector_sync', {
+                connectionId: c.id,
+                full: Boolean(full),
+              });
+              totalFetched += Number(res.sync?.fetched || 0);
+              if (res.triageSummary) state.triageSummary = res.triageSummary;
+            } catch (err) {
+              failMsg = err.message || '同步失败';
+            }
+          }
+        } finally {
+          state.triage.syncing = false;
+          renderHeader();
+        }
+        await loadTriageInbox({ silent: false, keepSelection: true });
+        showToast(failMsg ? `同步异常：${failMsg}` : `同步完成，拉取 ${totalFetched} 条更新`);
+      }
+
+      async function openTriageWritebackFromOverview(itemId) {
+        if (!itemId) return;
+        try {
+          if (!state.triage.activeDetail || state.triage.activeDetail.item?.id !== itemId) {
+            const det = await callUiAction('triage_detail', { itemId, hydrate: false, force: false });
+            state.triage.activeDetail = det;
+          }
+        } catch {}
+        openTriageWritebackModal([itemId]);
+      }
+      window.openTriageWritebackFromOverview = openTriageWritebackFromOverview;
 
       /* ---------------------------------------------------------------------
          Dedicated Human Writeback Gate Modal
@@ -1891,7 +1979,7 @@
           if (openTaskEl) {
             e.stopPropagation();
             const taskId = openTaskEl.dataset.triageOpenTask;
-            if (taskId && typeof openDetailModal === 'function') openDetailModal(taskId);
+            if (taskId && typeof openTaskModal === 'function') openTaskModal(taskId, 'overview');
             return;
           }
 
@@ -2035,29 +2123,7 @@
               return;
             }
             if (action === 'sync_now' || action === 'sync_full') {
-              state.triage.syncMenuOpen = false;
-              const conns = (state.triage.connections || []).filter(
-                (c) => c.enabled && (!state.triage.connectionFilter || c.id === state.triage.connectionFilter)
-              );
-              if (!conns.length) return showToast('没有可同步的已启用连接');
-              state.triage.syncing = true;
-              renderTriageTopBarControls();
-              let totalFetched = 0;
-              let failMsg = '';
-              for (const c of conns) {
-                try {
-                  const res = await callUiAction('connector_sync', {
-                    connectionId: c.id,
-                    full: action === 'sync_full',
-                  });
-                  totalFetched += Number(res.sync?.fetched || 0);
-                } catch (err) {
-                  failMsg = err.message || '同步失败';
-                }
-              }
-              state.triage.syncing = false;
-              await loadTriageInbox({ silent: false, keepSelection: true });
-              showToast(failMsg ? `同步异常：${failMsg}` : `同步完成，拉取 ${totalFetched} 条更新`);
+              await runTriageSync({ full: action === 'sync_full' });
               return;
             }
             if (action === 'hydrate_force' && itemId) {
@@ -2081,15 +2147,63 @@
               }
               return;
             }
+            if (action === 'back_to_list') {
+              state.triage.narrowDetailOpen = false;
+              document.getElementById('triageSplitShell')?.classList.remove('is-narrow-detail');
+              return;
+            }
+            if (action === 'step_item') {
+              const delta = Number(actionBtn.dataset.step || 0);
+              const items = state.triage.items || [];
+              const curIdx = items.findIndex((i) => i.id === state.triage.selectedItemId);
+              const nextItem = items[curIdx + delta];
+              if (nextItem) {
+                state.triage.selectedItemId = nextItem.id;
+                state.triage.activeDetail = null;
+                state.triage.noteDrawerOpen = false;
+                state.triage.detailMoreOpen = false;
+                state.triage.narrowDetailOpen = true;
+                renderTriageQueueList();
+                renderTriageDetailPane();
+                loadTriageItemDetail(nextItem.id, { hydrate: true, force: false, silent: false });
+              }
+              return;
+            }
+            if (action === 'cancel_diagnose') {
+              if (!itemId) return;
+              const targetItem =
+                (state.triage.activeDetail?.item?.id === itemId && state.triage.activeDetail.item) ||
+                state.triage.items.find((x) => x.id === itemId);
+              const fallbackState = targetItem?.diagnosis ? 'triaged' : 'inbox';
+              try {
+                const res = await callUiAction('triage_update_item', {
+                  itemId,
+                  triageState: fallbackState,
+                });
+                if (res.triageSummary) state.triageSummary = res.triageSummary;
+                if (state.triage.activeDetail?.item?.id === itemId && res.item) {
+                  state.triage.activeDetail.item = res.item;
+                }
+                showToast('已重置分析中状态，可随时重新发起分析');
+                await loadTriageInbox({ silent: true, keepSelection: true });
+              } catch (err) {
+                showToast(err.message || '取消分析状态失败');
+              }
+              return;
+            }
             if (action === 'diagnose_one' || action === 'batch_diagnose') {
               const targetIds = action === 'batch_diagnose' ? [...state.triage.selectedIds] : [itemId].filter(Boolean);
               if (!targetIds.length) return showToast('请先选择工单');
               const prevStates = new Map(
-                targetIds.map((id) => [id, state.triage.items.find((x) => x.id === id)?.triageState || 'inbox'])
+                targetIds.map((id) => [
+                  id,
+                  state.triage.items.find((x) => x.id === id)?.diagnosis ? 'triaged' : 'inbox',
+                ])
               );
               try {
                 const res = await callUiAction('triage_diagnose', { itemIds: targetIds });
                 if (res.triageSummary) state.triageSummary = res.triageSummary;
+                await loadTriageInbox({ silent: true, keepSelection: true });
                 const firstItem = state.triage.items.find((x) => x.id === targetIds[0]);
                 const title =
                   targetIds.length === 1 && firstItem
@@ -2102,10 +2216,8 @@
                 });
                 if (out?.canceled) {
                   for (const id of targetIds) {
-                    const prev = prevStates.get(id);
-                    if (prev && prev !== 'diagnosing') {
-                      await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
-                    }
+                    const prev = prevStates.get(id) || 'inbox';
+                    await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
                   }
                 } else if (out?.toast) {
                   showToast(out.toast);
@@ -2113,10 +2225,8 @@
                 await loadTriageInbox({ silent: true, keepSelection: true });
               } catch (err) {
                 for (const id of targetIds) {
-                  const prev = prevStates.get(id);
-                  if (prev && prev !== 'diagnosing') {
-                    await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
-                  }
+                  const prev = prevStates.get(id) || 'inbox';
+                  await callUiAction('triage_update_item', { itemId: id, triageState: prev }).catch(() => {});
                 }
                 showToast(err.message || '发起 AI 分析失败');
               }
@@ -2154,7 +2264,7 @@
                 }
                 if (isBatch) state.triage.selectedIds.clear();
                 await loadTriageInbox({ silent: true, keepSelection: true });
-                if (!dispatchNow && res.taskId && typeof openDetailModal === 'function') openDetailModal(res.taskId);
+                if (!dispatchNow && res.taskId && typeof openTaskModal === 'function') openTaskModal(res.taskId, 'overview');
               } catch (err) {
                 showToast(err.message || '转入看板失败');
               }
@@ -2173,14 +2283,18 @@
           const card = e.target.closest('[data-triage-select-id]');
           if (card) {
             const id = card.dataset.triageSelectId;
-            if (id && id !== state.triage.selectedItemId) {
-              state.triage.selectedItemId = id;
-              state.triage.activeDetail = null;
-              state.triage.noteDrawerOpen = false;
-              state.triage.detailMoreOpen = false;
-              renderTriageQueueList();
-              renderTriageDetailPane();
-              loadTriageItemDetail(id, { hydrate: true, force: false, silent: false });
+            if (id) {
+              state.triage.narrowDetailOpen = true;
+              document.getElementById('triageSplitShell')?.classList.add('is-narrow-detail');
+              if (id !== state.triage.selectedItemId) {
+                state.triage.selectedItemId = id;
+                state.triage.activeDetail = null;
+                state.triage.noteDrawerOpen = false;
+                state.triage.detailMoreOpen = false;
+                renderTriageQueueList();
+                renderTriageDetailPane();
+                loadTriageItemDetail(id, { hydrate: true, force: false, silent: false });
+              }
             }
           }
         });

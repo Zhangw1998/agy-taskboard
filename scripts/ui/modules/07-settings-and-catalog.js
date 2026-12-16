@@ -317,7 +317,7 @@
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.24.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.25.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -327,9 +327,10 @@
                 <div class="setting-row">
                   <div class="setting-label"><strong>默认视图</strong></div>
                   <select class="ag-select" data-pref-select="defaultLayout" style="height:34px;min-width:160px;">
+                    <option value="overview" ${p.defaultLayout === 'overview' ? 'selected' : ''}>总览</option>
                     <option value="kanban" ${(p.defaultLayout || 'kanban') === 'kanban' ? 'selected' : ''}>看板</option>
                     <option value="list" ${p.defaultLayout === 'list' ? 'selected' : ''}>列表</option>
-                    <option value="overview" ${p.defaultLayout === 'overview' ? 'selected' : ''}>总览</option>
+                    <option value="triage" ${p.defaultLayout === 'triage' ? 'selected' : ''}>工单</option>
                   </select>
                 </div>
                 <div class="setting-row">

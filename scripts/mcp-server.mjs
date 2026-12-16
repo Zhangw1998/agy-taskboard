@@ -1400,7 +1400,7 @@ export async function handleToolCall(name, args = {}) {
         case 'reset_tags':
           return textResult(JSON.stringify({ tagCatalog: resetTagCatalog(db) }));
         case 'export_backup':
-          return textResult(JSON.stringify({ backup: exportFullBackup(db) }));
+          return textResult(JSON.stringify({ backup: exportFullBackup(db, { dataDir: DATA_DIR }) }));
         case 'import_backup':
           return textResult(JSON.stringify(importFullBackup(db, p.backup, { previewOnly: Boolean(p.previewOnly) })));
         case 'scan_health':
@@ -1494,7 +1494,7 @@ export async function handleToolCall(name, args = {}) {
             })
           );
         case 'triage_dispatch_prompt':
-          return textResult(JSON.stringify(await dispatchStandalonePrompt(p)));
+          return textResult(JSON.stringify(await dispatchStandalonePrompt(db, p)));
         case 'triage_promote': {
           const res = promoteExternalItemsToTask(db, DATA_DIR, p, {
             createTaskFn: createTask,
@@ -1551,7 +1551,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.24.0',
+            version: '0.25.0',
           },
         },
       };

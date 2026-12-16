@@ -67,13 +67,16 @@ export function buildConversationTitle(taskRow) {
   return combined.length > 80 ? `${combined.slice(0, 77)}...` : combined;
 }
 
-export function buildAgentApiArgs(item, taskRow = null) {
+export function buildAgentApiArgs(item, taskRow = null, options = {}) {
   const canSendToExisting =
     item.action === 'send_message' &&
     item.target_conversation_id &&
     conversationExistsLocally(item.target_conversation_id);
   if (canSendToExisting) {
-    return ['send-message', String(item.target_conversation_id), String(item.prompt)];
+    const asUser = options.asUser !== false;
+    return asUser
+      ? ['send-message', '--as-user', String(item.target_conversation_id), String(item.prompt)]
+      : ['send-message', String(item.target_conversation_id), String(item.prompt)];
   }
   const title = buildConversationTitle(taskRow);
   const args = ['new-conversation'];
@@ -87,12 +90,20 @@ async function executeAgentApi(item, taskRow = null) {
   if (!probe.available) {
     throw new Error(`未检测到后台派发命令行工具 (${probe.binary})，无法在后台静默拉起会话。`);
   }
-  const args = buildAgentApiArgs(item, taskRow);
+  const args = buildAgentApiArgs(item, taskRow, { asUser: true });
+  const cwd = fs.existsSync(String(item.workspace_path)) ? String(item.workspace_path) : process.cwd();
 
-  await execFileAsync(probe.binary, args, {
-    cwd: fs.existsSync(String(item.workspace_path)) ? String(item.workspace_path) : process.cwd(),
-    timeout: 30_000,
-  });
+  try {
+    await execFileAsync(probe.binary, args, { cwd, timeout: 30_000 });
+  } catch (err) {
+    const msg = String(err?.stderr || err?.message || err);
+    if (args[0] === 'send-message' && args[1] === '--as-user' && /as-user|sidecar|unknown flag|unrecognized/i.test(msg)) {
+      const fallbackArgs = buildAgentApiArgs(item, taskRow, { asUser: false });
+      await execFileAsync(probe.binary, fallbackArgs, { cwd, timeout: 30_000 });
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function processPendingDispatches(db) {
@@ -129,6 +140,44 @@ export async function processPendingDispatches(db) {
       db.prepare("UPDATE dispatch_queue SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(
         errMsg,
         now,
+        item.id
+      );
+    }
+  }
+}
+
+export async function processStandaloneDispatches(db) {
+  let claimed = [];
+  try {
+    claimed = withTransaction(db, () => {
+      const rows = db
+        .prepare("SELECT * FROM standalone_dispatch_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT 5")
+        .all();
+      if (rows.length === 0) return [];
+      const now = Date.now();
+      const upd = db.prepare("UPDATE standalone_dispatch_queue SET status = 'processing', updated_at = ? WHERE id = ?");
+      for (const r of rows) {
+        upd.run(now, r.id);
+      }
+      return rows;
+    });
+  } catch {
+    return;
+  }
+
+  for (const item of claimed) {
+    try {
+      const fakeTaskRow = item.title ? { id: '', title: item.title } : null;
+      await executeAgentApi(item, fakeTaskRow);
+      db.prepare("UPDATE standalone_dispatch_queue SET status = 'done', error = NULL, updated_at = ? WHERE id = ?").run(
+        Date.now(),
+        item.id
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      db.prepare("UPDATE standalone_dispatch_queue SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(
+        errMsg,
+        Date.now(),
         item.id
       );
     }
@@ -259,6 +308,7 @@ async function startDaemon() {
         recordDispatcherHeartbeat(db);
       }
       await processPendingDispatches(db);
+      await processStandaloneDispatches(db);
       await processAutoRuns(db, executeAgentApi);
       const now = new Date();
       const currentMinute = Math.floor(now.getTime() / 60_000);
