@@ -1350,6 +1350,46 @@
     .ov-stage.is-all {
       overflow-y: auto;
       gap: 12px;
+      padding-right: 2px;
+      padding-bottom: 12px;
+    }
+
+    .ov-stage.is-all > .ov-plan-command-grid,
+    .ov-stage.is-all > .ov-queue-card,
+    .ov-stage.is-all > .ov-modules-split {
+      flex: 0 0 auto;
+      height: auto;
+      overflow: visible;
+    }
+
+    .ov-stage.is-all > .ov-plan-command-grid {
+      grid-template-rows: auto;
+      align-items: start;
+    }
+
+    .ov-stage.is-all .ov-plan-command-grid > *,
+    .ov-stage.is-all .ov-plan-command-grid .ov-feature-stack.has-workplan,
+    .ov-stage.is-all .ov-feature-stack,
+    .ov-stage.is-all .ov-feature-stack > .ov-panel,
+    .ov-stage.is-all .ov-bug-loop-card,
+    .ov-stage.is-all .ov-modules-aside,
+    .ov-stage.is-all .ov-modules-aside > .ov-panel,
+    .ov-stage.is-all .ov-panel-scroll,
+    .ov-stage.is-all .ov-queue-card .ov-queue,
+    .ov-stage.is-all .ov-queue-card .ov-categories,
+    .ov-stage.is-all .ov-queue-card .ov-results {
+      flex: 0 0 auto;
+      height: auto;
+      overflow: visible;
+      padding-right: 0;
+    }
+
+    .ov-stage.is-all .ov-queue-card,
+    .ov-stage.is-all .ov-modules-panel,
+    .ov-stage.is-all .ov-modules-aside > .ov-panel,
+    .ov-stage.is-all .ov-bug-loop-card,
+    .ov-stage.is-all .ov-feature-stack > .ov-panel {
+      overflow: hidden;
     }
 
     .ov-panel-scroll {
@@ -2370,8 +2410,7 @@
       border-top: none;
     }
 
-    .ov-entry + .ov-entry,
-    .ov-link-row + .ov-link-row {
+    .ov-entry-list > * + * {
       border-top: 1px solid var(--ag-border-secondary);
       border-top-left-radius: 0;
       border-top-right-radius: 0;
@@ -2514,11 +2553,38 @@
     }
 
     .ov-plan-command-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.36fr) minmax(300px, 0.94fr);
-      gap: 12px;
-      align-items: start;
+      flex: 1;
       min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+
+    .ov-plan-command-grid > * {
+      min-height: 0;
+      height: 100%;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 2px;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan > .ov-panel {
+      flex: 0 0 auto;
+      height: auto;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan .ov-panel-scroll {
+      flex: 0 0 auto;
+      overflow: visible;
     }
 
     .ov-plan-command-grid.is-single {
@@ -2740,8 +2806,31 @@
     }
 
     @media (max-width: 1040px) {
+      .ov-stage {
+        overflow-y: auto;
+      }
       .ov-plan-command-grid {
+        flex: 0 0 auto;
+        height: auto;
         grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        align-items: start;
+        overflow: visible;
+      }
+      .ov-plan-command-grid > *,
+      .ov-plan-command-grid .ov-feature-stack,
+      .ov-plan-command-grid .ov-feature-stack.has-workplan,
+      .ov-plan-command-grid .ov-feature-stack > .ov-panel,
+      .ov-plan-command-grid .ov-bug-loop-card,
+      .ov-plan-command-grid .ov-panel-scroll {
+        flex: 0 0 auto;
+        height: auto;
+        overflow: visible;
+        padding-right: 0;
+      }
+      .ov-plan-command-grid .ov-feature-stack > .ov-panel,
+      .ov-plan-command-grid .ov-bug-loop-card {
+        overflow: hidden;
       }
     }
 

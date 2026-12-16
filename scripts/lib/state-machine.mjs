@@ -1638,7 +1638,7 @@ export function listOverviewTasks(db, filter = {}) {
            CASE WHEN t.status <> 'done' THEN (SELECT substr(json_extract(j.value,'$.text'),1,450)
              FROM json_each(t.dod_json) j WHERE NOT coalesce(json_extract(j.value,'$.checked'),0) LIMIT 1) END AS unchecked,
            CASE WHEN t.status <> 'done' THEN json_extract(a.data,'$.requests') END AS requests,
-           t.created_at, t.updated_at, t.version, t.model_name, t.waiting_human,
+           t.created_at, t.updated_at, t.version, t.model_name, t.waiting_human, t.worktree_map_json,
            substr(t.waiting_reason,1,200) AS reason, t.external_source_id, t.external_key,
            t.quality_gate_status, t.review_verdict, t.active_conversation_id IS NOT NULL AS assigned,
            json_extract(a.data,'$.strict') AS strict,
@@ -1684,6 +1684,7 @@ export function listOverviewTasks(db, filter = {}) {
       failedCheck, needsVerification: isOpen && (needsRetest || names.has('待验证') ||
         (strict && r.last_verdict !== 'passed') || (r.status === 'review' && !awaitingPlanApproval)),
       assigned: Boolean(r.assigned),
+      hasWorktree: hasActiveWorktreeMap(r.worktree_map_json),
     };
   });
 }

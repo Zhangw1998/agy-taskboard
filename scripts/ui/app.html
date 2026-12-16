@@ -5487,6 +5487,46 @@
     .ov-stage.is-all {
       overflow-y: auto;
       gap: 12px;
+      padding-right: 2px;
+      padding-bottom: 12px;
+    }
+
+    .ov-stage.is-all > .ov-plan-command-grid,
+    .ov-stage.is-all > .ov-queue-card,
+    .ov-stage.is-all > .ov-modules-split {
+      flex: 0 0 auto;
+      height: auto;
+      overflow: visible;
+    }
+
+    .ov-stage.is-all > .ov-plan-command-grid {
+      grid-template-rows: auto;
+      align-items: start;
+    }
+
+    .ov-stage.is-all .ov-plan-command-grid > *,
+    .ov-stage.is-all .ov-plan-command-grid .ov-feature-stack.has-workplan,
+    .ov-stage.is-all .ov-feature-stack,
+    .ov-stage.is-all .ov-feature-stack > .ov-panel,
+    .ov-stage.is-all .ov-bug-loop-card,
+    .ov-stage.is-all .ov-modules-aside,
+    .ov-stage.is-all .ov-modules-aside > .ov-panel,
+    .ov-stage.is-all .ov-panel-scroll,
+    .ov-stage.is-all .ov-queue-card .ov-queue,
+    .ov-stage.is-all .ov-queue-card .ov-categories,
+    .ov-stage.is-all .ov-queue-card .ov-results {
+      flex: 0 0 auto;
+      height: auto;
+      overflow: visible;
+      padding-right: 0;
+    }
+
+    .ov-stage.is-all .ov-queue-card,
+    .ov-stage.is-all .ov-modules-panel,
+    .ov-stage.is-all .ov-modules-aside > .ov-panel,
+    .ov-stage.is-all .ov-bug-loop-card,
+    .ov-stage.is-all .ov-feature-stack > .ov-panel {
+      overflow: hidden;
     }
 
     .ov-panel-scroll {
@@ -6507,8 +6547,7 @@
       border-top: none;
     }
 
-    .ov-entry + .ov-entry,
-    .ov-link-row + .ov-link-row {
+    .ov-entry-list > * + * {
       border-top: 1px solid var(--ag-border-secondary);
       border-top-left-radius: 0;
       border-top-right-radius: 0;
@@ -6651,11 +6690,38 @@
     }
 
     .ov-plan-command-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.36fr) minmax(300px, 0.94fr);
-      gap: 12px;
-      align-items: start;
+      flex: 1;
       min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+
+    .ov-plan-command-grid > * {
+      min-height: 0;
+      height: 100%;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 2px;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan > .ov-panel {
+      flex: 0 0 auto;
+      height: auto;
+    }
+
+    .ov-plan-command-grid .ov-feature-stack.has-workplan .ov-panel-scroll {
+      flex: 0 0 auto;
+      overflow: visible;
     }
 
     .ov-plan-command-grid.is-single {
@@ -6877,8 +6943,31 @@
     }
 
     @media (max-width: 1040px) {
+      .ov-stage {
+        overflow-y: auto;
+      }
       .ov-plan-command-grid {
+        flex: 0 0 auto;
+        height: auto;
         grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        align-items: start;
+        overflow: visible;
+      }
+      .ov-plan-command-grid > *,
+      .ov-plan-command-grid .ov-feature-stack,
+      .ov-plan-command-grid .ov-feature-stack.has-workplan,
+      .ov-plan-command-grid .ov-feature-stack > .ov-panel,
+      .ov-plan-command-grid .ov-bug-loop-card,
+      .ov-plan-command-grid .ov-panel-scroll {
+        flex: 0 0 auto;
+        height: auto;
+        overflow: visible;
+        padding-right: 0;
+      }
+      .ov-plan-command-grid .ov-feature-stack > .ov-panel,
+      .ov-plan-command-grid .ov-bug-loop-card {
+        overflow: hidden;
       }
     }
 
@@ -10820,6 +10909,50 @@ html[data-theme="dark"] .btn-writeback-cta {
         }
       }
 
+      function captureOverviewScrollState() {
+        const overviewEl = document.getElementById('overviewView');
+        if (!overviewEl || overviewEl.classList?.contains('hidden') || typeof overviewEl.querySelector !== 'function') {
+          return null;
+        }
+        const stageEl = overviewEl.querySelector('.ov-stage');
+        const featureStackEl = overviewEl.querySelector('#featureList');
+        const panelScrolls = [];
+        overviewEl.querySelectorAll('.ov-panel-scroll').forEach((el, idx) => {
+          panelScrolls.push([idx, el.scrollTop]);
+        });
+        const queueCatEl = overviewEl.querySelector('.ov-categories');
+        const queueResEl = overviewEl.querySelector('.ov-results');
+        return {
+          containerScrollTop: overviewEl.scrollTop || 0,
+          stageScrollTop: stageEl ? stageEl.scrollTop : 0,
+          featureStackScrollTop: featureStackEl ? featureStackEl.scrollTop : 0,
+          queueCatScrollTop: queueCatEl ? queueCatEl.scrollTop : 0,
+          queueResScrollTop: queueResEl ? queueResEl.scrollTop : 0,
+          panelScrolls,
+        };
+      }
+
+      function restoreOverviewScrollState(saved) {
+        if (!saved) return;
+        const overviewEl = document.getElementById('overviewView');
+        if (!overviewEl || typeof overviewEl.querySelector !== 'function') return;
+        overviewEl.scrollTop = saved.containerScrollTop || 0;
+        const stageEl = overviewEl.querySelector('.ov-stage');
+        if (stageEl) stageEl.scrollTop = saved.stageScrollTop || 0;
+        const featureStackEl = overviewEl.querySelector('#featureList');
+        if (featureStackEl) featureStackEl.scrollTop = saved.featureStackScrollTop || 0;
+        const queueCatEl = overviewEl.querySelector('.ov-categories');
+        if (queueCatEl) queueCatEl.scrollTop = saved.queueCatScrollTop || 0;
+        const queueResEl = overviewEl.querySelector('.ov-results');
+        if (queueResEl) queueResEl.scrollTop = saved.queueResScrollTop || 0;
+        if (Array.isArray(saved.panelScrolls)) {
+          const panels = overviewEl.querySelectorAll('.ov-panel-scroll');
+          for (const [idx, st] of saved.panelScrolls) {
+            if (panels[idx]) panels[idx].scrollTop = st;
+          }
+        }
+      }
+
       function captureBoardScrollPositions() {
         const kanbanEl = document.getElementById('kanbanView');
         const listEl = document.getElementById('listView');
@@ -10833,6 +10966,7 @@ html[data-theme="dark"] .btn-writeback-cta {
           boardScrollLeft: kanbanEl ? kanbanEl.scrollLeft : 0,
           listScrollTop: listEl ? listEl.scrollTop : 0,
           colScrolls,
+          overviewScroll: captureOverviewScrollState(),
         };
       }
 
@@ -10849,6 +10983,9 @@ html[data-theme="dark"] .btn-writeback-cta {
         }
         if (listEl) {
           listEl.scrollTop = saved.listScrollTop;
+        }
+        if (saved.overviewScroll) {
+          restoreOverviewScrollState(saved.overviewScroll);
         }
       }
 
@@ -11295,8 +11432,10 @@ html[data-theme="dark"] .btn-writeback-cta {
         if (!items.length) {
           return `<section class="ov-panel ov-workplan-card wp" aria-label="下一步工作">
             <div class="ov-panel-head ov-wrap"><span class="ov-card-heading">下一步工作</span></div>
-            ${renderAutomaticRun(plan, [])}
-            <div class="ft-summary">当前范围暂无待安排的任务或已登记功能。</div>
+            <div class="ov-panel-scroll">
+              ${renderAutomaticRun(plan, [])}
+              <div class="ft-summary" style="margin-bottom:12px;">当前范围暂无待安排的任务或已登记功能。</div>
+            </div>
           </section>`;
         }
         const tasks = items.filter(i => i.source === 'task');
@@ -11777,7 +11916,9 @@ html[data-theme="dark"] .btn-writeback-cta {
         }
         if ('ftStage' in button.dataset) featureScope.stage = button.dataset.ftStage;
         featureScope.page = Number(button.dataset.ftPage || 0);
+        const savedOvScroll = captureOverviewScrollState();
         renderOverviewView(getFilteredTasks());
+        if (savedOvScroll) restoreOverviewScrollState(savedOvScroll);
       });
 
       function overviewGroups(tasks) {
@@ -12015,6 +12156,7 @@ html[data-theme="dark"] .btn-writeback-cta {
         const inProgTriageCount = Number(scopedTriageCounts.in_progress || 0);
         const openTriageTotal = wbReadyCount + inboxTriageCount + inProgTriageCount;
         const boardBugTasks = tasks.filter((t) => t.status !== 'done' && t.externalBug);
+        const fourthKpiGroup = boardBugTasks.length > 0 ? 'bugs' : 'open';
         const triageKpiVal = hasConnections ? (wbReadyCount > 0 ? wbReadyCount : openTriageTotal) : boardBugTasks.length;
         const triageKpiSub = hasConnections
           ? `待回写 ${wbReadyCount} · 待分析 ${inboxTriageCount}${inProgTriageCount ? ` · 修复中 ${inProgTriageCount}` : ''}`
@@ -12148,10 +12290,10 @@ html[data-theme="dark"] .btn-writeback-cta {
                 </div>
                 <span class="ov-kpi-sub">协助 ${waitingHumanCount} · 方案 ${planPendingCount}</span>
               </button>
-              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections && kpiActive('bugs') ? ' is-active' : ''}" ${
+              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections ? kpiActive(fourthKpiGroup) : ''}" ${
                 hasConnections
                   ? `data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}"`
-                  : `data-ov-group="${boardBugTasks.length > 0 ? 'bugs' : 'open'}"`
+                  : `data-ov-group="${fourthKpiGroup}"`
               }>
                 <div class="ov-kpi-head">
                   <span class="ov-kpi-label"><span>${hasConnections || boardBugTasks.length > 0 ? '外部工单与回写' : '未完成与工单'}</span>${wbReadyCount > 0 ? '<span class="ov-kpi-dot is-success"></span>' : ''}</span>
@@ -16697,14 +16839,17 @@ html[data-theme="dark"] .btn-writeback-cta {
         const page = e.target.closest('[data-ov-page]');
         if (group || page) {
           const fromKpi = Boolean(group && group.classList.contains('ov-kpi-card'));
+          const prevSec = state.overviewSection;
           if (group) {
             state.overviewGroup = group.dataset.ovGroup;
-            if (state.overviewSection !== 'queue') {
+            if (state.overviewSection !== 'queue' && state.overviewSection !== 'all') {
               state.overviewSection = 'queue';
             }
           }
           state.overviewPage = page ? Number(page.dataset.ovPage) : 0;
+          const keepScroll = !fromKpi && prevSec === state.overviewSection ? captureOverviewScrollState() : null;
           renderOverviewView(getFilteredTasks());
+          if (keepScroll) restoreOverviewScrollState(keepScroll);
           if (fromKpi) {
             document.getElementById('overviewTaskQueue')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }

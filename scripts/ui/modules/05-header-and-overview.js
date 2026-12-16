@@ -266,6 +266,50 @@
         }
       }
 
+      function captureOverviewScrollState() {
+        const overviewEl = document.getElementById('overviewView');
+        if (!overviewEl || overviewEl.classList?.contains('hidden') || typeof overviewEl.querySelector !== 'function') {
+          return null;
+        }
+        const stageEl = overviewEl.querySelector('.ov-stage');
+        const featureStackEl = overviewEl.querySelector('#featureList');
+        const panelScrolls = [];
+        overviewEl.querySelectorAll('.ov-panel-scroll').forEach((el, idx) => {
+          panelScrolls.push([idx, el.scrollTop]);
+        });
+        const queueCatEl = overviewEl.querySelector('.ov-categories');
+        const queueResEl = overviewEl.querySelector('.ov-results');
+        return {
+          containerScrollTop: overviewEl.scrollTop || 0,
+          stageScrollTop: stageEl ? stageEl.scrollTop : 0,
+          featureStackScrollTop: featureStackEl ? featureStackEl.scrollTop : 0,
+          queueCatScrollTop: queueCatEl ? queueCatEl.scrollTop : 0,
+          queueResScrollTop: queueResEl ? queueResEl.scrollTop : 0,
+          panelScrolls,
+        };
+      }
+
+      function restoreOverviewScrollState(saved) {
+        if (!saved) return;
+        const overviewEl = document.getElementById('overviewView');
+        if (!overviewEl || typeof overviewEl.querySelector !== 'function') return;
+        overviewEl.scrollTop = saved.containerScrollTop || 0;
+        const stageEl = overviewEl.querySelector('.ov-stage');
+        if (stageEl) stageEl.scrollTop = saved.stageScrollTop || 0;
+        const featureStackEl = overviewEl.querySelector('#featureList');
+        if (featureStackEl) featureStackEl.scrollTop = saved.featureStackScrollTop || 0;
+        const queueCatEl = overviewEl.querySelector('.ov-categories');
+        if (queueCatEl) queueCatEl.scrollTop = saved.queueCatScrollTop || 0;
+        const queueResEl = overviewEl.querySelector('.ov-results');
+        if (queueResEl) queueResEl.scrollTop = saved.queueResScrollTop || 0;
+        if (Array.isArray(saved.panelScrolls)) {
+          const panels = overviewEl.querySelectorAll('.ov-panel-scroll');
+          for (const [idx, st] of saved.panelScrolls) {
+            if (panels[idx]) panels[idx].scrollTop = st;
+          }
+        }
+      }
+
       function captureBoardScrollPositions() {
         const kanbanEl = document.getElementById('kanbanView');
         const listEl = document.getElementById('listView');
@@ -279,6 +323,7 @@
           boardScrollLeft: kanbanEl ? kanbanEl.scrollLeft : 0,
           listScrollTop: listEl ? listEl.scrollTop : 0,
           colScrolls,
+          overviewScroll: captureOverviewScrollState(),
         };
       }
 
@@ -295,6 +340,9 @@
         }
         if (listEl) {
           listEl.scrollTop = saved.listScrollTop;
+        }
+        if (saved.overviewScroll) {
+          restoreOverviewScrollState(saved.overviewScroll);
         }
       }
 
@@ -741,8 +789,10 @@
         if (!items.length) {
           return `<section class="ov-panel ov-workplan-card wp" aria-label="下一步工作">
             <div class="ov-panel-head ov-wrap"><span class="ov-card-heading">下一步工作</span></div>
-            ${renderAutomaticRun(plan, [])}
-            <div class="ft-summary">当前范围暂无待安排的任务或已登记功能。</div>
+            <div class="ov-panel-scroll">
+              ${renderAutomaticRun(plan, [])}
+              <div class="ft-summary" style="margin-bottom:12px;">当前范围暂无待安排的任务或已登记功能。</div>
+            </div>
           </section>`;
         }
         const tasks = items.filter(i => i.source === 'task');
@@ -1223,7 +1273,9 @@
         }
         if ('ftStage' in button.dataset) featureScope.stage = button.dataset.ftStage;
         featureScope.page = Number(button.dataset.ftPage || 0);
+        const savedOvScroll = captureOverviewScrollState();
         renderOverviewView(getFilteredTasks());
+        if (savedOvScroll) restoreOverviewScrollState(savedOvScroll);
       });
 
       function overviewGroups(tasks) {
@@ -1461,6 +1513,7 @@
         const inProgTriageCount = Number(scopedTriageCounts.in_progress || 0);
         const openTriageTotal = wbReadyCount + inboxTriageCount + inProgTriageCount;
         const boardBugTasks = tasks.filter((t) => t.status !== 'done' && t.externalBug);
+        const fourthKpiGroup = boardBugTasks.length > 0 ? 'bugs' : 'open';
         const triageKpiVal = hasConnections ? (wbReadyCount > 0 ? wbReadyCount : openTriageTotal) : boardBugTasks.length;
         const triageKpiSub = hasConnections
           ? `待回写 ${wbReadyCount} · 待分析 ${inboxTriageCount}${inProgTriageCount ? ` · 修复中 ${inProgTriageCount}` : ''}`
@@ -1594,10 +1647,10 @@
                 </div>
                 <span class="ov-kpi-sub">协助 ${waitingHumanCount} · 方案 ${planPendingCount}</span>
               </button>
-              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections && kpiActive('bugs') ? ' is-active' : ''}" ${
+              <button type="button" class="ov-kpi-card${wbReadyCount > 0 ? ' has-writeback' : ''}${!hasConnections ? kpiActive(fourthKpiGroup) : ''}" ${
                 hasConnections
                   ? `data-ov-open-triage="${wbReadyCount > 0 ? 'ready_writeback' : 'inbox'}"`
-                  : `data-ov-group="${boardBugTasks.length > 0 ? 'bugs' : 'open'}"`
+                  : `data-ov-group="${fourthKpiGroup}"`
               }>
                 <div class="ov-kpi-head">
                   <span class="ov-kpi-label"><span>${hasConnections || boardBugTasks.length > 0 ? '外部工单与回写' : '未完成与工单'}</span>${wbReadyCount > 0 ? '<span class="ov-kpi-dot is-success"></span>' : ''}</span>

@@ -596,14 +596,17 @@
         const page = e.target.closest('[data-ov-page]');
         if (group || page) {
           const fromKpi = Boolean(group && group.classList.contains('ov-kpi-card'));
+          const prevSec = state.overviewSection;
           if (group) {
             state.overviewGroup = group.dataset.ovGroup;
-            if (state.overviewSection !== 'queue') {
+            if (state.overviewSection !== 'queue' && state.overviewSection !== 'all') {
               state.overviewSection = 'queue';
             }
           }
           state.overviewPage = page ? Number(page.dataset.ovPage) : 0;
+          const keepScroll = !fromKpi && prevSec === state.overviewSection ? captureOverviewScrollState() : null;
           renderOverviewView(getFilteredTasks());
+          if (keepScroll) restoreOverviewScrollState(keepScroll);
           if (fromKpi) {
             document.getElementById('overviewTaskQueue')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }

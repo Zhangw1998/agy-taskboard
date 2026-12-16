@@ -421,3 +421,87 @@ test('自动推进范围由用户选择。仅打开不派发，取消不生效�
   await ui.controlAutoRun(false);
   assert.equal(actions.length,2);
 });
+
+test('总览推进与闭环/一屏全览滚动布局、滚动保持、KPI高亮、空工作计划与hasWorktree回归', async t => {
+  // 1. listOverviewTasks 返回 hasWorktree，且任务队列快捷验收透出 data-has-wt
+  const { db, add } = fixture(t);
+  const wtTaskId = add('带工作树待确认');
+  const plainTaskId = add('无工作树待确认');
+  db.prepare("UPDATE tasks SET status='review', worktree_map_json=? WHERE id=?")
+    .run(JSON.stringify({ mode: 'single', repos: [{ root: '/repo', worktreePath: '/repo/.worktrees/wt-1', branch: 'feat/wt-1' }] }), wtTaskId);
+  db.prepare("UPDATE tasks SET status='review' WHERE id=?").run(plainTaskId);
+  const ovTasks = listOverviewTasks(db);
+  const wtRow = ovTasks.find(r => r.id === wtTaskId);
+  const plainRow = ovTasks.find(r => r.id === plainTaskId);
+  assert.equal(wtRow.hasWorktree, true);
+  assert.equal(plainRow.hasWorktree, false);
+
+  const state = {
+    overviewSection: 'all',
+    overviewGroup: 'open',
+    overviewPage: 0,
+    overviewTasks: ovTasks,
+    features: [],
+    selectedProject: '__ALL__',
+    moduleFilter: '',
+    searchQuery: '',
+    triageSummary: null,
+  };
+  const ui = overviewUi(state);
+  const allHtml = ui.draw(ovTasks);
+  assert.match(allHtml, new RegExp(`data-quick-complete="${wtTaskId}" data-has-wt="1"`));
+  assert.match(allHtml, new RegExp(`data-quick-complete="${plainTaskId}" data-has-wt="0"`));
+
+  // 2. 第 4 张 KPI 卡片在无连接器且无外部 Bug 时点击进入 open 分组并正确高亮
+  assert.match(allHtml, /ov-kpi-card is-active"[^>]*data-ov-group="open"/);
+
+  // 3. 空工作计划仍包裹 .ov-panel-scroll，避免内容在 .ov-panel overflow:hidden 下被裁切
+  const emptyPlanUi = overviewUi(
+    { ...state, selectedProject: '/ws-empty-plan', lastDigest: 'd1' },
+    async () => ({ rows: [], workPlan: { items: [], needs: [], automatic: null } })
+  );
+  await emptyPlanUi.loadFeatureList();
+  const emptyPlanHtml = emptyPlanUi.renderFeatures();
+  assert.match(emptyPlanHtml, /ov-workplan-card[\s\S]*ov-panel-scroll[\s\S]*当前范围暂无待安排的任务或已登记功能/);
+
+  // 4. CSS 规则校验：推进与闭环网格可拉伸且内部滚动，一屏全览子区块不塌陷，1040px 断点开启滚动，队列分隔线覆盖 .ov-entry-row
+  const html = assembleUiHtml();
+  assert.match(html, /\.ov-plan-command-grid\s*\{[^}]*flex:\s*1;[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);[^}]*align-items:\s*stretch;[^}]*overflow:\s*hidden;/);
+  assert.match(html, /\.ov-plan-command-grid\s+\.ov-feature-stack\.has-workplan\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow-y:\s*auto;/);
+  assert.match(html, /\.ov-stage\.is-all\s*>\s*\.ov-plan-command-grid,\s*\.ov-stage\.is-all\s*>\s*\.ov-queue-card,\s*\.ov-stage\.is-all\s*>\s*\.ov-modules-split\s*\{[^}]*flex:\s*0 0 auto;[^}]*height:\s*auto;/);
+  assert.match(html, /@media\s*\(max-width:\s*1040px\)\s*\{\s*\.ov-stage\s*\{\s*overflow-y:\s*auto;/);
+  assert.match(html, /\.ov-entry-list\s*>\s*\*\s*\+\s*\*\s*\{[^}]*border-top:/);
+
+  // 5. 一屏全览下点击队列分类不跳离 all 分区
+  assert.match(html, /if\s*\(state\.overviewSection !== 'queue' && state\.overviewSection !== 'all'\)\s*\{\s*state\.overviewSection = 'queue';/);
+
+  // 6. 总览滚动位置捕获与恢复（覆盖 .ov-stage、#featureList、.ov-panel-scroll、.ov-categories、.ov-results）
+  const scrollCode = html.slice(
+    html.indexOf('function captureOverviewScrollState()'),
+    html.indexOf('function captureBoardScrollPositions()')
+  );
+  const makeBox = (st = 0) => ({ scrollTop: st });
+  const stage = makeBox(120);
+  const stack = makeBox(85);
+  const cat = makeBox(40);
+  const res = makeBox(95);
+  const panels = [makeBox(30), makeBox(160)];
+  const ovEl = {
+    scrollTop: 22,
+    classList: { contains: () => false },
+    querySelector: sel => ({ '.ov-stage': stage, '#featureList': stack, '.ov-categories': cat, '.ov-results': res }[sel] || null),
+    querySelectorAll: sel => (sel === '.ov-panel-scroll' ? panels : []),
+  };
+  const scrollApi = new Function('document', scrollCode + ';return { captureOverviewScrollState, restoreOverviewScrollState }')({
+    getElementById: id => (id === 'overviewView' ? ovEl : null),
+  });
+  const saved = scrollApi.captureOverviewScrollState();
+  ovEl.scrollTop = stage.scrollTop = stack.scrollTop = cat.scrollTop = res.scrollTop = panels[0].scrollTop = panels[1].scrollTop = 0;
+  scrollApi.restoreOverviewScrollState(saved);
+  assert.equal(ovEl.scrollTop, 22);
+  assert.equal(stage.scrollTop, 120);
+  assert.equal(stack.scrollTop, 85);
+  assert.equal(cat.scrollTop, 40);
+  assert.equal(res.scrollTop, 95);
+  assert.deepEqual(panels.map(p => p.scrollTop), [30, 160]);
+});
