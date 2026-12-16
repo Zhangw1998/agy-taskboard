@@ -153,7 +153,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.25.0' },
+              appInfo: { name: 'Taskboard', version: '0.26.0' },
               appCapabilities: {},
             },
             2500
@@ -1272,6 +1272,11 @@
       });
 
       document.getElementById('settingsContent').addEventListener('change', async (e) => {
+        if (e.target.id === 'projCfgStrict') {
+          const wrap = document.getElementById('projStrictDetailsWrap');
+          if (wrap) wrap.classList.toggle('is-dimmed', !e.target.checked);
+          return;
+        }
         const selKey = e.target.dataset?.prefSelect;
         if (selKey) {
           const val = e.target.value;
@@ -2458,28 +2463,212 @@
         }
       });
 
-      /* Catalog Studio Modal Events (Templates + Tags) */
-      document.getElementById('catalogBackdrop')?.addEventListener('change', (e) => {
-        if (e.target.id === 'newTagColorSelect') {
-          const prev = document.querySelector('#catalogModal #newTagDotPreview');
-          if (prev) prev.className = `tag-dot-preview dtag-${e.target.value}`;
+      /* Floating Tag Color Picker Popover (Presets + Custom Color Wheel) */
+      let activeTagColorPicker = null;
+
+      function closeTagColorPopover() {
+        const pop = document.getElementById('tagColorPopover');
+        if (pop) pop.classList.add('hidden');
+        document.querySelectorAll('.tag-color-trigger.is-open').forEach((el) => el.classList.remove('is-open'));
+        activeTagColorPicker = null;
+      }
+
+      function applyTriggerVisualColor(triggerEl, colorValue) {
+        if (!triggerEl) return;
+        const c = tagColorAttrs(colorValue);
+        triggerEl.className = `tag-color-trigger ${c.cls}${activeTagColorPicker?.triggerEl === triggerEl ? ' is-open' : ''}`;
+        if (c.style) triggerEl.setAttribute('style', c.style);
+        else triggerEl.removeAttribute('style');
+        triggerEl.dataset.currentColor = c.value;
+      }
+
+      function openTagColorPopover(triggerEl, targetKey, currentColor) {
+        const pop = document.getElementById('tagColorPopover');
+        if (!pop || !triggerEl) return;
+        if (activeTagColorPicker?.triggerEl === triggerEl && !pop.classList.contains('hidden')) {
+          closeTagColorPopover();
           return;
         }
-        if (e.target.dataset?.tagColorSelect) {
-          const prev = e.target.closest('[data-tag-row]')?.querySelector('[data-tag-dot-preview]');
-          if (prev) prev.className = `tag-dot-preview dtag-${e.target.value}`;
+        closeTagColorPopover();
+        const c = tagColorAttrs(currentColor);
+        activeTagColorPicker = { triggerEl, targetKey, currentColor: c.value };
+        triggerEl.classList.add('is-open');
+
+        pop.innerHTML = `
+          <div class="tag-color-pop-title">
+            <span>选择颜色</span>
+            <span class="mono-id" style="font-size:11px;">${esc(c.hex)}</span>
+          </div>
+          <div class="tag-swatch-grid">
+            ${TAG_COLOR_OPTIONS.map(
+              (opt) => `<button
+                type="button"
+                class="tag-swatch-btn dtag-${esc(opt.key)} ${c.value === opt.key ? 'active' : ''}"
+                data-pop-preset-color="${esc(opt.key)}"
+                title="${esc(opt.label)}"
+                aria-label="${esc(opt.label)}"
+              ></button>`
+            ).join('')}
+          </div>
+          <div class="tag-color-custom-row">
+            <input type="color" id="tagColorWheelInput" class="tag-color-wheel" value="${esc(c.hex)}" title="打开自定义选色盘" />
+            <input type="text" id="tagColorHexInput" class="ag-input tag-color-hex-input" maxlength="7" value="${esc(c.hex)}" placeholder="#60a5fa" />
+            <button type="button" class="btn btn-xs btn-primary" id="btnApplyCustomTagColor" style="height:30px;padding:0 10px;">应用</button>
+          </div>
+        `;
+        pop.classList.remove('hidden');
+
+        // Position near trigger without clipping outside viewport
+        const rect = triggerEl.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const margin = 10;
+        let top = rect.bottom + 6;
+        if (top + popRect.height > window.innerHeight - margin) {
+          top = Math.max(margin, rect.top - popRect.height - 6);
+        }
+        let left = rect.left;
+        if (left + popRect.width > window.innerWidth - margin) {
+          left = Math.max(margin, window.innerWidth - popRect.width - margin);
+        }
+        pop.style.top = `${Math.round(top)}px`;
+        pop.style.left = `${Math.round(left)}px`;
+      }
+
+      async function commitTagColorSelection(targetKey, nextColor, triggerEl) {
+        const c = tagColorAttrs(nextColor);
+        if (targetKey === '__NEW__') {
+          state.newTagColor = c.value;
+          applyTriggerVisualColor(triggerEl, c.value);
+          closeTagColorPopover();
+          return;
+        }
+        const row = triggerEl?.closest('[data-tag-row]');
+        const oldName = row?.dataset.tagRow || targetKey;
+        const nextName = row?.querySelector('[data-tag-rename-input]')?.value.trim() || oldName;
+        if (!oldName || !nextName) return;
+        if (row) row.dataset.tagColor = c.value;
+        applyTriggerVisualColor(triggerEl, c.value);
+        closeTagColorPopover();
+        try {
+          const res = await callUiAction('upsert_tag', { oldName, name: nextName, color: c.value });
+          state.tagCatalog = res.tagCatalog || state.tagCatalog;
+          if (Array.isArray(res.tasks)) state.tasks = res.tasks;
+          if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
+          if (Array.isArray(res.templates)) state.templates = res.templates;
+          state.lastTagFilterSig = '';
+          renderBoardOrSettings(true);
+          if (state.composer) renderCreateModal();
+          const presetLabel = TAG_COLOR_OPTIONS.find((x) => x.key === c.value)?.label;
+          showToast(`已更新标签「${nextName}」颜色${presetLabel ? `（${presetLabel}）` : `（${c.hex}）`}`);
+        } catch (err) {
+          renderCatalogModal();
+          showToast(err.message);
+        }
+      }
+
+      document.addEventListener('mousedown', (e) => {
+        if (!activeTagColorPicker) return;
+        if (e.target.closest('#tagColorPopover') || e.target.closest('[data-open-tag-color-picker]')) return;
+        closeTagColorPopover();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && activeTagColorPicker) {
+          e.stopPropagation();
+          closeTagColorPopover();
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('input', (e) => {
+        if (!activeTagColorPicker) return;
+        if (e.target.id === 'tagColorWheelInput') {
+          const hex = e.target.value.toLowerCase();
+          const hexInp = document.getElementById('tagColorHexInput');
+          if (hexInp) hexInp.value = hex;
+          applyTriggerVisualColor(activeTagColorPicker.triggerEl, hex);
+        } else if (e.target.id === 'tagColorHexInput') {
+          const raw = e.target.value.trim().toLowerCase();
+          if (/^#[0-9a-f]{6}$/.test(raw)) {
+            const wheel = document.getElementById('tagColorWheelInput');
+            if (wheel) wheel.value = raw;
+            applyTriggerVisualColor(activeTagColorPicker.triggerEl, raw);
+          }
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.id === 'tagColorHexInput') {
+          e.preventDefault();
+          document.getElementById('btnApplyCustomTagColor')?.click();
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('click', async (e) => {
+        if (!activeTagColorPicker) return;
+        const presetBtn = e.target.closest('[data-pop-preset-color]');
+        if (presetBtn) {
+          const { targetKey, triggerEl } = activeTagColorPicker;
+          await commitTagColorSelection(targetKey, presetBtn.dataset.popPresetColor, triggerEl);
+          return;
+        }
+        if (e.target.closest('#btnApplyCustomTagColor')) {
+          const hexInp = document.getElementById('tagColorHexInput');
+          const wheel = document.getElementById('tagColorWheelInput');
+          const raw = (hexInp?.value || wheel?.value || '').trim().toLowerCase();
+          if (!/^#[0-9a-f]{6}$/.test(raw)) {
+            return showToast('请输入有效的 6 位十六进制颜色，例如 #60a5fa');
+          }
+          const { targetKey, triggerEl } = activeTagColorPicker;
+          await commitTagColorSelection(targetKey, raw, triggerEl);
+        }
+      });
+
+      /* Catalog Studio Modal Events (Templates + Tags) */
+      document.getElementById('catalogBackdrop')?.addEventListener('input', (e) => {
+        if (e.target.dataset?.tagRenameInput) {
+          const row = e.target.closest('[data-tag-row]');
+          const origName = e.target.dataset.tagRenameInput;
+          const nextName = e.target.value.trim();
+          const saveBtn = row?.querySelector('[data-tag-save]');
+          if (saveBtn) {
+            saveBtn.classList.toggle('hidden', !nextName || nextName === origName);
+          }
+        }
+      });
+
+      document.getElementById('catalogBackdrop')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.id === 'newTagNameInput') {
+          e.preventDefault();
+          document.querySelector('#catalogModal #btnAddTagDef')?.click();
+          return;
+        }
+        if (e.key === 'Enter' && e.target.dataset?.tagRenameInput) {
+          e.preventDefault();
+          e.target.closest('[data-tag-row]')?.querySelector('[data-tag-save]')?.click();
         }
       });
 
       document.getElementById('catalogBackdrop')?.addEventListener('click', async (e) => {
         if (e.target.id === 'catalogBackdrop' || e.target.closest('#closeCatalogBtn')) {
+          closeTagColorPopover();
           closeCatalogModal();
           return;
         }
         const tabBtn = e.target.closest('button[data-catalog-tab]');
         if (tabBtn) {
+          closeTagColorPopover();
           state.catalogTab = tabBtn.dataset.catalogTab;
           renderCatalogModal();
+          return;
+        }
+        const colorTrigger = e.target.closest('[data-open-tag-color-picker]');
+        if (colorTrigger) {
+          e.stopPropagation();
+          openTagColorPopover(
+            colorTrigger,
+            colorTrigger.dataset.openTagColorPicker,
+            colorTrigger.dataset.currentColor || 'slate'
+          );
           return;
         }
         if (e.target.id === 'btnNewCustomTpl') {
@@ -2556,10 +2745,11 @@
           return;
         }
         if (e.target.id === 'btnAddTagDef') {
+          closeTagColorPopover();
           const nameInp = document.querySelector('#catalogModal #newTagNameInput');
-          const colorSel = document.querySelector('#catalogModal #newTagColorSelect');
+          const trigger = document.querySelector('#catalogModal #newTagColorTrigger');
           const name = nameInp?.value.trim() || '';
-          const color = colorSel?.value || 'slate';
+          const color = trigger?.dataset.currentColor || state.newTagColor || 'blue';
           if (!name) return showToast('请输入新标签名称');
           try {
             const res = await callUiAction('upsert_tag', { name, color });
@@ -2568,6 +2758,7 @@
             if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
             state.lastTagFilterSig = '';
             renderCatalogModal();
+            renderBoardOrSettings(true);
             if (state.composer) renderCreateModal();
             showToast(`已添加标签「${name}」`);
           } catch (err) {
@@ -2593,7 +2784,7 @@
           const oldName = saveTagBtn.dataset.tagSave;
           const row = saveTagBtn.closest('[data-tag-row]');
           const nextName = row?.querySelector('[data-tag-rename-input]')?.value.trim() || '';
-          const nextColor = row?.querySelector('[data-tag-color-select]')?.value || 'slate';
+          const nextColor = row?.dataset.tagColor || 'slate';
           if (!nextName) return showToast('标签名称不能为空');
           try {
             const res = await callUiAction('upsert_tag', { oldName, name: nextName, color: nextColor });
@@ -2606,8 +2797,9 @@
             }
             state.lastTagFilterSig = '';
             renderCatalogModal();
+            renderBoardOrSettings(true);
             if (state.composer) renderCreateModal();
-            showToast(oldName === nextName ? `已更新标签「${nextName}」配色` : `已将标签「${oldName}」改名为「${nextName}」并同步所有任务`);
+            showToast(oldName === nextName ? `已保存标签「${nextName}」` : `已将标签「${oldName}」改名为「${nextName}」并同步所有任务`);
           } catch (err) {
             showToast(err.message);
           }

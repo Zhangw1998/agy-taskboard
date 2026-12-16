@@ -964,39 +964,237 @@
       margin-top: 8px;
     }
 
-    .tag-mgr-list {
+    .tag-mgr-create {
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      background: var(--ag-bg-secondary);
+      border: 1px solid var(--ag-border-primary);
+      border-radius: 10px;
+    }
+
+    .tag-mgr-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
     }
 
     .tag-mgr-row {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 10px 14px;
-      background: var(--ag-bg-secondary);
+      gap: 8px;
+      padding: 8px 11px;
+      background: var(--tb-section-card-bg);
       border: 1px solid var(--ag-border-primary);
-      border-radius: 10px;
-      flex-wrap: wrap;
+      border-radius: 9px;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
 
-    .tag-mgr-row .ag-input,
+    .tag-mgr-row:hover {
+      border-color: var(--ag-border-strong);
+      box-shadow: var(--ag-shadow-card);
+    }
+
+    .tag-color-trigger {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--tb-tag-dot, var(--ag-text-secondary)) 40%, var(--ag-border-primary));
+      background: color-mix(in srgb, var(--tb-tag-dot, var(--ag-text-secondary)) 12%, var(--ag-bg-secondary));
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .tag-color-trigger:hover {
+      transform: scale(1.06);
+      border-color: var(--tb-tag-dot, var(--ag-border-strong));
+    }
+
+    .tag-color-trigger.is-open {
+      border-color: var(--tb-tag-dot, var(--ag-accent));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--tb-tag-dot, var(--ag-accent)) 28%, transparent);
+    }
+
+    .tag-color-trigger .dtag-dot {
+      width: 10px !important;
+      height: 10px !important;
+    }
+
+    .tag-mgr-name-input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 8px !important;
+      font-size: 13px;
+      font-weight: 520;
+      border-color: transparent !important;
+      background: transparent !important;
+    }
+
+    .tag-mgr-name-input:hover {
+      background: var(--ag-bg-hover) !important;
+    }
+
+    .tag-mgr-name-input:focus {
+      border-color: var(--ag-border-focus) !important;
+      background: var(--ag-bg-editor) !important;
+    }
+
+    .tag-mgr-count {
+      font-size: 11.5px;
+      color: var(--ag-text-tertiary);
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding: 0 2px;
+    }
+
+    .tag-mgr-save-btn {
+      height: 24px;
+      padding: 0 8px;
+      flex-shrink: 0;
+    }
+
+    .tag-mgr-del-btn {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ag-text-tertiary);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .tag-mgr-del-btn:hover {
+      border-color: color-mix(in srgb, var(--ag-danger-fg) 35%, transparent);
+      background: var(--ag-danger-bg);
+      color: var(--ag-danger-fg);
+    }
+
+    /* Floating Color Picker Popover (Presets + Custom Color Wheel) */
+    .tag-color-popover {
+      position: fixed;
+      z-index: 145;
+      width: 224px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--ag-border-strong);
+      background: var(--ag-bg-primary);
+      box-shadow: var(--ag-shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .tag-color-pop-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ag-text-tertiary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tag-swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+    }
+
+    .tag-swatch-btn {
+      position: relative;
+      height: 28px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1.5px solid var(--ag-border-secondary);
+      background: var(--ag-bg-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+    }
+
+    .tag-swatch-btn::before {
+      content: '';
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--tb-tag-dot, #94a3b8);
+      display: block;
+    }
+
+    .tag-swatch-btn:hover {
+      transform: scale(1.06);
+      border-color: var(--ag-border-strong);
+    }
+
+    .tag-swatch-btn.active {
+      border-color: var(--tb-tag-dot, var(--ag-accent));
+      background: color-mix(in srgb, var(--tb-tag-dot, var(--ag-accent)) 16%, var(--ag-bg-primary));
+      box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tb-tag-dot, var(--ag-accent)) 30%, transparent);
+    }
+
+    .tag-color-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding-top: 9px;
+      border-top: 1px solid var(--ag-border-secondary);
+    }
+
+    .tag-color-wheel {
+      width: 30px;
+      height: 30px;
+      padding: 2px;
+      border-radius: 7px;
+      border: 1px solid var(--ag-border-primary);
+      background: var(--tb-control-bg);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .tag-color-wheel::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+
+    .tag-color-wheel::-webkit-color-swatch {
+      border: none;
+      border-radius: 4px;
+    }
+
+    .tag-color-hex-input {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      padding: 0 8px !important;
+      font-family: var(--ag-font-mono);
+      font-size: 12px;
+      text-transform: lowercase;
+    }
+
     #newTagNameInput {
       padding: 0 10px;
     }
 
-    .tag-mgr-preview {
-      min-width: 96px;
-      display: flex;
-      align-items: center;
-    }
-
-    .tag-mgr-count {
-      font-size: 12px;
-      color: var(--ag-text-tertiary);
-      min-width: 62px;
-      text-align: right;
+    @media (max-width: 680px) {
+      .tag-mgr-list {
+        grid-template-columns: 1fr;
+      }
     }
 
     /* Visual UI Verification Artifacts Gallery & Lightbox */
@@ -8020,56 +8218,196 @@ html[data-theme="dark"] .btn-writeback-cta {
   color: var(--ag-danger-fg);
 }
 
-/* Settings -> External Connectors Cards */
-.conn-plugin-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-  gap: 10px;
-}
-
-.conn-plugin-card {
-  padding: 13px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--ag-border-primary);
-  background: var(--tb-section-card-bg);
+/* Settings -> External Connectors (Native Flat Group List, Zero Double Borders) */
+.conn-page {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  transition: border-color 0.14s, box-shadow 0.14s;
+  gap: 18px;
 }
 
-.conn-plugin-card:hover {
-  border-color: var(--ag-border-strong);
-  box-shadow: var(--ag-shadow-card-hover);
-}
-
-.conn-plugin-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 700;
-  background: var(--ag-accent-subtle);
-  color: var(--ag-accent);
-  flex-shrink: 0;
-}
-
-.conn-instance-row {
+.conn-group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--ag-border-primary);
-  background: var(--tb-section-card-bg);
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--tb-section-head-bg);
+  border-bottom: 1px solid var(--ag-border-secondary);
+  flex-wrap: wrap;
 }
 
-.conn-instance-row:hover {
+.conn-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ag-text-primary);
+}
+
+.conn-group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ag-bg-tertiary);
+  color: var(--ag-text-secondary);
+}
+
+.conn-dir-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 420px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ag-border-primary);
+  background: var(--ag-bg-primary);
+  color: var(--ag-text-secondary);
+  font-family: var(--ag-font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s;
+}
+
+.conn-dir-chip:hover {
   border-color: var(--ag-border-strong);
+  color: var(--ag-text-primary);
+}
+
+.conn-dir-chip-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.conn-empty-row {
+  padding: 20px 18px;
+  font-size: 13px;
+  color: var(--ag-text-tertiary);
+  line-height: 1.55;
+}
+
+.conn-instance-row,
+.conn-plugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ag-border-secondary);
+  transition: background-color 0.12s ease;
+}
+
+.conn-instance-row:last-child,
+.conn-plugin-row:last-child {
+  border-bottom: none;
+}
+
+.conn-instance-row:hover,
+.conn-plugin-row:hover {
+  background: var(--ag-bg-hover);
+}
+
+.conn-instance-main,
+.conn-plugin-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.conn-plugin-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--ag-accent-subtle);
+  color: var(--ag-accent);
+  border: 1px solid color-mix(in srgb, var(--ag-accent) 26%, transparent);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.conn-mapping-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--ag-text-secondary);
+}
+
+.conn-mapping-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--ag-bg-secondary);
+  border: 1px solid var(--ag-border-secondary);
+  font-size: 11.5px;
+  color: var(--ag-text-primary);
+}
+
+.conn-stats-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--ag-text-tertiary);
+}
+
+.conn-stats-line strong {
+  color: var(--ag-text-secondary);
+  font-weight: 600;
+}
+
+.conn-stats-line .is-wb strong {
+  color: var(--ag-success-fg);
+}
+
+.conn-cap-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+
+.conn-cap-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6.5px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--ag-text-tertiary);
+  background: var(--ag-bg-secondary);
+  border: 1px solid var(--ag-border-secondary);
+}
+
+.conn-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .conn-health-dot {
@@ -8077,16 +8415,173 @@ html[data-theme="dark"] .btn-writeback-cta {
   height: 8px;
   border-radius: 50%;
   background: var(--ag-success-fg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-success-fg) 18%, transparent);
   flex-shrink: 0;
+  margin-top: 7px;
 }
 
 .conn-health-dot.is-disabled {
   background: var(--ag-text-tertiary);
+  box-shadow: none;
   opacity: 0.45;
 }
 
 .conn-health-dot.is-error {
   background: var(--ag-danger-fg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-danger-fg) 20%, transparent);
+}
+
+/* Settings -> Dispatch & Acceptance + Project Rules Polish */
+.proj-override-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  padding: 16px 18px;
+}
+
+.proj-override-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.proj-override-field label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ag-text-secondary);
+}
+
+.proj-override-field .ag-select {
+  width: 100%;
+  height: 33px;
+  font-size: 12.5px;
+  background-color: var(--tb-control-bg);
+}
+
+.proj-override-field.is-customized .ag-select {
+  border-color: color-mix(in srgb, var(--ag-accent) 55%, var(--ag-border-primary));
+}
+
+.proj-override-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ag-accent);
+  flex-shrink: 0;
+}
+
+.proj-override-hint {
+  font-size: 11.5px;
+  color: var(--ag-text-tertiary);
+  line-height: 1.4;
+}
+
+.proj-gate-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.proj-gate-item {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ag-border-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proj-gate-item:last-child {
+  border-bottom: none;
+}
+
+.proj-gate-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 84px auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.proj-gate-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.proj-gate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.proj-gate-field span {
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--ag-text-tertiary);
+}
+
+.proj-gate-field .ag-input {
+  width: 100%;
+  height: 31px;
+  font-size: 12.5px;
+}
+
+.proj-strict-details {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--ag-border-secondary);
+  transition: opacity 0.14s ease;
+}
+
+.proj-strict-details.is-dimmed {
+  opacity: 0.52;
+}
+
+.proj-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-top: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border-primary);
+  background: color-mix(in srgb, var(--ag-bg-primary) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--ag-shadow-card);
+}
+
+.runtime-health-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ag-text-secondary);
+}
+
+.runtime-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .proj-override-grid,
+  .proj-gate-top,
+  .proj-gate-bottom {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Mobile / Narrow Sidebar Master-Detail Navigation Bar */
@@ -8331,7 +8826,7 @@ html[data-theme="dark"] .btn-writeback-cta {
         <nav class="settings-nav" id="settingsNav">
           <button type="button" data-tab="general" class="active"><span>通用与外观</span></button>
           <button type="button" data-tab="execution"><span>AI 与分支</span></button>
-          <button type="button" data-tab="automation"><span>自动化护栏</span></button>
+          <button type="button" data-tab="automation"><span>派发与验收</span></button>
           <button type="button" data-tab="project">
             <span>项目规则</span>
             <span id="settingsNavProjectBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
@@ -8358,6 +8853,7 @@ html[data-theme="dark"] .btn-writeback-cta {
   <div id="catalogBackdrop" class="backdrop hidden">
     <div class="catalog-modal" id="catalogModal"></div>
   </div>
+  <div id="tagColorPopover" class="tag-color-popover hidden" role="dialog" aria-label="选择标签颜色"></div>
 
   <!-- Centered Detail Modal -->
   <div id="detailBackdrop" class="backdrop hidden">
@@ -9633,6 +10129,26 @@ html[data-theme="dark"] .btn-writeback-cta {
         return `<span class="status-pill status-pill-${esc(statusKey)}"><span class="status-dot ${dotClass}"></span><span>${esc(label)}</span></span>`;
       }
 
+      const TAG_PRESET_HEX = {
+        purple: '#a78bfa',
+        emerald: '#34d399',
+        cyan: '#22d3ee',
+        amber: '#fbbf24',
+        blue: '#60a5fa',
+        indigo: '#818cf8',
+        rose: '#fb7185',
+        slate: '#94a3b8',
+      };
+
+      function tagColorAttrs(rawColor) {
+        const clean = String(rawColor || '').trim().toLowerCase();
+        if (/^#[0-9a-f]{6}$/.test(clean)) {
+          return { cls: 'dtag-custom', style: `--tb-tag-dot:${clean};`, hex: clean, value: clean };
+        }
+        const key = clean in TAG_PRESET_HEX ? clean : 'slate';
+        return { cls: `dtag-${key}`, style: '', hex: TAG_PRESET_HEX[key], value: key };
+      }
+
       function getTagColorKey(tagName) {
         const clean = String(tagName || '').trim().toLowerCase();
         if (!clean) return 'slate';
@@ -9649,8 +10165,8 @@ html[data-theme="dark"] .btn-writeback-cta {
         const extra = list.length - shown.length;
         const html = shown
           .map((tag) => {
-            const color = getTagColorKey(tag);
-            return `<span class="dtag dtag-${esc(color)}" title="领域标签：${esc(tag)}"><span class="dtag-dot"></span><span>${esc(tag)}</span></span>`;
+            const c = tagColorAttrs(getTagColorKey(tag));
+            return `<span class="dtag ${c.cls}" ${c.style ? `style="${c.style}"` : ''} title="领域标签：${esc(tag)}"><span class="dtag-dot"></span><span>${esc(tag)}</span></span>`;
           })
           .join('');
         if (extra > 0) {
@@ -9671,7 +10187,8 @@ html[data-theme="dark"] .btn-writeback-cta {
             ${allOptions
               .map((item) => {
                 const isActive = selectedKeys.has(item.name.toLowerCase());
-                return `<button type="button" class="dtag dtag-${esc(item.color)} tag-picker-pill ${isActive ? 'active' : ''}" data-tag-toggle-scope="${esc(scope)}" data-tag-name="${esc(item.name)}" title="${isActive ? '点击取消该标签' : '点击选中该标签'}"><span class="dtag-dot"></span><span>${esc(item.name)}</span></button>`;
+                const c = tagColorAttrs(item.color);
+                return `<button type="button" class="dtag ${c.cls} tag-picker-pill ${isActive ? 'active' : ''}" ${c.style ? `style="${c.style}"` : ''} data-tag-toggle-scope="${esc(scope)}" data-tag-name="${esc(item.name)}" title="${isActive ? '点击取消该标签' : '点击选中该标签'}"><span class="dtag-dot"></span><span>${esc(item.name)}</span></button>`;
               })
               .join('')}
           </div>
@@ -11568,9 +12085,10 @@ html[data-theme="dark"] .btn-writeback-cta {
                               .map((tg) => {
                                 const pct = tg.total > 0 ? Math.round((tg.done / tg.total) * 100) : 0;
                                 const color = typeof getTagColorKey === 'function' ? getTagColorKey(tg.name) : 'slate';
+                                const tc = tagColorAttrs(color);
                                 return `
                                   <div class="ov-tag-row" data-ov-filter-tag="${esc(tg.name)}">
-                                    <span class="dtag dtag-${esc(color)}" style="min-width:78px;justify-content:center;"><span class="dtag-dot"></span><span>${esc(tg.name)}</span></span>
+                                    <span class="dtag ${tc.cls}" style="${tc.style}min-width:78px;justify-content:center;"><span class="dtag-dot"></span><span>${esc(tg.name)}</span></span>
                                     <div class="ov-tag-bar-wrap"><div class="ov-tag-bar-fill" style="width:${pct}%;"></div></div>
                                     <span class="mono-id" style="font-size:12px;color:var(--ag-text-secondary);min-width:54px;text-align:right;">${tg.done}/${tg.total}</span>
                                   </div>
@@ -11780,8 +12298,9 @@ html[data-theme="dark"] .btn-writeback-cta {
           const firstTag = cardTags[0];
           const tagColor = getTagColorKey(firstTag);
           const extraCount = cardTags.length - 1;
+          const tc = tagColorAttrs(tagColor);
           metaParts.push(
-            `<span class="calm-inline-tag dtag-${esc(tagColor)}" title="标签：${esc(cardTags.join(' · '))}"><span class="dtag-dot"></span><span>${esc(firstTag)}</span>${extraCount > 0 ? `<span style="opacity:0.65;font-size:11px;">+${extraCount}</span>` : ''}</span>`
+            `<span class="calm-inline-tag ${tc.cls}" ${tc.style ? `style="${tc.style}"` : ''} title="标签：${esc(cardTags.join(' · '))}"><span class="dtag-dot"></span><span>${esc(firstTag)}</span>${extraCount > 0 ? `<span style="opacity:0.65;font-size:11px;">+${extraCount}</span>` : ''}</span>`
           );
         }
 
@@ -11878,10 +12397,10 @@ html[data-theme="dark"] .btn-writeback-cta {
                     rowTags.length > 0
                       ? `<span style="display:inline-flex;align-items:center;gap:8px;margin-left:10px;vertical-align:middle;">${rowTags
                           .slice(0, 2)
-                          .map(
-                            (tg) =>
-                              `<span class="calm-inline-tag dtag-${esc(getTagColorKey(tg))}"><span class="dtag-dot"></span><span>${esc(tg)}</span></span>`
-                          )
+                          .map((tg) => {
+                            const tc = tagColorAttrs(getTagColorKey(tg));
+                            return `<span class="calm-inline-tag ${tc.cls}" ${tc.style ? `style="${tc.style}"` : ''}><span class="dtag-dot"></span><span>${esc(tg)}</span></span>`;
+                          })
                           .join('')}${rowTags.length > 2 ? `<span style="font-size:11.5px;color:var(--ag-text-tertiary);">+${rowTags.length - 2}</span>` : ''}</span>`
                       : '';
                   return `
@@ -14406,51 +14925,57 @@ html[data-theme="dark"] .btn-writeback-cta {
             usageCounts.set(k, (usageCounts.get(k) || 0) + 1);
           }
         }
-        const colorOptionsHtml = (selectedColor) =>
-          TAG_COLOR_OPTIONS.map(
-            (c) => `<option value="${esc(c.key)}" ${selectedColor === c.key ? 'selected' : ''}>${esc(c.label)}</option>`
-          ).join('');
+        const newColor = state.newTagColor || 'blue';
+        const newC = tagColorAttrs(newColor);
 
         return `
-          <div class="section-header" style="margin-bottom:16px;">
+          <div class="section-header" style="margin-bottom:14px;">
             <div>
               <h2 style="font-size:16px;">预设标签管理</h2>
+              <p style="font-size:12px;color:var(--ag-text-tertiary);margin-top:2px;">点击色点可从预设色板或自定义选色盘换色；修改名称后回车保存。</p>
             </div>
             <button type="button" class="btn btn-outline btn-md" id="btnResetTagCatalog">恢复默认</button>
           </div>
 
-          <div class="setting-group" style="margin-bottom:14px;">
-            <div class="setting-row" style="gap:10px;flex-wrap:wrap;padding:12px 14px;">
-              <span id="newTagDotPreview" class="tag-dot-preview dtag-slate" title="圆点颜色预览"><span class="dtag-dot"></span></span>
-              <input id="newTagNameInput" type="text" class="ag-input" maxlength="16" style="flex:1;min-width:160px;height:34px;padding:0 10px;" placeholder="新标签名称…" />
-              <select id="newTagColorSelect" class="ag-select" style="width:94px;height:34px;">
-                ${colorOptionsHtml('slate')}
-              </select>
-              <button type="button" class="btn btn-primary btn-md" id="btnAddTagDef">+ 添加</button>
-            </div>
+          <div class="tag-mgr-create">
+            <button
+              type="button"
+              id="newTagColorTrigger"
+              class="tag-color-trigger ${newC.cls}"
+              ${newC.style ? `style="${newC.style}"` : ''}
+              data-open-tag-color-picker="__NEW__"
+              data-current-color="${esc(newC.value)}"
+              title="点击选择标签颜色"
+            ><span class="dtag-dot"></span></button>
+            <input id="newTagNameInput" type="text" class="ag-input" maxlength="16" style="flex:1;min-width:140px;height:30px;padding:0 10px;" placeholder="新标签名称…" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnAddTagDef" style="height:30px;padding:0 14px;">+ 添加</button>
           </div>
 
           <div class="tag-mgr-list">
             ${(state.tagCatalog || [])
               .map((item) => {
                 const cnt = usageCounts.get(item.name.toLowerCase()) || 0;
+                const c = tagColorAttrs(item.color);
                 return `
-                  <div class="tag-mgr-row" data-tag-row="${esc(item.name)}">
-                    <span class="tag-dot-preview dtag-${esc(item.color)}" data-tag-dot-preview title="圆点颜色预览"><span class="dtag-dot"></span></span>
+                  <div class="tag-mgr-row" data-tag-row="${esc(item.name)}" data-tag-color="${esc(c.value)}">
+                    <button
+                      type="button"
+                      class="tag-color-trigger ${c.cls}"
+                      ${c.style ? `style="${c.style}"` : ''}
+                      data-open-tag-color-picker="${esc(item.name)}"
+                      data-current-color="${esc(c.value)}"
+                      title="点击更换颜色"
+                    ><span class="dtag-dot"></span></button>
                     <input
                       type="text"
-                      class="ag-input"
+                      class="ag-input tag-mgr-name-input"
                       maxlength="16"
                       value="${esc(item.name)}"
                       data-tag-rename-input="${esc(item.name)}"
-                      style="flex:1;min-width:120px;max-width:220px;height:32px;padding:0 10px;font-size:13px;"
                     />
-                    <select class="ag-select" data-tag-color-select="${esc(item.name)}" style="width:94px;height:32px;font-size:12.5px;">
-                      ${colorOptionsHtml(item.color)}
-                    </select>
-                    <span class="tag-mgr-count">${cnt}</span>
-                    <button type="button" class="btn btn-xs btn-outline" data-tag-save="${esc(item.name)}">保存</button>
-                    <button type="button" class="btn btn-xs btn-danger" data-tag-delete="${esc(item.name)}" data-tag-count="${cnt}">删除</button>
+                    <button type="button" class="btn btn-xs btn-primary tag-mgr-save-btn hidden" data-tag-save="${esc(item.name)}">保存</button>
+                    <span class="tag-mgr-count" title="当前在 ${cnt} 张任务中使用">${cnt}</span>
+                    <button type="button" class="tag-mgr-del-btn" data-tag-delete="${esc(item.name)}" data-tag-count="${cnt}" title="删除标签">✕</button>
                   </div>
                 `;
               })
@@ -14505,7 +15030,7 @@ html[data-theme="dark"] .btn-writeback-cta {
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.25.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.26.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -14675,47 +15200,65 @@ html[data-theme="dark"] .btn-writeback-cta {
         } else if (state.settingsTab === 'automation') {
           const rh = state.runtimeHealth || {};
           const agentApiOk = Boolean(rh.agentApi?.available);
+          const sidecarOk = Boolean(rh.sidecar?.active);
 
           box.innerHTML = `
-            <div class="settings-pane">
-              <div class="section-header"><h2>自动化护栏</h2></div>
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;">
+                <div>
+                  <h2>派发与验收</h2>
+                  <p>控制任务默认在哪个会话执行、如何完成验收，以及日常防误操作保护。</p>
+                </div>
+              </div>
 
               <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>会话派发</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">可被单个项目的「项目规则」单独覆盖</span>
+                </div>
                 <div class="setting-row">
                   <div class="setting-label">
-                    <strong>默认派发会话位置 ${renderOverridePillHtml('defaultDispatchTarget')}</strong>
-                    <span>控制新建与执行任务时的默认会话归属</span>
+                    <strong>默认派发位置 ${renderOverridePillHtml('defaultDispatchTarget')}</strong>
+                    <span>决定新建并执行任务时，默认把消息发往哪里</span>
                   </div>
-                  <select class="ag-select" data-pref-select="defaultDispatchTarget" style="height:34px;min-width:228px;">
+                  <select class="ag-select" data-pref-select="defaultDispatchTarget" style="height:34px;min-width:230px;">
                     <option value="project" ${(p.defaultDispatchTarget || 'project') === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
-                    <option value="dispatcher" ${p.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用 taskboard/dispatcher 后台空间</option>
+                    <option value="dispatcher" ${p.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用后台独立空间 (dispatcher)</option>
                   </select>
                 </div>
-                <div class="setting-row" style="${p.defaultDispatchTarget === 'dispatcher' ? 'opacity:0.62;' : ''}">
+                <div class="setting-row" style="${p.defaultDispatchTarget === 'dispatcher' ? 'opacity:0.58;' : ''}">
                   <div class="setting-label">
-                    <strong>全屏或跨项目无法直接新建项目会话时</strong>
-                    <span>在项目侧边栏打开看板时可直接新建项目会话</span>
+                    <strong>全屏或跨项目无法直接新建会话时</strong>
+                    <span>在对应项目侧边栏打开看板时，可直接在该项目内新开对话</span>
                   </div>
-                  <select class="ag-select" data-pref-select="projectGlobalFallback" style="height:34px;min-width:228px;">
-                    <option value="ask" ${(p.projectGlobalFallback || 'ask') === 'ask' ? 'selected' : ''}>弹窗选择该项目会话或后台空间</option>
+                  <select class="ag-select" data-pref-select="projectGlobalFallback" style="height:34px;min-width:230px;">
+                    <option value="ask" ${(p.projectGlobalFallback || 'ask') === 'ask' ? 'selected' : ''}>弹窗选择该项目已有会话</option>
                     <option value="reuse_recent" ${p.projectGlobalFallback === 'reuse_recent' ? 'selected' : ''}>自动复用该项目最近一次会话</option>
-                    <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动回退到 taskboard/dispatcher</option>
+                    <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动改用后台独立空间</option>
                   </select>
+                </div>
+              </div>
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>验收与防误改保护</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">保障并行开发安全，防止漏测或改错目录</span>
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
                     <strong>验收确认方式 ${renderOverridePillHtml('agentCompletePolicy')}</strong>
+                    <span>控制 AI 完成开发并提交报告后，如何标记任务为已完成</span>
                   </div>
-                  <select class="ag-select" data-pref-select="agentCompletePolicy" style="height:34px;min-width:210px;">
+                  <select class="ag-select" data-pref-select="agentCompletePolicy" style="height:34px;min-width:230px;">
                     <option value="ui_only" ${p.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅在看板手动点完成</option>
                     <option value="chat_confirmed" ${(p.agentCompletePolicy || 'chat_confirmed') === 'chat_confirmed' ? 'selected' : ''}>对话里确认后即可完结</option>
-                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>测试通过后自动完结</option>
+                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>检查通过后自动完结</option>
                   </select>
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
                     <strong>主目录误改保护</strong>
-                    <span>独立分支任务禁止改主目录</span>
+                    <span>开启后，独立分支（Worktree）任务禁止修改主工作区文件</span>
                   </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableWorktreeFence" ${p.enableWorktreeFence ? 'checked' : ''} />
@@ -14723,14 +15266,20 @@ html[data-theme="dark"] .btn-writeback-cta {
                   </label>
                 </div>
                 <div class="setting-row">
-                  <div class="setting-label"><strong>未完成前置任务时禁止提前执行</strong></div>
+                  <div class="setting-label">
+                    <strong>前置依赖拦截</strong>
+                    <span>当任务还有未完成的前置依赖时，阻止提前领取或派发</span>
+                  </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableDependencies" ${p.enableDependencies ? 'checked' : ''} />
                     <span class="slider"></span>
                   </label>
                 </div>
                 <div class="setting-row">
-                  <div class="setting-label"><strong>对话结束前提醒提交报告</strong></div>
+                  <div class="setting-label">
+                    <strong>结束前提醒提交报告</strong>
+                    <span>AI 结束对话时若仍持有进行中任务，提醒先提交执行报告</span>
+                  </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableStopGate" ${p.enableStopGate ? 'checked' : ''} />
                     <span class="slider"></span>
@@ -14740,13 +15289,14 @@ html[data-theme="dark"] .btn-writeback-cta {
 
               <details class="maint-fold">
                 <summary>
-                  <span>更多高级选项</span>
+                  <span>高级选项与后台状态</span>
                   <span>展开</span>
                 </summary>
                 <div class="maint-fold-body">
                   <div class="setting-row">
                     <div class="setting-label">
-                      <strong>提交报告后自动拉起 AI 复审</strong>
+                      <strong>提交报告后自动拉起 AI 独立复审</strong>
+                      <span>由只读审查角色检查改动风险与遗漏</span>
                     </div>
                     <label class="switch">
                       <input type="checkbox" data-pref-toggle="enableAutoCodeReview" ${p.enableAutoCodeReview ? 'checked' : ''} />
@@ -14756,7 +15306,7 @@ html[data-theme="dark"] .btn-writeback-cta {
                   <div class="setting-row">
                     <div class="setting-label">
                       <strong>日常对话自动建卡</strong>
-                      <span>实验项，建议保持关闭</span>
+                      <span>实验功能，建议保持关闭以免产生零碎卡片</span>
                     </div>
                     <label class="switch">
                       <input type="checkbox" data-pref-toggle="autoCaptureSessions" ${p.autoCaptureSessions ? 'checked' : ''} />
@@ -14764,18 +15314,23 @@ html[data-theme="dark"] .btn-writeback-cta {
                     </label>
                   </div>
                   <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;">
-                    <div class="setting-label"><strong>全局 UI 截图验收指令（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong></div>
-                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
+                    <div class="setting-label">
+                      <strong>全局 UI 截图验收指引（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong>
+                      <span>附加给带 UI 标签任务的通用检查提示</span>
+                    </div>
+                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用内置默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
                     <div style="display:flex;justify-content:flex-end;gap:8px;">
                       ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">清空</button>' : ''}
                       <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存</button>
                     </div>
                   </div>
                   <div class="setting-row">
-                    <div class="setting-label">
-                      <span>引擎：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'} · 定时后台 CLI：${agentApiOk ? '已安装' : '未安装（不影响看板操作）'}</span>
+                    <div class="runtime-health-strip">
+                      <span class="runtime-health-pill"><span class="conn-health-dot" style="margin-top:0;"></span>数据库：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'}</span>
+                      <span class="runtime-health-pill"><span class="conn-health-dot ${sidecarOk ? '' : 'is-disabled'}" style="margin-top:0;"></span>后台服务：${sidecarOk ? '运行中' : '未连接'}</span>
+                      <span class="runtime-health-pill"><span class="conn-health-dot ${agentApiOk ? '' : 'is-disabled'}" style="margin-top:0;"></span>agentapi：${agentApiOk ? '已就绪' : '未检测到'}</span>
                     </div>
-                    <button type="button" class="btn btn-outline btn-xs" id="btnRefreshRuntimeHealth">刷新</button>
+                    <button type="button" class="btn btn-outline btn-xs" id="btnRefreshRuntimeHealth">刷新状态</button>
                   </div>
                 </div>
               </details>
@@ -14791,9 +15346,14 @@ html[data-theme="dark"] .btn-writeback-cta {
 
           if (!targetWs || state.projects.length === 0) {
             box.innerHTML = `
-              <div class="settings-pane">
-                <div class="section-header"><h2>项目规则</h2></div>
-                <div class="setting-group"><div class="col-empty" style="padding:36px 20px;">请先在顶部添加项目</div></div>
+              <div class="conn-page">
+                <div class="section-header" style="margin-bottom:0;">
+                  <div>
+                    <h2>项目规则</h2>
+                    <p>为单个项目配置专属目录策略、派发会话与自动检查命令。</p>
+                  </div>
+                </div>
+                <div class="setting-group"><div class="conn-empty-row">请先在顶部项目下拉中添加本地项目目录。</div></div>
               </div>
             `;
             return;
@@ -14810,10 +15370,18 @@ html[data-theme="dark"] .btn-writeback-cta {
             d.defaultConversationId && !targetSessions.some((s) => s.id === d.defaultConversationId);
 
           box.innerHTML = `
-            <div class="settings-pane">
-              <div class="section-header" style="flex-wrap:wrap;gap:12px;">
-                <h2>项目规则</h2>
-                <select id="settingsProjectTargetSelect" class="ag-select" style="height:34px;min-width:170px;">
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h2 style="margin-bottom:0;">项目规则</h2>
+                    <span class="triage-row-tag" style="${info.exists && !info.parseError ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${info.parseError ? '配置解析错误' : info.exists ? '已定制 .taskboard.json' : '跟随全局默认'}
+                    </span>
+                  </div>
+                  <p style="margin-top:4px;">配置保存在所选项目根目录的 <code class="mono-id">.taskboard.json</code>，仅覆盖留空以外的项目设置。</p>
+                </div>
+                <select id="settingsProjectTargetSelect" class="ag-select" style="height:34px;min-width:185px;background-color:var(--tb-control-bg);">
                   ${state.projects
                     .map(
                       (proj) =>
@@ -14823,151 +15391,205 @@ html[data-theme="dark"] .btn-writeback-cta {
                 </select>
               </div>
 
+              ${
+                info.parseError
+                  ? `<div class="conn-test-banner is-err" role="alert">配置解析失败，请先修复该项目的 .taskboard.json 后点击「重新加载」：${esc(info.parseError)}</div>`
+                  : ''
+              }
+
               <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>执行、分支与派发覆盖</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">选择「跟随全局」将继承全局设置，蓝点代表当前项目有专属配置</span>
+                </div>
                 <div class="setting-row">
                   <div class="setting-label">
-                    <strong>AGENTS.md 规范文件</strong>
-                    <span>${info.hasAgentsMd ? `已存在 (${info.agentsMdLines || 0} 行)` : '未创建'}</span>
+                    <strong>AGENTS.md 项目规范</strong>
+                    <span>${info.hasAgentsMd ? `已检测到规范文件（${info.agentsMdLines || 0} 行），开启开关后新建任务自动关联` : '当前项目根目录尚未创建 AGENTS.md'}</span>
                   </div>
                   ${
                     info.hasAgentsMd
-                      ? `<label class="switch" title="新建任务自动关联"><input type="checkbox" data-pref-toggle="autoBindAgentsMd" ${p.autoBindAgentsMd !== false ? 'checked' : ''} /><span class="slider"></span></label>`
-                      : `<button type="button" class="btn btn-outline btn-xs" id="btnSettingsInitAgentsMd">+ 创建模板</button>`
+                      ? `<label class="switch" title="新建任务自动关联 AGENTS.md"><input type="checkbox" data-pref-toggle="autoBindAgentsMd" ${p.autoBindAgentsMd !== false ? 'checked' : ''} /><span class="slider"></span></label>`
+                      : `<button type="button" class="btn btn-outline btn-xs" id="btnSettingsInitAgentsMd">+ 创建规范模板</button>`
                   }
                 </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>目录策略覆盖</strong></div>
-                  <select id="projCfgIsolation" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.defaultIsolation ? 'selected' : ''}>跟随全局</option>
-                    <option value="worktree" ${d.defaultIsolation === 'worktree' ? 'selected' : ''}>独立分支 (Worktree)</option>
-                    <option value="direct" ${d.defaultIsolation === 'direct' ? 'selected' : ''}>原目录直连</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>执行方式覆盖</strong></div>
-                  <select id="projCfgTrack" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.defaultTrack ? 'selected' : ''}>跟随全局</option>
-                    <option value="fast" ${d.defaultTrack === 'fast' ? 'selected' : ''}>直接执行</option>
-                    <option value="slow" ${d.defaultTrack === 'slow' ? 'selected' : ''}>先确认方案</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <strong>派发会话位置覆盖</strong>
-                    <span>控制此项目任务在何处启动执行</span>
+                <div class="proj-override-grid">
+                  <div class="proj-override-field ${d.defaultIsolation ? 'is-customized' : ''}">
+                    <label for="projCfgIsolation"><span>代码目录策略</span>${d.defaultIsolation ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgIsolation" class="ag-select">
+                      <option value="" ${!d.defaultIsolation ? 'selected' : ''}>跟随全局</option>
+                      <option value="worktree" ${d.defaultIsolation === 'worktree' ? 'selected' : ''}>独立分支 (Git Worktree)</option>
+                      <option value="direct" ${d.defaultIsolation === 'direct' ? 'selected' : ''}>原目录直接改（当前分支）</option>
+                    </select>
+                    <span class="proj-override-hint">决定任务与外部工单默认在独立分支还是当前分支修复</span>
                   </div>
-                  <select id="projCfgDispatchTarget" class="ag-select" style="height:34px;min-width:210px;">
-                    <option value="" ${!d.defaultDispatchTarget ? 'selected' : ''}>跟随全局</option>
-                    <option value="project" ${d.defaultDispatchTarget === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
-                    <option value="dispatcher" ${d.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用 taskboard/dispatcher 后台空间</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <strong>项目默认承接会话（可选）</strong>
-                    <span>指定后，默认派发与定时任务可直接投递至该会话</span>
-                  </div>
-                  <select id="projCfgDefaultConv" class="ag-select" style="height:34px;min-width:210px;max-width:260px;">
-                    <option value="" ${!d.defaultConversationId ? 'selected' : ''}>不指定（优先新建或按回退策略）</option>
-                    ${targetSessions
-                      .map(
-                        (s) =>
-                          `<option value="${esc(s.id)}" ${d.defaultConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
-                      )
-                      .join('')}
-                    ${hasCustomDefaultConv ? `<option value="${esc(d.defaultConversationId)}" selected>${esc(d.defaultConversationId)}</option>` : ''}
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>验收方式覆盖</strong></div>
-                  <select id="projCfgPolicy" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.agentCompletePolicy ? 'selected' : ''}>跟随全局</option>
-                    <option value="ui_only" ${d.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅看板手动点完成</option>
-                    <option value="chat_confirmed" ${d.agentCompletePolicy === 'chat_confirmed' ? 'selected' : ''}>对话确认后完结</option>
-                    <option value="auto_on_pass" ${d.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>测试通过自动完结</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>自动合并分支覆盖</strong></div>
-                  <select id="projCfgMerge" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${d.allowAgentMergeWorktree === '' ? 'selected' : ''}>跟随全局</option>
-                    <option value="true" ${d.allowAgentMergeWorktree === 'true' ? 'selected' : ''}>允许自动合并</option>
-                    <option value="false" ${d.allowAgentMergeWorktree === 'false' ? 'selected' : ''}>禁止自动合并</option>
-                  </select>
-                </div>
-              </div>
 
-              <div class="settings-group-block">
-                <div class="settings-group-heading">
-                  <span>自动测试门禁（提交报告时运行）</span>
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-xs btn-outline" data-add-preset-gate="test">+ npm test</button>
-                    <button type="button" class="btn btn-xs btn-outline" id="btnAddProjectGate">+ 自定义</button>
+                  <div class="proj-override-field ${d.defaultTrack ? 'is-customized' : ''}">
+                    <label for="projCfgTrack"><span>默认执行方式</span>${d.defaultTrack ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgTrack" class="ag-select">
+                      <option value="" ${!d.defaultTrack ? 'selected' : ''}>跟随全局</option>
+                      <option value="fast" ${d.defaultTrack === 'fast' ? 'selected' : ''}>直接执行</option>
+                      <option value="slow" ${d.defaultTrack === 'slow' ? 'selected' : ''}>先确认方案再编码</option>
+                    </select>
+                    <span class="proj-override-hint">复杂项目可设为先出方案、人工确认后再改代码</span>
                   </div>
-                </div>
-                <div class="setting-group">
-                  ${
-                    d.qualityGates.length === 0
-                      ? `<div class="col-empty" style="padding:18px;">未配置（可选）</div>`
-                      : `<div class="gate-editor-list">
-                           ${d.qualityGates
-                             .map(
-                               (g, idx) => `
-                             <div class="gate-item-card" data-gate-row-idx="${idx}">
-                               <div class="gate-item-grid">
-                                 <input type="text" class="ag-input" data-gate-field="id" value="${esc(g.id)}" placeholder="ID" style="height:31px;font-family:var(--ag-font-mono);font-size:12px;" />
-                                 <input type="text" class="ag-input" data-gate-field="name" value="${esc(g.name)}" placeholder="名称" style="height:31px;font-size:12.5px;" />
-                                 <input type="number" class="ag-input" data-gate-field="timeoutSec" value="${Number(g.timeoutSec) || 120}" min="5" max="600" style="height:31px;font-size:12px;" title="超时(秒)" />
-                                 <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
-                                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                                     <input type="checkbox" data-gate-field="required" ${g.required !== false ? 'checked' : ''} />
-                                     <span>必过</span>
-                                   </label>
-                                   <button type="button" class="btn btn-xs btn-danger" data-remove-gate-idx="${idx}">✕</button>
-                                 </div>
-                               </div>
-                               <input type="text" class="ag-input" data-gate-field="cwd" aria-label="门禁工作目录" value="${esc(g.cwd || '')}" placeholder="工作目录（相对项目根目录，留空使用根目录）" style="width:100%;margin-top:8px" />
-                               <div class="gate-item-cmd-row">
-                                 <input type="text" class="ag-input" data-gate-field="command" value="${esc(g.command)}" placeholder="执行命令，如 npm test" style="height:32px;font-family:var(--ag-font-mono);font-size:12.5px;" />
-                                 <input type="text" class="ag-input" data-gate-field="whenTags" value="${esc(g.whenTags)}" placeholder="限定标签(可选)" style="height:32px;font-size:12px;" />
-                               </div>
-                             </div>
-                           `
-                             )
-                             .join('')}
-                         </div>`
-                  }
+
+                  <div class="proj-override-field ${d.defaultDispatchTarget ? 'is-customized' : ''}">
+                    <label for="projCfgDispatchTarget"><span>派发会话位置</span>${d.defaultDispatchTarget ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgDispatchTarget" class="ag-select">
+                      <option value="" ${!d.defaultDispatchTarget ? 'selected' : ''}>跟随全局</option>
+                      <option value="project" ${d.defaultDispatchTarget === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
+                      <option value="dispatcher" ${d.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用后台独立空间</option>
+                    </select>
+                    <span class="proj-override-hint">控制该项目任务与定时派发的目标会话空间</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.defaultConversationId ? 'is-customized' : ''}">
+                    <label for="projCfgDefaultConv"><span>默认承接会话（可选）</span>${d.defaultConversationId ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgDefaultConv" class="ag-select">
+                      <option value="" ${!d.defaultConversationId ? 'selected' : ''}>不指定（优先新建或按回退策略）</option>
+                      ${targetSessions
+                        .map(
+                          (s) =>
+                            `<option value="${esc(s.id)}" ${d.defaultConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
+                        )
+                        .join('')}
+                      ${hasCustomDefaultConv ? `<option value="${esc(d.defaultConversationId)}" selected>${esc(d.defaultConversationId)}</option>` : ''}
+                    </select>
+                    <span class="proj-override-hint">指定后，派单与定时任务直接以用户消息投递到此会话</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.agentCompletePolicy ? 'is-customized' : ''}">
+                    <label for="projCfgPolicy"><span>验收确认方式</span>${d.agentCompletePolicy ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgPolicy" class="ag-select">
+                      <option value="" ${!d.agentCompletePolicy ? 'selected' : ''}>跟随全局</option>
+                      <option value="ui_only" ${d.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅看板手动点完成</option>
+                      <option value="chat_confirmed" ${d.agentCompletePolicy === 'chat_confirmed' ? 'selected' : ''}>对话确认后完结</option>
+                      <option value="auto_on_pass" ${d.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>检查通过后自动完结</option>
+                    </select>
+                    <span class="proj-override-hint">控制 AI 是否可在满足条件时自动完结任务</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.allowAgentMergeWorktree !== '' ? 'is-customized' : ''}">
+                    <label for="projCfgMerge"><span>完结时自动合并分支</span>${d.allowAgentMergeWorktree !== '' ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgMerge" class="ag-select">
+                      <option value="" ${d.allowAgentMergeWorktree === '' ? 'selected' : ''}>跟随全局</option>
+                      <option value="true" ${d.allowAgentMergeWorktree === 'true' ? 'selected' : ''}>允许自动合并</option>
+                      <option value="false" ${d.allowAgentMergeWorktree === 'false' ? 'selected' : ''}>禁止自动合并</option>
+                    </select>
+                    <span class="proj-override-hint">仅对独立分支 (Worktree) 任务生效</span>
+                  </div>
                 </div>
               </div>
 
               <div class="setting-group">
-                <div class="setting-row">
-                  <label for="projCfgStrict" class="setting-label"><strong>严格验收</strong>
-                    <span>开启后，人工验收也必须通过指定门禁并提供逐项证据。已进入严格验收的任务继续保留要求。</span>
-                  </label>
-                  <input type="checkbox" id="projCfgStrict" ${d.strict ? 'checked' : ''} />
+                <div class="conn-group-head">
+                  <div class="conn-group-title">
+                    <span>自动检查命令</span>
+                    <span class="conn-group-count">${d.qualityGates.length}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" class="btn btn-xs btn-outline" data-add-preset-gate="test">+ npm test</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btnAddProjectGate">+ 自定义命令</button>
+                  </div>
                 </div>
-                <div class="setting-row">
-                  <label for="projCfgRequired">必需门禁 ID</label>
-                  <input class="ag-input" id="projCfgRequired" style="width:55%" placeholder="多个 ID 用逗号分隔" value="${esc(d.requiredGates)}" />
-                </div>
-                <div class="setting-row">
-                  <label for="projCfgStrictTags">适用标签</label>
-                  <input class="ag-input" id="projCfgStrictTags" style="width:55%" placeholder="留空适用于全部任务" value="${esc(d.strictTags)}" />
-                </div>
-                <div class="setting-row"><div class="setting-label"><span>AI 自主完结需要适用的必需门禁、当前版本和逐项证据。未配置门禁时请人工验收。批准方案始终需要人工同意。</span></div></div>
+                ${
+                  d.qualityGates.length === 0
+                    ? `<div class="conn-empty-row">未配置自动检查命令。添加后，AI 提交执行报告时将自动实跑校验命令并记录通过结果。</div>`
+                    : `<div class="proj-gate-list">
+                         ${d.qualityGates
+                           .map(
+                             (g, idx) => `
+                           <div class="proj-gate-item" data-gate-row-idx="${idx}">
+                             <div class="proj-gate-top">
+                               <label class="proj-gate-field">
+                                 <span>名称</span>
+                                 <input type="text" class="ag-input" data-gate-field="name" value="${esc(g.name)}" placeholder="例如：单元测试" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>标识 ID</span>
+                                 <input type="text" class="ag-input" data-gate-field="id" value="${esc(g.id)}" placeholder="unit-test" style="font-family:var(--ag-font-mono);font-size:12px;" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>超时(秒)</span>
+                                 <input type="number" class="ag-input" data-gate-field="timeoutSec" value="${Number(g.timeoutSec) || 120}" min="5" max="600" />
+                               </label>
+                               <div style="display:flex;align-items:center;gap:10px;height:31px;justify-content:flex-end;">
+                                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ag-text-secondary);cursor:pointer;white-space:nowrap;">
+                                   <input type="checkbox" data-gate-field="required" ${g.required !== false ? 'checked' : ''} />
+                                   <span>必过</span>
+                                 </label>
+                                 <button type="button" class="tag-mgr-del-btn" data-remove-gate-idx="${idx}" title="移除此检查项">✕</button>
+                               </div>
+                             </div>
+                             <div class="proj-gate-bottom">
+                               <label class="proj-gate-field">
+                                 <span>执行命令</span>
+                                 <input type="text" class="ag-input" data-gate-field="command" value="${esc(g.command)}" placeholder="例如：npm test" style="font-family:var(--ag-font-mono);font-size:12px;" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>工作目录（可选）</span>
+                                 <input type="text" class="ag-input" data-gate-field="cwd" aria-label="检查工作目录" value="${esc(g.cwd || '')}" placeholder="相对项目根目录，留空为根目录" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>限定标签（可选）</span>
+                                 <input type="text" class="ag-input" data-gate-field="whenTags" value="${esc(g.whenTags)}" placeholder="逗号分隔，留空全匹配" />
+                               </label>
+                             </div>
+                           </div>
+                         `
+                           )
+                           .join('')}
+                       </div>`
+                }
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:2px;">
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>严格验收要求</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">开启后，人工与 AI 验收都必须提供逐项检查证据</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>启用严格验收</strong>
+                    <span>要求任务验收前必须通过指定的必过检查，并对每条验收清单提供对应证据</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="projCfgStrict" ${d.strict ? 'checked' : ''} />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="proj-strict-details ${d.strict ? '' : 'is-dimmed'}" id="projStrictDetailsWrap">
+                  <div class="proj-override-grid" style="padding:0;">
+                    <div class="proj-override-field">
+                      <label for="projCfgRequired">必需检查 ID</label>
+                      <input class="ag-input" id="projCfgRequired" style="height:32px;font-family:var(--ag-font-mono);font-size:12px;" placeholder="多个 ID 用逗号分隔，如 unit-test, lint" value="${esc(d.requiredGates)}" />
+                      <span class="proj-override-hint">需对应上方「自动检查命令」中的标识 ID</span>
+                    </div>
+                    <div class="proj-override-field">
+                      <label for="projCfgStrictTags">仅对指定标签生效（可选）</label>
+                      <input class="ag-input" id="projCfgStrictTags" style="height:32px;font-size:12.5px;" placeholder="留空表示对项目全部任务生效" value="${esc(d.strictTags)}" />
+                      <span class="proj-override-hint">多个标签用逗号分隔</span>
+                    </div>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);line-height:1.5;">
+                    说明：AI 自主完结同样需要通过必需检查、验证最新代码版本并提供逐项证据；批准方案始终需要人工同意。
+                  </div>
+                </div>
+              </div>
+
+              <div class="proj-sticky-bar">
                 <div>
                   ${
-                    info.parseError ? `<div role="alert">配置解析失败，请修复文件后重新加载。${esc(info.parseError)}</div>` :
                     info.exists
-                      ? `<button type="button" class="btn btn-outline btn-md" id="btnResetProjectConfig">恢复跟随全局</button>`
-                      : ''
+                      ? `<button type="button" class="btn btn-outline btn-sm" id="btnResetProjectConfig">恢复跟随全局</button>`
+                      : `<span style="font-size:12px;color:var(--ag-text-tertiary);">尚未生成项目专属 .taskboard.json</span>`
                   }
                 </div>
-                <button type="button" class="btn btn-outline btn-md" id="btnReloadProjectConfig">重新加载</button>
-                <button type="button" class="btn btn-primary btn-md" id="btnSaveProjectConfig" ${info.parseError ? 'disabled' : ''}>保存项目规则</button>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnReloadProjectConfig">重新加载</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveProjectConfig" ${info.parseError ? 'disabled' : ''}>保存项目规则</button>
+                </div>
               </div>
             </div>
           `;
@@ -15133,7 +15755,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.25.0' },
+              appInfo: { name: 'Taskboard', version: '0.26.0' },
               appCapabilities: {},
             },
             2500
@@ -16252,6 +16874,11 @@ html[data-theme="dark"] .btn-writeback-cta {
       });
 
       document.getElementById('settingsContent').addEventListener('change', async (e) => {
+        if (e.target.id === 'projCfgStrict') {
+          const wrap = document.getElementById('projStrictDetailsWrap');
+          if (wrap) wrap.classList.toggle('is-dimmed', !e.target.checked);
+          return;
+        }
         const selKey = e.target.dataset?.prefSelect;
         if (selKey) {
           const val = e.target.value;
@@ -17438,28 +18065,212 @@ html[data-theme="dark"] .btn-writeback-cta {
         }
       });
 
-      /* Catalog Studio Modal Events (Templates + Tags) */
-      document.getElementById('catalogBackdrop')?.addEventListener('change', (e) => {
-        if (e.target.id === 'newTagColorSelect') {
-          const prev = document.querySelector('#catalogModal #newTagDotPreview');
-          if (prev) prev.className = `tag-dot-preview dtag-${e.target.value}`;
+      /* Floating Tag Color Picker Popover (Presets + Custom Color Wheel) */
+      let activeTagColorPicker = null;
+
+      function closeTagColorPopover() {
+        const pop = document.getElementById('tagColorPopover');
+        if (pop) pop.classList.add('hidden');
+        document.querySelectorAll('.tag-color-trigger.is-open').forEach((el) => el.classList.remove('is-open'));
+        activeTagColorPicker = null;
+      }
+
+      function applyTriggerVisualColor(triggerEl, colorValue) {
+        if (!triggerEl) return;
+        const c = tagColorAttrs(colorValue);
+        triggerEl.className = `tag-color-trigger ${c.cls}${activeTagColorPicker?.triggerEl === triggerEl ? ' is-open' : ''}`;
+        if (c.style) triggerEl.setAttribute('style', c.style);
+        else triggerEl.removeAttribute('style');
+        triggerEl.dataset.currentColor = c.value;
+      }
+
+      function openTagColorPopover(triggerEl, targetKey, currentColor) {
+        const pop = document.getElementById('tagColorPopover');
+        if (!pop || !triggerEl) return;
+        if (activeTagColorPicker?.triggerEl === triggerEl && !pop.classList.contains('hidden')) {
+          closeTagColorPopover();
           return;
         }
-        if (e.target.dataset?.tagColorSelect) {
-          const prev = e.target.closest('[data-tag-row]')?.querySelector('[data-tag-dot-preview]');
-          if (prev) prev.className = `tag-dot-preview dtag-${e.target.value}`;
+        closeTagColorPopover();
+        const c = tagColorAttrs(currentColor);
+        activeTagColorPicker = { triggerEl, targetKey, currentColor: c.value };
+        triggerEl.classList.add('is-open');
+
+        pop.innerHTML = `
+          <div class="tag-color-pop-title">
+            <span>选择颜色</span>
+            <span class="mono-id" style="font-size:11px;">${esc(c.hex)}</span>
+          </div>
+          <div class="tag-swatch-grid">
+            ${TAG_COLOR_OPTIONS.map(
+              (opt) => `<button
+                type="button"
+                class="tag-swatch-btn dtag-${esc(opt.key)} ${c.value === opt.key ? 'active' : ''}"
+                data-pop-preset-color="${esc(opt.key)}"
+                title="${esc(opt.label)}"
+                aria-label="${esc(opt.label)}"
+              ></button>`
+            ).join('')}
+          </div>
+          <div class="tag-color-custom-row">
+            <input type="color" id="tagColorWheelInput" class="tag-color-wheel" value="${esc(c.hex)}" title="打开自定义选色盘" />
+            <input type="text" id="tagColorHexInput" class="ag-input tag-color-hex-input" maxlength="7" value="${esc(c.hex)}" placeholder="#60a5fa" />
+            <button type="button" class="btn btn-xs btn-primary" id="btnApplyCustomTagColor" style="height:30px;padding:0 10px;">应用</button>
+          </div>
+        `;
+        pop.classList.remove('hidden');
+
+        // Position near trigger without clipping outside viewport
+        const rect = triggerEl.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const margin = 10;
+        let top = rect.bottom + 6;
+        if (top + popRect.height > window.innerHeight - margin) {
+          top = Math.max(margin, rect.top - popRect.height - 6);
+        }
+        let left = rect.left;
+        if (left + popRect.width > window.innerWidth - margin) {
+          left = Math.max(margin, window.innerWidth - popRect.width - margin);
+        }
+        pop.style.top = `${Math.round(top)}px`;
+        pop.style.left = `${Math.round(left)}px`;
+      }
+
+      async function commitTagColorSelection(targetKey, nextColor, triggerEl) {
+        const c = tagColorAttrs(nextColor);
+        if (targetKey === '__NEW__') {
+          state.newTagColor = c.value;
+          applyTriggerVisualColor(triggerEl, c.value);
+          closeTagColorPopover();
+          return;
+        }
+        const row = triggerEl?.closest('[data-tag-row]');
+        const oldName = row?.dataset.tagRow || targetKey;
+        const nextName = row?.querySelector('[data-tag-rename-input]')?.value.trim() || oldName;
+        if (!oldName || !nextName) return;
+        if (row) row.dataset.tagColor = c.value;
+        applyTriggerVisualColor(triggerEl, c.value);
+        closeTagColorPopover();
+        try {
+          const res = await callUiAction('upsert_tag', { oldName, name: nextName, color: c.value });
+          state.tagCatalog = res.tagCatalog || state.tagCatalog;
+          if (Array.isArray(res.tasks)) state.tasks = res.tasks;
+          if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
+          if (Array.isArray(res.templates)) state.templates = res.templates;
+          state.lastTagFilterSig = '';
+          renderBoardOrSettings(true);
+          if (state.composer) renderCreateModal();
+          const presetLabel = TAG_COLOR_OPTIONS.find((x) => x.key === c.value)?.label;
+          showToast(`已更新标签「${nextName}」颜色${presetLabel ? `（${presetLabel}）` : `（${c.hex}）`}`);
+        } catch (err) {
+          renderCatalogModal();
+          showToast(err.message);
+        }
+      }
+
+      document.addEventListener('mousedown', (e) => {
+        if (!activeTagColorPicker) return;
+        if (e.target.closest('#tagColorPopover') || e.target.closest('[data-open-tag-color-picker]')) return;
+        closeTagColorPopover();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && activeTagColorPicker) {
+          e.stopPropagation();
+          closeTagColorPopover();
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('input', (e) => {
+        if (!activeTagColorPicker) return;
+        if (e.target.id === 'tagColorWheelInput') {
+          const hex = e.target.value.toLowerCase();
+          const hexInp = document.getElementById('tagColorHexInput');
+          if (hexInp) hexInp.value = hex;
+          applyTriggerVisualColor(activeTagColorPicker.triggerEl, hex);
+        } else if (e.target.id === 'tagColorHexInput') {
+          const raw = e.target.value.trim().toLowerCase();
+          if (/^#[0-9a-f]{6}$/.test(raw)) {
+            const wheel = document.getElementById('tagColorWheelInput');
+            if (wheel) wheel.value = raw;
+            applyTriggerVisualColor(activeTagColorPicker.triggerEl, raw);
+          }
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.id === 'tagColorHexInput') {
+          e.preventDefault();
+          document.getElementById('btnApplyCustomTagColor')?.click();
+        }
+      });
+
+      document.getElementById('tagColorPopover')?.addEventListener('click', async (e) => {
+        if (!activeTagColorPicker) return;
+        const presetBtn = e.target.closest('[data-pop-preset-color]');
+        if (presetBtn) {
+          const { targetKey, triggerEl } = activeTagColorPicker;
+          await commitTagColorSelection(targetKey, presetBtn.dataset.popPresetColor, triggerEl);
+          return;
+        }
+        if (e.target.closest('#btnApplyCustomTagColor')) {
+          const hexInp = document.getElementById('tagColorHexInput');
+          const wheel = document.getElementById('tagColorWheelInput');
+          const raw = (hexInp?.value || wheel?.value || '').trim().toLowerCase();
+          if (!/^#[0-9a-f]{6}$/.test(raw)) {
+            return showToast('请输入有效的 6 位十六进制颜色，例如 #60a5fa');
+          }
+          const { targetKey, triggerEl } = activeTagColorPicker;
+          await commitTagColorSelection(targetKey, raw, triggerEl);
+        }
+      });
+
+      /* Catalog Studio Modal Events (Templates + Tags) */
+      document.getElementById('catalogBackdrop')?.addEventListener('input', (e) => {
+        if (e.target.dataset?.tagRenameInput) {
+          const row = e.target.closest('[data-tag-row]');
+          const origName = e.target.dataset.tagRenameInput;
+          const nextName = e.target.value.trim();
+          const saveBtn = row?.querySelector('[data-tag-save]');
+          if (saveBtn) {
+            saveBtn.classList.toggle('hidden', !nextName || nextName === origName);
+          }
+        }
+      });
+
+      document.getElementById('catalogBackdrop')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.id === 'newTagNameInput') {
+          e.preventDefault();
+          document.querySelector('#catalogModal #btnAddTagDef')?.click();
+          return;
+        }
+        if (e.key === 'Enter' && e.target.dataset?.tagRenameInput) {
+          e.preventDefault();
+          e.target.closest('[data-tag-row]')?.querySelector('[data-tag-save]')?.click();
         }
       });
 
       document.getElementById('catalogBackdrop')?.addEventListener('click', async (e) => {
         if (e.target.id === 'catalogBackdrop' || e.target.closest('#closeCatalogBtn')) {
+          closeTagColorPopover();
           closeCatalogModal();
           return;
         }
         const tabBtn = e.target.closest('button[data-catalog-tab]');
         if (tabBtn) {
+          closeTagColorPopover();
           state.catalogTab = tabBtn.dataset.catalogTab;
           renderCatalogModal();
+          return;
+        }
+        const colorTrigger = e.target.closest('[data-open-tag-color-picker]');
+        if (colorTrigger) {
+          e.stopPropagation();
+          openTagColorPopover(
+            colorTrigger,
+            colorTrigger.dataset.openTagColorPicker,
+            colorTrigger.dataset.currentColor || 'slate'
+          );
           return;
         }
         if (e.target.id === 'btnNewCustomTpl') {
@@ -17536,10 +18347,11 @@ html[data-theme="dark"] .btn-writeback-cta {
           return;
         }
         if (e.target.id === 'btnAddTagDef') {
+          closeTagColorPopover();
           const nameInp = document.querySelector('#catalogModal #newTagNameInput');
-          const colorSel = document.querySelector('#catalogModal #newTagColorSelect');
+          const trigger = document.querySelector('#catalogModal #newTagColorTrigger');
           const name = nameInp?.value.trim() || '';
-          const color = colorSel?.value || 'slate';
+          const color = trigger?.dataset.currentColor || state.newTagColor || 'blue';
           if (!name) return showToast('请输入新标签名称');
           try {
             const res = await callUiAction('upsert_tag', { name, color });
@@ -17548,6 +18360,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             if (res.overviewTasks) state.overviewTasks = res.overviewTasks;
             state.lastTagFilterSig = '';
             renderCatalogModal();
+            renderBoardOrSettings(true);
             if (state.composer) renderCreateModal();
             showToast(`已添加标签「${name}」`);
           } catch (err) {
@@ -17573,7 +18386,7 @@ html[data-theme="dark"] .btn-writeback-cta {
           const oldName = saveTagBtn.dataset.tagSave;
           const row = saveTagBtn.closest('[data-tag-row]');
           const nextName = row?.querySelector('[data-tag-rename-input]')?.value.trim() || '';
-          const nextColor = row?.querySelector('[data-tag-color-select]')?.value || 'slate';
+          const nextColor = row?.dataset.tagColor || 'slate';
           if (!nextName) return showToast('标签名称不能为空');
           try {
             const res = await callUiAction('upsert_tag', { oldName, name: nextName, color: nextColor });
@@ -17586,8 +18399,9 @@ html[data-theme="dark"] .btn-writeback-cta {
             }
             state.lastTagFilterSig = '';
             renderCatalogModal();
+            renderBoardOrSettings(true);
             if (state.composer) renderCreateModal();
-            showToast(oldName === nextName ? `已更新标签「${nextName}」配色` : `已将标签「${oldName}」改名为「${nextName}」并同步所有任务`);
+            showToast(oldName === nextName ? `已保存标签「${nextName}」` : `已将标签「${oldName}」改名为「${nextName}」并同步所有任务`);
           } catch (err) {
             showToast(err.message);
           }
@@ -19330,127 +20144,135 @@ html[data-theme="dark"] .btn-writeback-cta {
       }
 
       /* ---------------------------------------------------------------------
-         Settings -> External Connectors Tab (Clean List + Plugin Gallery)
+         Settings -> External Connectors Tab (Clean Flat Group Layout)
          --------------------------------------------------------------------- */
       function renderConnectorsSettingsPane(box) {
         const plugins = state.triage.plugins || [];
         const pluginErrors = state.triage.pluginErrors || [];
         const connections = state.triage.connections || [];
+        const dirText = state.triage.connectorsDir || '';
 
         box.innerHTML = `
-          <div class="settings-section">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div class="conn-page">
+            <div class="section-header" style="margin-bottom:0;">
               <div>
-                <h2 class="settings-title">外部连接器</h2>
-                <p class="settings-desc">基于本地可插拔插件目录接入任意外部工单平台，主仓零绑定，人工确认后安全回写。</p>
+                <h2>外部连接器</h2>
+                <p>通过本地可插拔连接器接入外部工单源；凭据仅存本机私有库，所有远端回写均经人工确认。</p>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" id="btnReloadConnectorsCatalog">重新扫描</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnReloadConnectorsCatalog">↻ 重新扫描</button>
             </div>
 
             <div class="setting-group">
-              <div class="setting-row">
-                <div class="setting-label">
-                  <strong>本地插件目录</strong>
-                  <span class="mono-id" style="font-size:12px;word-break:break-all;">${esc(state.triage.connectorsDir || '正在加载…')}</span>
+              <div class="conn-group-head">
+                <div class="conn-group-title">
+                  <span>已配置连接</span>
+                  <span class="conn-group-count">${connections.length}</span>
                 </div>
-                <button type="button" class="btn btn-xs btn-outline" id="btnCopyConnectorsDir">复制路径</button>
-              </div>
-              ${
-                pluginErrors.length > 0
-                  ? `<div class="conn-test-banner is-err">${pluginErrors.map((e) => `目录 ${esc(e.dir)} 加载失败：${esc(e.error)}`).join('<br/>')}</div>`
-                  : ''
-              }
-            </div>
-
-            <div class="setting-group">
-              <div class="setting-row" style="padding-bottom:6px;">
-                <div class="setting-label">
-                  <strong>已安装连接器插件 (${plugins.length})</strong>
-                  <span>支持 ESM（热重载）与 CLI 子进程两种插件格式，协议说明见 <code>docs/connectors.md</code>。</span>
-                </div>
-              </div>
-              ${
-                plugins.length === 0
-                  ? `<div style="font-size:12.5px;color:var(--ag-text-tertiary);padding:8px 0;">
-                      暂未检测到外部连接器插件。将插件文件夹放入上方目录并点击「重新扫描」即可生效。
-                    </div>`
-                  : `<div class="conn-plugin-grid">
-                      ${plugins
-                        .map(
-                          (pl) => `
-                            <div class="conn-plugin-card">
-                              <div style="display:flex;align-items:center;gap:10px;">
-                                <span class="conn-plugin-avatar">${esc((pl.name || pl.id).slice(0, 1).toUpperCase())}</span>
-                                <div style="min-width:0;flex:1;">
-                                  <div style="display:flex;align-items:center;gap:6px;">
-                                    <strong style="font-size:13.5px;color:var(--ag-text-primary);">${esc(pl.name)}</strong>
-                                    <span class="triage-row-tag">${esc(pl.type.toUpperCase())} · v${esc(pl.version)}</span>
-                                  </div>
-                                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);margin-top:1px;" class="mono-id">${esc(pl.id)}</div>
-                                </div>
-                              </div>
-                              <div style="font-size:12px;color:var(--ag-text-secondary);line-height:1.5;">${esc(pl.description || '外部工单连接器')}</div>
-                              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:4px;border-top:1px solid var(--ag-border-secondary);">
-                                <span style="font-size:11px;color:var(--ag-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(pl.capabilities.map((c) => CAPABILITY_LABELS[c] || c).join(' · '))}">
-                                  ${esc(pl.capabilities.slice(0, 4).map((c) => CAPABILITY_LABELS[c] || c).join(' · '))}${pl.capabilities.length > 4 ? ` +${pl.capabilities.length - 4}` : ''}
-                                </span>
-                                <button type="button" class="btn btn-xs btn-primary" data-conn-new-plugin="${esc(pl.id)}">+ 添加连接</button>
-                              </div>
-                            </div>
-                          `
-                        )
-                        .join('')}
-                    </div>`
-              }
-            </div>
-
-            <div class="setting-group">
-              <div class="setting-row" style="padding-bottom:6px;">
-                <div class="setting-label">
-                  <strong>已配置连接实例 (${connections.length})</strong>
-                  <span>每个本地项目可绑定多个外部工单源；后台同步由 sidecar 独立执行，不依赖面板打开。</span>
-                </div>
+                <span style="font-size:12px;color:var(--ag-text-tertiary);">每个本地项目可绑定多个外部源，定时同步由后台 sidecar 独立执行</span>
               </div>
               ${
                 connections.length === 0
-                  ? `<div style="font-size:12.5px;color:var(--ag-text-tertiary);padding:8px 0;">暂无已配置连接实例，点击上方插件卡片的「+ 添加连接」开始配置。</div>`
-                  : `<div style="display:flex;flex-direction:column;gap:8px;">
-                      ${connections
-                        .map((c) => {
-                          const healthClass = !c.enabled || !c.pluginInstalled ? 'is-disabled' : c.lastSyncError ? 'is-error' : '';
-                          const projName = state.projects.find((p) => p.path === c.workspacePath)?.name || c.workspacePath;
-                          return `
-                            <div class="conn-instance-row">
-                              <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
-                                <span class="conn-health-dot ${healthClass}" style="margin-top:6px;"></span>
-                                <div style="min-width:0;flex:1;">
-                                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                    <strong style="font-size:13.5px;color:var(--ag-text-primary);">${esc(c.name)}</strong>
-                                    <span class="triage-row-tag">${esc(c.pluginName)}</span>
-                                    ${!c.enabled ? `<span class="triage-row-tag">已停用</span>` : ''}
-                                    ${!c.pluginInstalled ? `<span class="triage-row-tag is-warn">插件缺失</span>` : ''}
-                                  </div>
-                                  <div style="font-size:12px;color:var(--ag-text-secondary);margin-top:4px;">
-                                    ${esc(projName)} <span style="opacity:0.5;">→</span> ${esc(c.remoteProjectName || c.remoteProjectId || '未指定远端项目')}
-                                  </div>
-                                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);margin-top:3px;">
-                                    工单 ${c.counts.total}（待处理 ${c.counts.inbox} · 待回写 ${c.counts.readyWriteback}）·
-                                    ${c.autoSyncMinutes > 0 ? `每 ${c.autoSyncMinutes} 分钟同步` : '手动同步'} ·
-                                    上次同步 ${formatShortTime(c.lastSyncAt)}
-                                    ${c.lastSyncError ? ` · <span style="color:var(--ag-danger-fg);">${esc(c.lastSyncError)}</span>` : ''}
-                                  </div>
+                  ? `<div class="conn-empty-row">
+                      暂无已配置连接实例。${plugins.length > 0 ? '在下方已安装插件中点击「+ 添加连接」即可绑定项目。' : '将连接器插件放入本地插件目录并点击「重新扫描」。'}
+                    </div>`
+                  : connections
+                      .map((c) => {
+                        const healthClass = !c.enabled || !c.pluginInstalled ? 'is-disabled' : c.lastSyncError ? 'is-error' : '';
+                        const projName = state.projects.find((p) => p.path === c.workspacePath)?.name || c.workspacePath;
+                        const wbCount = Number(c.counts?.readyWriteback || 0);
+                        return `
+                          <div class="conn-instance-row">
+                            <div class="conn-instance-main">
+                              <span class="conn-health-dot ${healthClass}" title="${!c.enabled ? '已停用' : c.lastSyncError ? '上次同步异常' : '运行正常'}"></span>
+                              <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                                  <strong style="font-size:14px;font-weight:620;color:var(--ag-text-primary);">${esc(c.name)}</strong>
+                                  <span class="triage-row-tag">${esc(c.pluginName)}</span>
+                                  ${!c.enabled ? `<span class="triage-row-tag">已停用</span>` : ''}
+                                  ${!c.pluginInstalled ? `<span class="triage-row-tag is-warn">插件缺失</span>` : ''}
+                                </div>
+                                <div class="conn-mapping-line">
+                                  <span class="conn-mapping-chip">${esc(projName)}</span>
+                                  <span style="color:var(--ag-text-tertiary);">→</span>
+                                  <span class="conn-mapping-chip">${esc(c.remoteProjectName || c.remoteProjectId || '未指定远端项目')}</span>
+                                </div>
+                                <div class="conn-stats-line">
+                                  <span>总工单 <strong>${c.counts.total}</strong></span>
+                                  <span>待处理 <strong>${c.counts.inbox}</strong></span>
+                                  <span class="${wbCount > 0 ? 'is-wb' : ''}">待回写 <strong>${wbCount}</strong></span>
+                                  <span>·</span>
+                                  <span>${c.autoSyncMinutes > 0 ? `每 ${c.autoSyncMinutes} 分钟自动同步` : '手动同步'}</span>
+                                  <span>·</span>
+                                  <span>上次同步 ${formatShortTime(c.lastSyncAt)}</span>
+                                  ${c.lastSyncError ? `<span style="color:var(--ag-danger-fg);">· 异常：${esc(c.lastSyncError)}</span>` : ''}
                                 </div>
                               </div>
-                              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                                <button type="button" class="btn btn-xs btn-outline" data-conn-sync="${esc(c.id)}">同步</button>
-                                <button type="button" class="btn btn-xs btn-outline" data-conn-edit="${esc(c.id)}">配置</button>
-                                <button type="button" class="btn btn-xs btn-danger" data-conn-delete="${esc(c.id)}">删除</button>
+                            </div>
+                            <div class="conn-row-actions">
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-open-inbox="${esc(c.id)}" data-conn-ws="${esc(c.workspacePath)}" title="跳转到该连接的工单视图">查看工单</button>
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-sync="${esc(c.id)}">同步</button>
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-edit="${esc(c.id)}">配置</button>
+                              <button type="button" class="tag-mgr-del-btn" data-conn-delete="${esc(c.id)}" title="删除连接">✕</button>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+
+            <div class="setting-group">
+              <div class="conn-group-head">
+                <div class="conn-group-title">
+                  <span>已安装插件</span>
+                  <span class="conn-group-count">${plugins.length}</span>
+                </div>
+                ${
+                  dirText
+                    ? `<button type="button" class="conn-dir-chip" id="btnCopyConnectorsDir" title="点击复制本地插件目录：${esc(dirText)}">
+                        <span class="conn-dir-chip-path">${esc(dirText)}</span>
+                        <span style="font-family:var(--ag-font-sans);color:var(--ag-accent);flex-shrink:0;">复制</span>
+                      </button>`
+                    : ''
+                }
+              </div>
+              ${
+                pluginErrors.length > 0
+                  ? `<div style="padding:10px 18px;border-bottom:1px solid var(--ag-border-secondary);">
+                      <div class="conn-test-banner is-err">${pluginErrors.map((e) => `目录 ${esc(e.dir)} 加载失败：${esc(e.error)}`).join('<br/>')}</div>
+                    </div>`
+                  : ''
+              }
+              ${
+                plugins.length === 0
+                  ? `<div class="conn-empty-row">
+                      暂未检测到连接器插件。支持 ESM（热重载）与 CLI 子进程两种格式，将插件目录放入上方本地路径并点击「重新扫描」即可识别（协议见 <code>docs/connectors.md</code>）。
+                    </div>`
+                  : plugins
+                      .map(
+                        (pl) => `
+                          <div class="conn-plugin-row">
+                            <div class="conn-plugin-main">
+                              <span class="conn-plugin-avatar">${esc((pl.name || pl.id).slice(0, 1).toUpperCase())}</span>
+                              <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                  <strong style="font-size:14px;font-weight:620;color:var(--ag-text-primary);">${esc(pl.name)}</strong>
+                                  <span class="triage-row-tag">${esc(pl.type.toUpperCase())} · v${esc(pl.version)}</span>
+                                  <span class="mono-id" style="font-size:11.5px;color:var(--ag-text-tertiary);">${esc(pl.id)}</span>
+                                </div>
+                                <div style="font-size:12.5px;color:var(--ag-text-secondary);line-height:1.5;margin-top:4px;">${esc(pl.description || '外部工单连接器')}</div>
+                                <div class="conn-cap-list">
+                                  ${pl.capabilities.map((c) => `<span class="conn-cap-chip">${esc(CAPABILITY_LABELS[c] || c)}</span>`).join('')}
+                                </div>
                               </div>
                             </div>
-                          `;
-                        })
-                        .join('')}
-                    </div>`
+                            <div class="conn-row-actions">
+                              <button type="button" class="btn btn-primary btn-sm" data-conn-new-plugin="${esc(pl.id)}">+ 添加连接</button>
+                            </div>
+                          </div>
+                        `
+                      )
+                      .join('')
               }
             </div>
           </div>
@@ -20362,6 +21184,17 @@ html[data-theme="dark"] .btn-writeback-cta {
             } catch (err) {
               showToast(err.message || '删除失败');
             }
+            return;
+          }
+          const openInboxBtn = e.target.closest('[data-conn-open-inbox]');
+          if (openInboxBtn) {
+            const connId = openInboxBtn.dataset.connOpenInbox || '';
+            state.view = 'board';
+            state.layout = 'triage';
+            state.triage.connectionFilter = connId;
+            state.triage.loaded = true;
+            renderBoardOrSettings(false);
+            await loadTriageInbox({ silent: false, keepSelection: false });
             return;
           }
           const syncBtn = e.target.closest('[data-conn-sync]');

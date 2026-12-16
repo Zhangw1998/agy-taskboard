@@ -1164,6 +1164,26 @@
         return `<span class="status-pill status-pill-${esc(statusKey)}"><span class="status-dot ${dotClass}"></span><span>${esc(label)}</span></span>`;
       }
 
+      const TAG_PRESET_HEX = {
+        purple: '#a78bfa',
+        emerald: '#34d399',
+        cyan: '#22d3ee',
+        amber: '#fbbf24',
+        blue: '#60a5fa',
+        indigo: '#818cf8',
+        rose: '#fb7185',
+        slate: '#94a3b8',
+      };
+
+      function tagColorAttrs(rawColor) {
+        const clean = String(rawColor || '').trim().toLowerCase();
+        if (/^#[0-9a-f]{6}$/.test(clean)) {
+          return { cls: 'dtag-custom', style: `--tb-tag-dot:${clean};`, hex: clean, value: clean };
+        }
+        const key = clean in TAG_PRESET_HEX ? clean : 'slate';
+        return { cls: `dtag-${key}`, style: '', hex: TAG_PRESET_HEX[key], value: key };
+      }
+
       function getTagColorKey(tagName) {
         const clean = String(tagName || '').trim().toLowerCase();
         if (!clean) return 'slate';
@@ -1180,8 +1200,8 @@
         const extra = list.length - shown.length;
         const html = shown
           .map((tag) => {
-            const color = getTagColorKey(tag);
-            return `<span class="dtag dtag-${esc(color)}" title="领域标签：${esc(tag)}"><span class="dtag-dot"></span><span>${esc(tag)}</span></span>`;
+            const c = tagColorAttrs(getTagColorKey(tag));
+            return `<span class="dtag ${c.cls}" ${c.style ? `style="${c.style}"` : ''} title="领域标签：${esc(tag)}"><span class="dtag-dot"></span><span>${esc(tag)}</span></span>`;
           })
           .join('');
         if (extra > 0) {
@@ -1202,7 +1222,8 @@
             ${allOptions
               .map((item) => {
                 const isActive = selectedKeys.has(item.name.toLowerCase());
-                return `<button type="button" class="dtag dtag-${esc(item.color)} tag-picker-pill ${isActive ? 'active' : ''}" data-tag-toggle-scope="${esc(scope)}" data-tag-name="${esc(item.name)}" title="${isActive ? '点击取消该标签' : '点击选中该标签'}"><span class="dtag-dot"></span><span>${esc(item.name)}</span></button>`;
+                const c = tagColorAttrs(item.color);
+                return `<button type="button" class="dtag ${c.cls} tag-picker-pill ${isActive ? 'active' : ''}" ${c.style ? `style="${c.style}"` : ''} data-tag-toggle-scope="${esc(scope)}" data-tag-name="${esc(item.name)}" title="${isActive ? '点击取消该标签' : '点击选中该标签'}"><span class="dtag-dot"></span><span>${esc(item.name)}</span></button>`;
               })
               .join('')}
           </div>

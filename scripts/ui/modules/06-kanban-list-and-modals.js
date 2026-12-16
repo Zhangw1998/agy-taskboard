@@ -163,8 +163,9 @@
           const firstTag = cardTags[0];
           const tagColor = getTagColorKey(firstTag);
           const extraCount = cardTags.length - 1;
+          const tc = tagColorAttrs(tagColor);
           metaParts.push(
-            `<span class="calm-inline-tag dtag-${esc(tagColor)}" title="标签：${esc(cardTags.join(' · '))}"><span class="dtag-dot"></span><span>${esc(firstTag)}</span>${extraCount > 0 ? `<span style="opacity:0.65;font-size:11px;">+${extraCount}</span>` : ''}</span>`
+            `<span class="calm-inline-tag ${tc.cls}" ${tc.style ? `style="${tc.style}"` : ''} title="标签：${esc(cardTags.join(' · '))}"><span class="dtag-dot"></span><span>${esc(firstTag)}</span>${extraCount > 0 ? `<span style="opacity:0.65;font-size:11px;">+${extraCount}</span>` : ''}</span>`
           );
         }
 
@@ -261,10 +262,10 @@
                     rowTags.length > 0
                       ? `<span style="display:inline-flex;align-items:center;gap:8px;margin-left:10px;vertical-align:middle;">${rowTags
                           .slice(0, 2)
-                          .map(
-                            (tg) =>
-                              `<span class="calm-inline-tag dtag-${esc(getTagColorKey(tg))}"><span class="dtag-dot"></span><span>${esc(tg)}</span></span>`
-                          )
+                          .map((tg) => {
+                            const tc = tagColorAttrs(getTagColorKey(tg));
+                            return `<span class="calm-inline-tag ${tc.cls}" ${tc.style ? `style="${tc.style}"` : ''}><span class="dtag-dot"></span><span>${esc(tg)}</span></span>`;
+                          })
                           .join('')}${rowTags.length > 2 ? `<span style="font-size:11.5px;color:var(--ag-text-tertiary);">+${rowTags.length - 2}</span>` : ''}</span>`
                       : '';
                   return `

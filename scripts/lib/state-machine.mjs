@@ -94,8 +94,16 @@ function isAwaitingPlanApproval(row) {
 }
 
 const VALID_TAG_COLORS = new Set(TAG_COLOR_KEYS);
+const HEX_TAG_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const MAX_TAGS_PER_TASK = 6;
 const MAX_TAG_LENGTH = 16;
+
+function normalizeTagColor(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (VALID_TAG_COLORS.has(s)) return s;
+  if (HEX_TAG_COLOR_RE.test(s)) return s;
+  return 'slate';
+}
 
 export function normalizeTagName(raw) {
   return String(raw || '')
@@ -148,7 +156,7 @@ export function getTagCatalog(db) {
           const key = name.toLowerCase();
           if (seen.has(key)) continue;
           seen.add(key);
-          const color = VALID_TAG_COLORS.has(entry?.color) ? entry.color : 'slate';
+          const color = normalizeTagColor(entry?.color);
           cleaned.push({ name, color });
         }
         return cleaned;
@@ -172,7 +180,7 @@ export function upsertTagDefinition(db, input = {}) {
   if (!name) {
     throw new BoardError('INVALID_INPUT', '标签名称不能为空。');
   }
-  const color = VALID_TAG_COLORS.has(input.color) ? String(input.color) : 'slate';
+  const color = normalizeTagColor(input.color);
   const oldName = normalizeTagName(input.oldName);
 
   return withTransaction(db, () => {
@@ -3968,7 +3976,7 @@ export function importFullBackup(db, payload, options = {}) {
         const name = normalizeTagName(item?.name);
         if (!name || seen.has(name.toLowerCase())) continue;
         seen.add(name.toLowerCase());
-        cleaned.push({ name, color: VALID_TAG_COLORS.has(item?.color) ? item.color : 'slate' });
+        cleaned.push({ name, color: normalizeTagColor(item?.color) });
       }
       if (cleaned.length > 0) writeTagCatalog(db, cleaned);
     }

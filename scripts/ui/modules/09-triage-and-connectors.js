@@ -1507,127 +1507,135 @@
       }
 
       /* ---------------------------------------------------------------------
-         Settings -> External Connectors Tab (Clean List + Plugin Gallery)
+         Settings -> External Connectors Tab (Clean Flat Group Layout)
          --------------------------------------------------------------------- */
       function renderConnectorsSettingsPane(box) {
         const plugins = state.triage.plugins || [];
         const pluginErrors = state.triage.pluginErrors || [];
         const connections = state.triage.connections || [];
+        const dirText = state.triage.connectorsDir || '';
 
         box.innerHTML = `
-          <div class="settings-section">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div class="conn-page">
+            <div class="section-header" style="margin-bottom:0;">
               <div>
-                <h2 class="settings-title">外部连接器</h2>
-                <p class="settings-desc">基于本地可插拔插件目录接入任意外部工单平台，主仓零绑定，人工确认后安全回写。</p>
+                <h2>外部连接器</h2>
+                <p>通过本地可插拔连接器接入外部工单源；凭据仅存本机私有库，所有远端回写均经人工确认。</p>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" id="btnReloadConnectorsCatalog">重新扫描</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnReloadConnectorsCatalog">↻ 重新扫描</button>
             </div>
 
             <div class="setting-group">
-              <div class="setting-row">
-                <div class="setting-label">
-                  <strong>本地插件目录</strong>
-                  <span class="mono-id" style="font-size:12px;word-break:break-all;">${esc(state.triage.connectorsDir || '正在加载…')}</span>
+              <div class="conn-group-head">
+                <div class="conn-group-title">
+                  <span>已配置连接</span>
+                  <span class="conn-group-count">${connections.length}</span>
                 </div>
-                <button type="button" class="btn btn-xs btn-outline" id="btnCopyConnectorsDir">复制路径</button>
-              </div>
-              ${
-                pluginErrors.length > 0
-                  ? `<div class="conn-test-banner is-err">${pluginErrors.map((e) => `目录 ${esc(e.dir)} 加载失败：${esc(e.error)}`).join('<br/>')}</div>`
-                  : ''
-              }
-            </div>
-
-            <div class="setting-group">
-              <div class="setting-row" style="padding-bottom:6px;">
-                <div class="setting-label">
-                  <strong>已安装连接器插件 (${plugins.length})</strong>
-                  <span>支持 ESM（热重载）与 CLI 子进程两种插件格式，协议说明见 <code>docs/connectors.md</code>。</span>
-                </div>
-              </div>
-              ${
-                plugins.length === 0
-                  ? `<div style="font-size:12.5px;color:var(--ag-text-tertiary);padding:8px 0;">
-                      暂未检测到外部连接器插件。将插件文件夹放入上方目录并点击「重新扫描」即可生效。
-                    </div>`
-                  : `<div class="conn-plugin-grid">
-                      ${plugins
-                        .map(
-                          (pl) => `
-                            <div class="conn-plugin-card">
-                              <div style="display:flex;align-items:center;gap:10px;">
-                                <span class="conn-plugin-avatar">${esc((pl.name || pl.id).slice(0, 1).toUpperCase())}</span>
-                                <div style="min-width:0;flex:1;">
-                                  <div style="display:flex;align-items:center;gap:6px;">
-                                    <strong style="font-size:13.5px;color:var(--ag-text-primary);">${esc(pl.name)}</strong>
-                                    <span class="triage-row-tag">${esc(pl.type.toUpperCase())} · v${esc(pl.version)}</span>
-                                  </div>
-                                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);margin-top:1px;" class="mono-id">${esc(pl.id)}</div>
-                                </div>
-                              </div>
-                              <div style="font-size:12px;color:var(--ag-text-secondary);line-height:1.5;">${esc(pl.description || '外部工单连接器')}</div>
-                              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:4px;border-top:1px solid var(--ag-border-secondary);">
-                                <span style="font-size:11px;color:var(--ag-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(pl.capabilities.map((c) => CAPABILITY_LABELS[c] || c).join(' · '))}">
-                                  ${esc(pl.capabilities.slice(0, 4).map((c) => CAPABILITY_LABELS[c] || c).join(' · '))}${pl.capabilities.length > 4 ? ` +${pl.capabilities.length - 4}` : ''}
-                                </span>
-                                <button type="button" class="btn btn-xs btn-primary" data-conn-new-plugin="${esc(pl.id)}">+ 添加连接</button>
-                              </div>
-                            </div>
-                          `
-                        )
-                        .join('')}
-                    </div>`
-              }
-            </div>
-
-            <div class="setting-group">
-              <div class="setting-row" style="padding-bottom:6px;">
-                <div class="setting-label">
-                  <strong>已配置连接实例 (${connections.length})</strong>
-                  <span>每个本地项目可绑定多个外部工单源；后台同步由 sidecar 独立执行，不依赖面板打开。</span>
-                </div>
+                <span style="font-size:12px;color:var(--ag-text-tertiary);">每个本地项目可绑定多个外部源，定时同步由后台 sidecar 独立执行</span>
               </div>
               ${
                 connections.length === 0
-                  ? `<div style="font-size:12.5px;color:var(--ag-text-tertiary);padding:8px 0;">暂无已配置连接实例，点击上方插件卡片的「+ 添加连接」开始配置。</div>`
-                  : `<div style="display:flex;flex-direction:column;gap:8px;">
-                      ${connections
-                        .map((c) => {
-                          const healthClass = !c.enabled || !c.pluginInstalled ? 'is-disabled' : c.lastSyncError ? 'is-error' : '';
-                          const projName = state.projects.find((p) => p.path === c.workspacePath)?.name || c.workspacePath;
-                          return `
-                            <div class="conn-instance-row">
-                              <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
-                                <span class="conn-health-dot ${healthClass}" style="margin-top:6px;"></span>
-                                <div style="min-width:0;flex:1;">
-                                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                    <strong style="font-size:13.5px;color:var(--ag-text-primary);">${esc(c.name)}</strong>
-                                    <span class="triage-row-tag">${esc(c.pluginName)}</span>
-                                    ${!c.enabled ? `<span class="triage-row-tag">已停用</span>` : ''}
-                                    ${!c.pluginInstalled ? `<span class="triage-row-tag is-warn">插件缺失</span>` : ''}
-                                  </div>
-                                  <div style="font-size:12px;color:var(--ag-text-secondary);margin-top:4px;">
-                                    ${esc(projName)} <span style="opacity:0.5;">→</span> ${esc(c.remoteProjectName || c.remoteProjectId || '未指定远端项目')}
-                                  </div>
-                                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);margin-top:3px;">
-                                    工单 ${c.counts.total}（待处理 ${c.counts.inbox} · 待回写 ${c.counts.readyWriteback}）·
-                                    ${c.autoSyncMinutes > 0 ? `每 ${c.autoSyncMinutes} 分钟同步` : '手动同步'} ·
-                                    上次同步 ${formatShortTime(c.lastSyncAt)}
-                                    ${c.lastSyncError ? ` · <span style="color:var(--ag-danger-fg);">${esc(c.lastSyncError)}</span>` : ''}
-                                  </div>
+                  ? `<div class="conn-empty-row">
+                      暂无已配置连接实例。${plugins.length > 0 ? '在下方已安装插件中点击「+ 添加连接」即可绑定项目。' : '将连接器插件放入本地插件目录并点击「重新扫描」。'}
+                    </div>`
+                  : connections
+                      .map((c) => {
+                        const healthClass = !c.enabled || !c.pluginInstalled ? 'is-disabled' : c.lastSyncError ? 'is-error' : '';
+                        const projName = state.projects.find((p) => p.path === c.workspacePath)?.name || c.workspacePath;
+                        const wbCount = Number(c.counts?.readyWriteback || 0);
+                        return `
+                          <div class="conn-instance-row">
+                            <div class="conn-instance-main">
+                              <span class="conn-health-dot ${healthClass}" title="${!c.enabled ? '已停用' : c.lastSyncError ? '上次同步异常' : '运行正常'}"></span>
+                              <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                                  <strong style="font-size:14px;font-weight:620;color:var(--ag-text-primary);">${esc(c.name)}</strong>
+                                  <span class="triage-row-tag">${esc(c.pluginName)}</span>
+                                  ${!c.enabled ? `<span class="triage-row-tag">已停用</span>` : ''}
+                                  ${!c.pluginInstalled ? `<span class="triage-row-tag is-warn">插件缺失</span>` : ''}
+                                </div>
+                                <div class="conn-mapping-line">
+                                  <span class="conn-mapping-chip">${esc(projName)}</span>
+                                  <span style="color:var(--ag-text-tertiary);">→</span>
+                                  <span class="conn-mapping-chip">${esc(c.remoteProjectName || c.remoteProjectId || '未指定远端项目')}</span>
+                                </div>
+                                <div class="conn-stats-line">
+                                  <span>总工单 <strong>${c.counts.total}</strong></span>
+                                  <span>待处理 <strong>${c.counts.inbox}</strong></span>
+                                  <span class="${wbCount > 0 ? 'is-wb' : ''}">待回写 <strong>${wbCount}</strong></span>
+                                  <span>·</span>
+                                  <span>${c.autoSyncMinutes > 0 ? `每 ${c.autoSyncMinutes} 分钟自动同步` : '手动同步'}</span>
+                                  <span>·</span>
+                                  <span>上次同步 ${formatShortTime(c.lastSyncAt)}</span>
+                                  ${c.lastSyncError ? `<span style="color:var(--ag-danger-fg);">· 异常：${esc(c.lastSyncError)}</span>` : ''}
                                 </div>
                               </div>
-                              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                                <button type="button" class="btn btn-xs btn-outline" data-conn-sync="${esc(c.id)}">同步</button>
-                                <button type="button" class="btn btn-xs btn-outline" data-conn-edit="${esc(c.id)}">配置</button>
-                                <button type="button" class="btn btn-xs btn-danger" data-conn-delete="${esc(c.id)}">删除</button>
+                            </div>
+                            <div class="conn-row-actions">
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-open-inbox="${esc(c.id)}" data-conn-ws="${esc(c.workspacePath)}" title="跳转到该连接的工单视图">查看工单</button>
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-sync="${esc(c.id)}">同步</button>
+                              <button type="button" class="btn btn-xs btn-outline" data-conn-edit="${esc(c.id)}">配置</button>
+                              <button type="button" class="tag-mgr-del-btn" data-conn-delete="${esc(c.id)}" title="删除连接">✕</button>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+
+            <div class="setting-group">
+              <div class="conn-group-head">
+                <div class="conn-group-title">
+                  <span>已安装插件</span>
+                  <span class="conn-group-count">${plugins.length}</span>
+                </div>
+                ${
+                  dirText
+                    ? `<button type="button" class="conn-dir-chip" id="btnCopyConnectorsDir" title="点击复制本地插件目录：${esc(dirText)}">
+                        <span class="conn-dir-chip-path">${esc(dirText)}</span>
+                        <span style="font-family:var(--ag-font-sans);color:var(--ag-accent);flex-shrink:0;">复制</span>
+                      </button>`
+                    : ''
+                }
+              </div>
+              ${
+                pluginErrors.length > 0
+                  ? `<div style="padding:10px 18px;border-bottom:1px solid var(--ag-border-secondary);">
+                      <div class="conn-test-banner is-err">${pluginErrors.map((e) => `目录 ${esc(e.dir)} 加载失败：${esc(e.error)}`).join('<br/>')}</div>
+                    </div>`
+                  : ''
+              }
+              ${
+                plugins.length === 0
+                  ? `<div class="conn-empty-row">
+                      暂未检测到连接器插件。支持 ESM（热重载）与 CLI 子进程两种格式，将插件目录放入上方本地路径并点击「重新扫描」即可识别（协议见 <code>docs/connectors.md</code>）。
+                    </div>`
+                  : plugins
+                      .map(
+                        (pl) => `
+                          <div class="conn-plugin-row">
+                            <div class="conn-plugin-main">
+                              <span class="conn-plugin-avatar">${esc((pl.name || pl.id).slice(0, 1).toUpperCase())}</span>
+                              <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                  <strong style="font-size:14px;font-weight:620;color:var(--ag-text-primary);">${esc(pl.name)}</strong>
+                                  <span class="triage-row-tag">${esc(pl.type.toUpperCase())} · v${esc(pl.version)}</span>
+                                  <span class="mono-id" style="font-size:11.5px;color:var(--ag-text-tertiary);">${esc(pl.id)}</span>
+                                </div>
+                                <div style="font-size:12.5px;color:var(--ag-text-secondary);line-height:1.5;margin-top:4px;">${esc(pl.description || '外部工单连接器')}</div>
+                                <div class="conn-cap-list">
+                                  ${pl.capabilities.map((c) => `<span class="conn-cap-chip">${esc(CAPABILITY_LABELS[c] || c)}</span>`).join('')}
+                                </div>
                               </div>
                             </div>
-                          `;
-                        })
-                        .join('')}
-                    </div>`
+                            <div class="conn-row-actions">
+                              <button type="button" class="btn btn-primary btn-sm" data-conn-new-plugin="${esc(pl.id)}">+ 添加连接</button>
+                            </div>
+                          </div>
+                        `
+                      )
+                      .join('')
               }
             </div>
           </div>
@@ -2539,6 +2547,17 @@
             } catch (err) {
               showToast(err.message || '删除失败');
             }
+            return;
+          }
+          const openInboxBtn = e.target.closest('[data-conn-open-inbox]');
+          if (openInboxBtn) {
+            const connId = openInboxBtn.dataset.connOpenInbox || '';
+            state.view = 'board';
+            state.layout = 'triage';
+            state.triage.connectionFilter = connId;
+            state.triage.loaded = true;
+            renderBoardOrSettings(false);
+            await loadTriageInbox({ silent: false, keepSelection: false });
             return;
           }
           const syncBtn = e.target.closest('[data-conn-sync]');

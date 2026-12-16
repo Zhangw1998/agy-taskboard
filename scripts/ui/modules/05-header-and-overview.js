@@ -1700,9 +1700,10 @@
                               .map((tg) => {
                                 const pct = tg.total > 0 ? Math.round((tg.done / tg.total) * 100) : 0;
                                 const color = typeof getTagColorKey === 'function' ? getTagColorKey(tg.name) : 'slate';
+                                const tc = tagColorAttrs(color);
                                 return `
                                   <div class="ov-tag-row" data-ov-filter-tag="${esc(tg.name)}">
-                                    <span class="dtag dtag-${esc(color)}" style="min-width:78px;justify-content:center;"><span class="dtag-dot"></span><span>${esc(tg.name)}</span></span>
+                                    <span class="dtag ${tc.cls}" style="${tc.style}min-width:78px;justify-content:center;"><span class="dtag-dot"></span><span>${esc(tg.name)}</span></span>
                                     <div class="ov-tag-bar-wrap"><div class="ov-tag-bar-fill" style="width:${pct}%;"></div></div>
                                     <span class="mono-id" style="font-size:12px;color:var(--ag-text-secondary);min-width:54px;text-align:right;">${tg.done}/${tg.total}</span>
                                   </div>

@@ -218,51 +218,57 @@
             usageCounts.set(k, (usageCounts.get(k) || 0) + 1);
           }
         }
-        const colorOptionsHtml = (selectedColor) =>
-          TAG_COLOR_OPTIONS.map(
-            (c) => `<option value="${esc(c.key)}" ${selectedColor === c.key ? 'selected' : ''}>${esc(c.label)}</option>`
-          ).join('');
+        const newColor = state.newTagColor || 'blue';
+        const newC = tagColorAttrs(newColor);
 
         return `
-          <div class="section-header" style="margin-bottom:16px;">
+          <div class="section-header" style="margin-bottom:14px;">
             <div>
               <h2 style="font-size:16px;">预设标签管理</h2>
+              <p style="font-size:12px;color:var(--ag-text-tertiary);margin-top:2px;">点击色点可从预设色板或自定义选色盘换色；修改名称后回车保存。</p>
             </div>
             <button type="button" class="btn btn-outline btn-md" id="btnResetTagCatalog">恢复默认</button>
           </div>
 
-          <div class="setting-group" style="margin-bottom:14px;">
-            <div class="setting-row" style="gap:10px;flex-wrap:wrap;padding:12px 14px;">
-              <span id="newTagDotPreview" class="tag-dot-preview dtag-slate" title="圆点颜色预览"><span class="dtag-dot"></span></span>
-              <input id="newTagNameInput" type="text" class="ag-input" maxlength="16" style="flex:1;min-width:160px;height:34px;padding:0 10px;" placeholder="新标签名称…" />
-              <select id="newTagColorSelect" class="ag-select" style="width:94px;height:34px;">
-                ${colorOptionsHtml('slate')}
-              </select>
-              <button type="button" class="btn btn-primary btn-md" id="btnAddTagDef">+ 添加</button>
-            </div>
+          <div class="tag-mgr-create">
+            <button
+              type="button"
+              id="newTagColorTrigger"
+              class="tag-color-trigger ${newC.cls}"
+              ${newC.style ? `style="${newC.style}"` : ''}
+              data-open-tag-color-picker="__NEW__"
+              data-current-color="${esc(newC.value)}"
+              title="点击选择标签颜色"
+            ><span class="dtag-dot"></span></button>
+            <input id="newTagNameInput" type="text" class="ag-input" maxlength="16" style="flex:1;min-width:140px;height:30px;padding:0 10px;" placeholder="新标签名称…" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnAddTagDef" style="height:30px;padding:0 14px;">+ 添加</button>
           </div>
 
           <div class="tag-mgr-list">
             ${(state.tagCatalog || [])
               .map((item) => {
                 const cnt = usageCounts.get(item.name.toLowerCase()) || 0;
+                const c = tagColorAttrs(item.color);
                 return `
-                  <div class="tag-mgr-row" data-tag-row="${esc(item.name)}">
-                    <span class="tag-dot-preview dtag-${esc(item.color)}" data-tag-dot-preview title="圆点颜色预览"><span class="dtag-dot"></span></span>
+                  <div class="tag-mgr-row" data-tag-row="${esc(item.name)}" data-tag-color="${esc(c.value)}">
+                    <button
+                      type="button"
+                      class="tag-color-trigger ${c.cls}"
+                      ${c.style ? `style="${c.style}"` : ''}
+                      data-open-tag-color-picker="${esc(item.name)}"
+                      data-current-color="${esc(c.value)}"
+                      title="点击更换颜色"
+                    ><span class="dtag-dot"></span></button>
                     <input
                       type="text"
-                      class="ag-input"
+                      class="ag-input tag-mgr-name-input"
                       maxlength="16"
                       value="${esc(item.name)}"
                       data-tag-rename-input="${esc(item.name)}"
-                      style="flex:1;min-width:120px;max-width:220px;height:32px;padding:0 10px;font-size:13px;"
                     />
-                    <select class="ag-select" data-tag-color-select="${esc(item.name)}" style="width:94px;height:32px;font-size:12.5px;">
-                      ${colorOptionsHtml(item.color)}
-                    </select>
-                    <span class="tag-mgr-count">${cnt}</span>
-                    <button type="button" class="btn btn-xs btn-outline" data-tag-save="${esc(item.name)}">保存</button>
-                    <button type="button" class="btn btn-xs btn-danger" data-tag-delete="${esc(item.name)}" data-tag-count="${cnt}">删除</button>
+                    <button type="button" class="btn btn-xs btn-primary tag-mgr-save-btn hidden" data-tag-save="${esc(item.name)}">保存</button>
+                    <span class="tag-mgr-count" title="当前在 ${cnt} 张任务中使用">${cnt}</span>
+                    <button type="button" class="tag-mgr-del-btn" data-tag-delete="${esc(item.name)}" data-tag-count="${cnt}" title="删除标签">✕</button>
                   </div>
                 `;
               })
@@ -317,7 +323,7 @@
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.25.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.26.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -487,47 +493,65 @@
         } else if (state.settingsTab === 'automation') {
           const rh = state.runtimeHealth || {};
           const agentApiOk = Boolean(rh.agentApi?.available);
+          const sidecarOk = Boolean(rh.sidecar?.active);
 
           box.innerHTML = `
-            <div class="settings-pane">
-              <div class="section-header"><h2>自动化护栏</h2></div>
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;">
+                <div>
+                  <h2>派发与验收</h2>
+                  <p>控制任务默认在哪个会话执行、如何完成验收，以及日常防误操作保护。</p>
+                </div>
+              </div>
 
               <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>会话派发</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">可被单个项目的「项目规则」单独覆盖</span>
+                </div>
                 <div class="setting-row">
                   <div class="setting-label">
-                    <strong>默认派发会话位置 ${renderOverridePillHtml('defaultDispatchTarget')}</strong>
-                    <span>控制新建与执行任务时的默认会话归属</span>
+                    <strong>默认派发位置 ${renderOverridePillHtml('defaultDispatchTarget')}</strong>
+                    <span>决定新建并执行任务时，默认把消息发往哪里</span>
                   </div>
-                  <select class="ag-select" data-pref-select="defaultDispatchTarget" style="height:34px;min-width:228px;">
+                  <select class="ag-select" data-pref-select="defaultDispatchTarget" style="height:34px;min-width:230px;">
                     <option value="project" ${(p.defaultDispatchTarget || 'project') === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
-                    <option value="dispatcher" ${p.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用 taskboard/dispatcher 后台空间</option>
+                    <option value="dispatcher" ${p.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用后台独立空间 (dispatcher)</option>
                   </select>
                 </div>
-                <div class="setting-row" style="${p.defaultDispatchTarget === 'dispatcher' ? 'opacity:0.62;' : ''}">
+                <div class="setting-row" style="${p.defaultDispatchTarget === 'dispatcher' ? 'opacity:0.58;' : ''}">
                   <div class="setting-label">
-                    <strong>全屏或跨项目无法直接新建项目会话时</strong>
-                    <span>在项目侧边栏打开看板时可直接新建项目会话</span>
+                    <strong>全屏或跨项目无法直接新建会话时</strong>
+                    <span>在对应项目侧边栏打开看板时，可直接在该项目内新开对话</span>
                   </div>
-                  <select class="ag-select" data-pref-select="projectGlobalFallback" style="height:34px;min-width:228px;">
-                    <option value="ask" ${(p.projectGlobalFallback || 'ask') === 'ask' ? 'selected' : ''}>弹窗选择该项目会话或后台空间</option>
+                  <select class="ag-select" data-pref-select="projectGlobalFallback" style="height:34px;min-width:230px;">
+                    <option value="ask" ${(p.projectGlobalFallback || 'ask') === 'ask' ? 'selected' : ''}>弹窗选择该项目已有会话</option>
                     <option value="reuse_recent" ${p.projectGlobalFallback === 'reuse_recent' ? 'selected' : ''}>自动复用该项目最近一次会话</option>
-                    <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动回退到 taskboard/dispatcher</option>
+                    <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动改用后台独立空间</option>
                   </select>
+                </div>
+              </div>
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>验收与防误改保护</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">保障并行开发安全，防止漏测或改错目录</span>
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
                     <strong>验收确认方式 ${renderOverridePillHtml('agentCompletePolicy')}</strong>
+                    <span>控制 AI 完成开发并提交报告后，如何标记任务为已完成</span>
                   </div>
-                  <select class="ag-select" data-pref-select="agentCompletePolicy" style="height:34px;min-width:210px;">
+                  <select class="ag-select" data-pref-select="agentCompletePolicy" style="height:34px;min-width:230px;">
                     <option value="ui_only" ${p.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅在看板手动点完成</option>
                     <option value="chat_confirmed" ${(p.agentCompletePolicy || 'chat_confirmed') === 'chat_confirmed' ? 'selected' : ''}>对话里确认后即可完结</option>
-                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>测试通过后自动完结</option>
+                    <option value="auto_on_pass" ${p.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>检查通过后自动完结</option>
                   </select>
                 </div>
                 <div class="setting-row">
                   <div class="setting-label">
                     <strong>主目录误改保护</strong>
-                    <span>独立分支任务禁止改主目录</span>
+                    <span>开启后，独立分支（Worktree）任务禁止修改主工作区文件</span>
                   </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableWorktreeFence" ${p.enableWorktreeFence ? 'checked' : ''} />
@@ -535,14 +559,20 @@
                   </label>
                 </div>
                 <div class="setting-row">
-                  <div class="setting-label"><strong>未完成前置任务时禁止提前执行</strong></div>
+                  <div class="setting-label">
+                    <strong>前置依赖拦截</strong>
+                    <span>当任务还有未完成的前置依赖时，阻止提前领取或派发</span>
+                  </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableDependencies" ${p.enableDependencies ? 'checked' : ''} />
                     <span class="slider"></span>
                   </label>
                 </div>
                 <div class="setting-row">
-                  <div class="setting-label"><strong>对话结束前提醒提交报告</strong></div>
+                  <div class="setting-label">
+                    <strong>结束前提醒提交报告</strong>
+                    <span>AI 结束对话时若仍持有进行中任务，提醒先提交执行报告</span>
+                  </div>
                   <label class="switch">
                     <input type="checkbox" data-pref-toggle="enableStopGate" ${p.enableStopGate ? 'checked' : ''} />
                     <span class="slider"></span>
@@ -552,13 +582,14 @@
 
               <details class="maint-fold">
                 <summary>
-                  <span>更多高级选项</span>
+                  <span>高级选项与后台状态</span>
                   <span>展开</span>
                 </summary>
                 <div class="maint-fold-body">
                   <div class="setting-row">
                     <div class="setting-label">
-                      <strong>提交报告后自动拉起 AI 复审</strong>
+                      <strong>提交报告后自动拉起 AI 独立复审</strong>
+                      <span>由只读审查角色检查改动风险与遗漏</span>
                     </div>
                     <label class="switch">
                       <input type="checkbox" data-pref-toggle="enableAutoCodeReview" ${p.enableAutoCodeReview ? 'checked' : ''} />
@@ -568,7 +599,7 @@
                   <div class="setting-row">
                     <div class="setting-label">
                       <strong>日常对话自动建卡</strong>
-                      <span>实验项，建议保持关闭</span>
+                      <span>实验功能，建议保持关闭以免产生零碎卡片</span>
                     </div>
                     <label class="switch">
                       <input type="checkbox" data-pref-toggle="autoCaptureSessions" ${p.autoCaptureSessions ? 'checked' : ''} />
@@ -576,18 +607,23 @@
                     </label>
                   </div>
                   <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;">
-                    <div class="setting-label"><strong>全局 UI 截图验收指令（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong></div>
-                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
+                    <div class="setting-label">
+                      <strong>全局 UI 截图验收指引（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong>
+                      <span>附加给带 UI 标签任务的通用检查提示</span>
+                    </div>
+                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用内置默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
                     <div style="display:flex;justify-content:flex-end;gap:8px;">
                       ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">清空</button>' : ''}
                       <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存</button>
                     </div>
                   </div>
                   <div class="setting-row">
-                    <div class="setting-label">
-                      <span>引擎：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'} · 定时后台 CLI：${agentApiOk ? '已安装' : '未安装（不影响看板操作）'}</span>
+                    <div class="runtime-health-strip">
+                      <span class="runtime-health-pill"><span class="conn-health-dot" style="margin-top:0;"></span>数据库：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'}</span>
+                      <span class="runtime-health-pill"><span class="conn-health-dot ${sidecarOk ? '' : 'is-disabled'}" style="margin-top:0;"></span>后台服务：${sidecarOk ? '运行中' : '未连接'}</span>
+                      <span class="runtime-health-pill"><span class="conn-health-dot ${agentApiOk ? '' : 'is-disabled'}" style="margin-top:0;"></span>agentapi：${agentApiOk ? '已就绪' : '未检测到'}</span>
                     </div>
-                    <button type="button" class="btn btn-outline btn-xs" id="btnRefreshRuntimeHealth">刷新</button>
+                    <button type="button" class="btn btn-outline btn-xs" id="btnRefreshRuntimeHealth">刷新状态</button>
                   </div>
                 </div>
               </details>
@@ -603,9 +639,14 @@
 
           if (!targetWs || state.projects.length === 0) {
             box.innerHTML = `
-              <div class="settings-pane">
-                <div class="section-header"><h2>项目规则</h2></div>
-                <div class="setting-group"><div class="col-empty" style="padding:36px 20px;">请先在顶部添加项目</div></div>
+              <div class="conn-page">
+                <div class="section-header" style="margin-bottom:0;">
+                  <div>
+                    <h2>项目规则</h2>
+                    <p>为单个项目配置专属目录策略、派发会话与自动检查命令。</p>
+                  </div>
+                </div>
+                <div class="setting-group"><div class="conn-empty-row">请先在顶部项目下拉中添加本地项目目录。</div></div>
               </div>
             `;
             return;
@@ -622,10 +663,18 @@
             d.defaultConversationId && !targetSessions.some((s) => s.id === d.defaultConversationId);
 
           box.innerHTML = `
-            <div class="settings-pane">
-              <div class="section-header" style="flex-wrap:wrap;gap:12px;">
-                <h2>项目规则</h2>
-                <select id="settingsProjectTargetSelect" class="ag-select" style="height:34px;min-width:170px;">
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h2 style="margin-bottom:0;">项目规则</h2>
+                    <span class="triage-row-tag" style="${info.exists && !info.parseError ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${info.parseError ? '配置解析错误' : info.exists ? '已定制 .taskboard.json' : '跟随全局默认'}
+                    </span>
+                  </div>
+                  <p style="margin-top:4px;">配置保存在所选项目根目录的 <code class="mono-id">.taskboard.json</code>，仅覆盖留空以外的项目设置。</p>
+                </div>
+                <select id="settingsProjectTargetSelect" class="ag-select" style="height:34px;min-width:185px;background-color:var(--tb-control-bg);">
                   ${state.projects
                     .map(
                       (proj) =>
@@ -635,151 +684,205 @@
                 </select>
               </div>
 
+              ${
+                info.parseError
+                  ? `<div class="conn-test-banner is-err" role="alert">配置解析失败，请先修复该项目的 .taskboard.json 后点击「重新加载」：${esc(info.parseError)}</div>`
+                  : ''
+              }
+
               <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>执行、分支与派发覆盖</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">选择「跟随全局」将继承全局设置，蓝点代表当前项目有专属配置</span>
+                </div>
                 <div class="setting-row">
                   <div class="setting-label">
-                    <strong>AGENTS.md 规范文件</strong>
-                    <span>${info.hasAgentsMd ? `已存在 (${info.agentsMdLines || 0} 行)` : '未创建'}</span>
+                    <strong>AGENTS.md 项目规范</strong>
+                    <span>${info.hasAgentsMd ? `已检测到规范文件（${info.agentsMdLines || 0} 行），开启开关后新建任务自动关联` : '当前项目根目录尚未创建 AGENTS.md'}</span>
                   </div>
                   ${
                     info.hasAgentsMd
-                      ? `<label class="switch" title="新建任务自动关联"><input type="checkbox" data-pref-toggle="autoBindAgentsMd" ${p.autoBindAgentsMd !== false ? 'checked' : ''} /><span class="slider"></span></label>`
-                      : `<button type="button" class="btn btn-outline btn-xs" id="btnSettingsInitAgentsMd">+ 创建模板</button>`
+                      ? `<label class="switch" title="新建任务自动关联 AGENTS.md"><input type="checkbox" data-pref-toggle="autoBindAgentsMd" ${p.autoBindAgentsMd !== false ? 'checked' : ''} /><span class="slider"></span></label>`
+                      : `<button type="button" class="btn btn-outline btn-xs" id="btnSettingsInitAgentsMd">+ 创建规范模板</button>`
                   }
                 </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>目录策略覆盖</strong></div>
-                  <select id="projCfgIsolation" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.defaultIsolation ? 'selected' : ''}>跟随全局</option>
-                    <option value="worktree" ${d.defaultIsolation === 'worktree' ? 'selected' : ''}>独立分支 (Worktree)</option>
-                    <option value="direct" ${d.defaultIsolation === 'direct' ? 'selected' : ''}>原目录直连</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>执行方式覆盖</strong></div>
-                  <select id="projCfgTrack" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.defaultTrack ? 'selected' : ''}>跟随全局</option>
-                    <option value="fast" ${d.defaultTrack === 'fast' ? 'selected' : ''}>直接执行</option>
-                    <option value="slow" ${d.defaultTrack === 'slow' ? 'selected' : ''}>先确认方案</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <strong>派发会话位置覆盖</strong>
-                    <span>控制此项目任务在何处启动执行</span>
+                <div class="proj-override-grid">
+                  <div class="proj-override-field ${d.defaultIsolation ? 'is-customized' : ''}">
+                    <label for="projCfgIsolation"><span>代码目录策略</span>${d.defaultIsolation ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgIsolation" class="ag-select">
+                      <option value="" ${!d.defaultIsolation ? 'selected' : ''}>跟随全局</option>
+                      <option value="worktree" ${d.defaultIsolation === 'worktree' ? 'selected' : ''}>独立分支 (Git Worktree)</option>
+                      <option value="direct" ${d.defaultIsolation === 'direct' ? 'selected' : ''}>原目录直接改（当前分支）</option>
+                    </select>
+                    <span class="proj-override-hint">决定任务与外部工单默认在独立分支还是当前分支修复</span>
                   </div>
-                  <select id="projCfgDispatchTarget" class="ag-select" style="height:34px;min-width:210px;">
-                    <option value="" ${!d.defaultDispatchTarget ? 'selected' : ''}>跟随全局</option>
-                    <option value="project" ${d.defaultDispatchTarget === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
-                    <option value="dispatcher" ${d.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用 taskboard/dispatcher 后台空间</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <strong>项目默认承接会话（可选）</strong>
-                    <span>指定后，默认派发与定时任务可直接投递至该会话</span>
-                  </div>
-                  <select id="projCfgDefaultConv" class="ag-select" style="height:34px;min-width:210px;max-width:260px;">
-                    <option value="" ${!d.defaultConversationId ? 'selected' : ''}>不指定（优先新建或按回退策略）</option>
-                    ${targetSessions
-                      .map(
-                        (s) =>
-                          `<option value="${esc(s.id)}" ${d.defaultConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
-                      )
-                      .join('')}
-                    ${hasCustomDefaultConv ? `<option value="${esc(d.defaultConversationId)}" selected>${esc(d.defaultConversationId)}</option>` : ''}
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>验收方式覆盖</strong></div>
-                  <select id="projCfgPolicy" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${!d.agentCompletePolicy ? 'selected' : ''}>跟随全局</option>
-                    <option value="ui_only" ${d.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅看板手动点完成</option>
-                    <option value="chat_confirmed" ${d.agentCompletePolicy === 'chat_confirmed' ? 'selected' : ''}>对话确认后完结</option>
-                    <option value="auto_on_pass" ${d.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>测试通过自动完结</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-label"><strong>自动合并分支覆盖</strong></div>
-                  <select id="projCfgMerge" class="ag-select" style="height:34px;min-width:190px;">
-                    <option value="" ${d.allowAgentMergeWorktree === '' ? 'selected' : ''}>跟随全局</option>
-                    <option value="true" ${d.allowAgentMergeWorktree === 'true' ? 'selected' : ''}>允许自动合并</option>
-                    <option value="false" ${d.allowAgentMergeWorktree === 'false' ? 'selected' : ''}>禁止自动合并</option>
-                  </select>
-                </div>
-              </div>
 
-              <div class="settings-group-block">
-                <div class="settings-group-heading">
-                  <span>自动测试门禁（提交报告时运行）</span>
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-xs btn-outline" data-add-preset-gate="test">+ npm test</button>
-                    <button type="button" class="btn btn-xs btn-outline" id="btnAddProjectGate">+ 自定义</button>
+                  <div class="proj-override-field ${d.defaultTrack ? 'is-customized' : ''}">
+                    <label for="projCfgTrack"><span>默认执行方式</span>${d.defaultTrack ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgTrack" class="ag-select">
+                      <option value="" ${!d.defaultTrack ? 'selected' : ''}>跟随全局</option>
+                      <option value="fast" ${d.defaultTrack === 'fast' ? 'selected' : ''}>直接执行</option>
+                      <option value="slow" ${d.defaultTrack === 'slow' ? 'selected' : ''}>先确认方案再编码</option>
+                    </select>
+                    <span class="proj-override-hint">复杂项目可设为先出方案、人工确认后再改代码</span>
                   </div>
-                </div>
-                <div class="setting-group">
-                  ${
-                    d.qualityGates.length === 0
-                      ? `<div class="col-empty" style="padding:18px;">未配置（可选）</div>`
-                      : `<div class="gate-editor-list">
-                           ${d.qualityGates
-                             .map(
-                               (g, idx) => `
-                             <div class="gate-item-card" data-gate-row-idx="${idx}">
-                               <div class="gate-item-grid">
-                                 <input type="text" class="ag-input" data-gate-field="id" value="${esc(g.id)}" placeholder="ID" style="height:31px;font-family:var(--ag-font-mono);font-size:12px;" />
-                                 <input type="text" class="ag-input" data-gate-field="name" value="${esc(g.name)}" placeholder="名称" style="height:31px;font-size:12.5px;" />
-                                 <input type="number" class="ag-input" data-gate-field="timeoutSec" value="${Number(g.timeoutSec) || 120}" min="5" max="600" style="height:31px;font-size:12px;" title="超时(秒)" />
-                                 <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
-                                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                                     <input type="checkbox" data-gate-field="required" ${g.required !== false ? 'checked' : ''} />
-                                     <span>必过</span>
-                                   </label>
-                                   <button type="button" class="btn btn-xs btn-danger" data-remove-gate-idx="${idx}">✕</button>
-                                 </div>
-                               </div>
-                               <input type="text" class="ag-input" data-gate-field="cwd" aria-label="门禁工作目录" value="${esc(g.cwd || '')}" placeholder="工作目录（相对项目根目录，留空使用根目录）" style="width:100%;margin-top:8px" />
-                               <div class="gate-item-cmd-row">
-                                 <input type="text" class="ag-input" data-gate-field="command" value="${esc(g.command)}" placeholder="执行命令，如 npm test" style="height:32px;font-family:var(--ag-font-mono);font-size:12.5px;" />
-                                 <input type="text" class="ag-input" data-gate-field="whenTags" value="${esc(g.whenTags)}" placeholder="限定标签(可选)" style="height:32px;font-size:12px;" />
-                               </div>
-                             </div>
-                           `
-                             )
-                             .join('')}
-                         </div>`
-                  }
+
+                  <div class="proj-override-field ${d.defaultDispatchTarget ? 'is-customized' : ''}">
+                    <label for="projCfgDispatchTarget"><span>派发会话位置</span>${d.defaultDispatchTarget ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgDispatchTarget" class="ag-select">
+                      <option value="" ${!d.defaultDispatchTarget ? 'selected' : ''}>跟随全局</option>
+                      <option value="project" ${d.defaultDispatchTarget === 'project' ? 'selected' : ''}>优先在对应项目中执行</option>
+                      <option value="dispatcher" ${d.defaultDispatchTarget === 'dispatcher' ? 'selected' : ''}>使用后台独立空间</option>
+                    </select>
+                    <span class="proj-override-hint">控制该项目任务与定时派发的目标会话空间</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.defaultConversationId ? 'is-customized' : ''}">
+                    <label for="projCfgDefaultConv"><span>默认承接会话（可选）</span>${d.defaultConversationId ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgDefaultConv" class="ag-select">
+                      <option value="" ${!d.defaultConversationId ? 'selected' : ''}>不指定（优先新建或按回退策略）</option>
+                      ${targetSessions
+                        .map(
+                          (s) =>
+                            `<option value="${esc(s.id)}" ${d.defaultConversationId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`
+                        )
+                        .join('')}
+                      ${hasCustomDefaultConv ? `<option value="${esc(d.defaultConversationId)}" selected>${esc(d.defaultConversationId)}</option>` : ''}
+                    </select>
+                    <span class="proj-override-hint">指定后，派单与定时任务直接以用户消息投递到此会话</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.agentCompletePolicy ? 'is-customized' : ''}">
+                    <label for="projCfgPolicy"><span>验收确认方式</span>${d.agentCompletePolicy ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgPolicy" class="ag-select">
+                      <option value="" ${!d.agentCompletePolicy ? 'selected' : ''}>跟随全局</option>
+                      <option value="ui_only" ${d.agentCompletePolicy === 'ui_only' ? 'selected' : ''}>仅看板手动点完成</option>
+                      <option value="chat_confirmed" ${d.agentCompletePolicy === 'chat_confirmed' ? 'selected' : ''}>对话确认后完结</option>
+                      <option value="auto_on_pass" ${d.agentCompletePolicy === 'auto_on_pass' ? 'selected' : ''}>检查通过后自动完结</option>
+                    </select>
+                    <span class="proj-override-hint">控制 AI 是否可在满足条件时自动完结任务</span>
+                  </div>
+
+                  <div class="proj-override-field ${d.allowAgentMergeWorktree !== '' ? 'is-customized' : ''}">
+                    <label for="projCfgMerge"><span>完结时自动合并分支</span>${d.allowAgentMergeWorktree !== '' ? '<span class="proj-override-dot" title="已定制"></span>' : ''}</label>
+                    <select id="projCfgMerge" class="ag-select">
+                      <option value="" ${d.allowAgentMergeWorktree === '' ? 'selected' : ''}>跟随全局</option>
+                      <option value="true" ${d.allowAgentMergeWorktree === 'true' ? 'selected' : ''}>允许自动合并</option>
+                      <option value="false" ${d.allowAgentMergeWorktree === 'false' ? 'selected' : ''}>禁止自动合并</option>
+                    </select>
+                    <span class="proj-override-hint">仅对独立分支 (Worktree) 任务生效</span>
+                  </div>
                 </div>
               </div>
 
               <div class="setting-group">
-                <div class="setting-row">
-                  <label for="projCfgStrict" class="setting-label"><strong>严格验收</strong>
-                    <span>开启后，人工验收也必须通过指定门禁并提供逐项证据。已进入严格验收的任务继续保留要求。</span>
-                  </label>
-                  <input type="checkbox" id="projCfgStrict" ${d.strict ? 'checked' : ''} />
+                <div class="conn-group-head">
+                  <div class="conn-group-title">
+                    <span>自动检查命令</span>
+                    <span class="conn-group-count">${d.qualityGates.length}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" class="btn btn-xs btn-outline" data-add-preset-gate="test">+ npm test</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btnAddProjectGate">+ 自定义命令</button>
+                  </div>
                 </div>
-                <div class="setting-row">
-                  <label for="projCfgRequired">必需门禁 ID</label>
-                  <input class="ag-input" id="projCfgRequired" style="width:55%" placeholder="多个 ID 用逗号分隔" value="${esc(d.requiredGates)}" />
-                </div>
-                <div class="setting-row">
-                  <label for="projCfgStrictTags">适用标签</label>
-                  <input class="ag-input" id="projCfgStrictTags" style="width:55%" placeholder="留空适用于全部任务" value="${esc(d.strictTags)}" />
-                </div>
-                <div class="setting-row"><div class="setting-label"><span>AI 自主完结需要适用的必需门禁、当前版本和逐项证据。未配置门禁时请人工验收。批准方案始终需要人工同意。</span></div></div>
+                ${
+                  d.qualityGates.length === 0
+                    ? `<div class="conn-empty-row">未配置自动检查命令。添加后，AI 提交执行报告时将自动实跑校验命令并记录通过结果。</div>`
+                    : `<div class="proj-gate-list">
+                         ${d.qualityGates
+                           .map(
+                             (g, idx) => `
+                           <div class="proj-gate-item" data-gate-row-idx="${idx}">
+                             <div class="proj-gate-top">
+                               <label class="proj-gate-field">
+                                 <span>名称</span>
+                                 <input type="text" class="ag-input" data-gate-field="name" value="${esc(g.name)}" placeholder="例如：单元测试" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>标识 ID</span>
+                                 <input type="text" class="ag-input" data-gate-field="id" value="${esc(g.id)}" placeholder="unit-test" style="font-family:var(--ag-font-mono);font-size:12px;" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>超时(秒)</span>
+                                 <input type="number" class="ag-input" data-gate-field="timeoutSec" value="${Number(g.timeoutSec) || 120}" min="5" max="600" />
+                               </label>
+                               <div style="display:flex;align-items:center;gap:10px;height:31px;justify-content:flex-end;">
+                                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ag-text-secondary);cursor:pointer;white-space:nowrap;">
+                                   <input type="checkbox" data-gate-field="required" ${g.required !== false ? 'checked' : ''} />
+                                   <span>必过</span>
+                                 </label>
+                                 <button type="button" class="tag-mgr-del-btn" data-remove-gate-idx="${idx}" title="移除此检查项">✕</button>
+                               </div>
+                             </div>
+                             <div class="proj-gate-bottom">
+                               <label class="proj-gate-field">
+                                 <span>执行命令</span>
+                                 <input type="text" class="ag-input" data-gate-field="command" value="${esc(g.command)}" placeholder="例如：npm test" style="font-family:var(--ag-font-mono);font-size:12px;" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>工作目录（可选）</span>
+                                 <input type="text" class="ag-input" data-gate-field="cwd" aria-label="检查工作目录" value="${esc(g.cwd || '')}" placeholder="相对项目根目录，留空为根目录" />
+                               </label>
+                               <label class="proj-gate-field">
+                                 <span>限定标签（可选）</span>
+                                 <input type="text" class="ag-input" data-gate-field="whenTags" value="${esc(g.whenTags)}" placeholder="逗号分隔，留空全匹配" />
+                               </label>
+                             </div>
+                           </div>
+                         `
+                           )
+                           .join('')}
+                       </div>`
+                }
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:2px;">
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>严格验收要求</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">开启后，人工与 AI 验收都必须提供逐项检查证据</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>启用严格验收</strong>
+                    <span>要求任务验收前必须通过指定的必过检查，并对每条验收清单提供对应证据</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="projCfgStrict" ${d.strict ? 'checked' : ''} />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="proj-strict-details ${d.strict ? '' : 'is-dimmed'}" id="projStrictDetailsWrap">
+                  <div class="proj-override-grid" style="padding:0;">
+                    <div class="proj-override-field">
+                      <label for="projCfgRequired">必需检查 ID</label>
+                      <input class="ag-input" id="projCfgRequired" style="height:32px;font-family:var(--ag-font-mono);font-size:12px;" placeholder="多个 ID 用逗号分隔，如 unit-test, lint" value="${esc(d.requiredGates)}" />
+                      <span class="proj-override-hint">需对应上方「自动检查命令」中的标识 ID</span>
+                    </div>
+                    <div class="proj-override-field">
+                      <label for="projCfgStrictTags">仅对指定标签生效（可选）</label>
+                      <input class="ag-input" id="projCfgStrictTags" style="height:32px;font-size:12.5px;" placeholder="留空表示对项目全部任务生效" value="${esc(d.strictTags)}" />
+                      <span class="proj-override-hint">多个标签用逗号分隔</span>
+                    </div>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--ag-text-tertiary);line-height:1.5;">
+                    说明：AI 自主完结同样需要通过必需检查、验证最新代码版本并提供逐项证据；批准方案始终需要人工同意。
+                  </div>
+                </div>
+              </div>
+
+              <div class="proj-sticky-bar">
                 <div>
                   ${
-                    info.parseError ? `<div role="alert">配置解析失败，请修复文件后重新加载。${esc(info.parseError)}</div>` :
                     info.exists
-                      ? `<button type="button" class="btn btn-outline btn-md" id="btnResetProjectConfig">恢复跟随全局</button>`
-                      : ''
+                      ? `<button type="button" class="btn btn-outline btn-sm" id="btnResetProjectConfig">恢复跟随全局</button>`
+                      : `<span style="font-size:12px;color:var(--ag-text-tertiary);">尚未生成项目专属 .taskboard.json</span>`
                   }
                 </div>
-                <button type="button" class="btn btn-outline btn-md" id="btnReloadProjectConfig">重新加载</button>
-                <button type="button" class="btn btn-primary btn-md" id="btnSaveProjectConfig" ${info.parseError ? 'disabled' : ''}>保存项目规则</button>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnReloadProjectConfig">重新加载</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveProjectConfig" ${info.parseError ? 'disabled' : ''}>保存项目规则</button>
+                </div>
               </div>
             </div>
           `;
