@@ -1121,8 +1121,14 @@ export async function handleToolCall(name, args = {}) {
           policyHint = '请提示用户在 Taskboard 看板中确认验收。';
         }
       }
+      const reviewBlock =
+        res.autoReviewMode === 'same_session_subagent' && res.autoReviewPrompt
+          ? `\n\n【自动代码复审已启用（当前会话内委派子代理，无需新开会话）】\n请先不要结束本轮回复，立即按以下指引调用 \`invoke_subagent\` 委派独立只读子代理 \`code-reviewer\` 完成复审，待复审结论返回后再一并向用户汇报：\n\n${res.autoReviewPrompt}`
+          : res.autoReviewQueued
+            ? '\n- 已自动排入独立 AI 代码复审会话。'
+            : '';
       return textResult(
-        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${deferNote}${gateSummary}${riskLine}${policyHint ? `\n${policyHint}` : ''}`
+        `任务 ${res.task.id} 执行报告已提交，已移入待确认列${nextNote}。${deferNote}${gateSummary}${riskLine}${policyHint ? `\n${policyHint}` : ''}${reviewBlock}`
       );
     }
 
@@ -1341,7 +1347,8 @@ export async function handleToolCall(name, args = {}) {
                 p.extraContext ? String(p.extraContext) : '',
                 { skipQueue: true }
               );
-              const rawTitle = `[${taskRow.id}] ${String(taskRow.title || '').replace(/\s+/g, ' ').trim()}`;
+              const isReview = /code-reviewer|taskboard_submit_review|独立只读代码复审/.test(String(prep.dispatchPrompt || ''));
+              const rawTitle = `${isReview ? '[复审]' : ''}[${taskRow.id}] ${String(taskRow.title || '').replace(/\s+/g, ' ').trim()}`;
               const convTitle = rawTitle.length > 80 ? `${rawTitle.slice(0, 77)}...` : rawTitle;
               const modelArg = resolveAgentApiModelArg(taskRow, getCachedCliModels(db));
               const created = await createProjectConversationViaApi({
@@ -1382,8 +1389,39 @@ export async function handleToolCall(name, args = {}) {
           );
         }
         case 'dispatch_code_review': {
+          const rawTargetId = String(p.targetConversationId || '').trim();
+          const wantsProjectNew = rawTargetId === '__PROJECT_NEW__';
+          if (wantsProjectNew && !p.skipQueue && hasConversationServiceEnv()) {
+            const taskRow = db
+              .prepare('SELECT id, title, workspace_path, model_name, model_tier, reasoning_effort FROM tasks WHERE id = ?')
+              .get(String(p.taskId));
+            const projectId = taskRow ? resolveOfficialProjectId(String(taskRow.workspace_path || '')) : '';
+            if (taskRow && projectId) {
+              const prep = enqueueCodeReviewDispatch(db, String(p.taskId), {
+                targetConversationId: '__PROJECT_NEW__',
+                skipQueue: true,
+              });
+              const rawTitle = `[复审][${taskRow.id}] ${String(taskRow.title || '').replace(/\s+/g, ' ').trim()}`;
+              const convTitle = rawTitle.length > 80 ? `${rawTitle.slice(0, 77)}...` : rawTitle;
+              const created = await createProjectConversationViaApi({
+                projectId,
+                title: convTitle,
+                prompt: prep.dispatchPrompt,
+              });
+              return textResult(
+                JSON.stringify({
+                  queued: false,
+                  createdInProject: true,
+                  queueId: null,
+                  action: 'new_project_conversation',
+                  targetConversationId: created.conversationId || null,
+                  dispatchPrompt: prep.dispatchPrompt,
+                })
+              );
+            }
+          }
           const enq = enqueueCodeReviewDispatch(db, String(p.taskId), {
-            targetConversationId: p.targetConversationId || null,
+            targetConversationId: rawTargetId || undefined,
             skipQueue: Boolean(p.skipQueue),
           });
           return textResult(
@@ -1592,7 +1630,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.27.0',
+            version: '0.28.0',
           },
         },
       };

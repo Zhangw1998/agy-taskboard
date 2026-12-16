@@ -65,11 +65,17 @@ export function matchesCron(expr, date) {
   });
 }
 
-export function buildConversationTitle(taskRow) {
+export function isCodeReviewPrompt(prompt) {
+  return /code-reviewer|taskboard_submit_review|独立只读代码复审/.test(String(prompt || ''));
+}
+
+export function buildConversationTitle(taskRow, prompt = '') {
   if (!taskRow) return '';
   const id = String(taskRow.id || '').trim();
   const rawTitle = String(taskRow.title || '').replace(/\s+/g, ' ').trim();
-  const combined = id && rawTitle ? `[${id}] ${rawTitle}` : id || rawTitle;
+  const reviewPrefix = isCodeReviewPrompt(prompt) ? '[复审]' : '';
+  const base = id && rawTitle ? `[${id}] ${rawTitle}` : id || rawTitle;
+  const combined = reviewPrefix && base ? `${reviewPrefix}${base}` : base;
   return combined.length > 80 ? `${combined.slice(0, 77)}...` : combined;
 }
 
@@ -95,7 +101,7 @@ export function buildAgentApiArgs(item, taskRow = null, options = {}) {
     args.push(String(item.target_conversation_id), String(item.prompt));
     return args;
   }
-  const title = buildConversationTitle(taskRow);
+  const title = buildConversationTitle(taskRow, item.prompt);
   const args = ['new-conversation'];
   if (modelArg) args.push(`--model=${modelArg}`);
   if (title) args.push(`--title=${title}`);
@@ -112,7 +118,7 @@ async function executeAgentApi(item, taskRow = null, options = {}) {
       const modelArg = resolveAgentApiModelArg(taskRow || {}, options.availableModels || []);
       await createProjectConversationViaApi({
         projectId,
-        title: buildConversationTitle(taskRow),
+        title: buildConversationTitle(taskRow, item.prompt),
         model: modelArg,
         prompt: String(item.prompt || ''),
       });

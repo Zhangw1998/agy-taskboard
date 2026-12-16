@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,14 +14,16 @@ const { normalizeModelSelection, resolveAgentApiModelArg } = await import('../sc
 const {
   DEFAULT_DISPATCH_PROMPT_TEMPLATES,
   buildTaskDispatchPrompt,
+  claimTask,
   createTask,
   enqueueCodeReviewDispatch,
   enqueueTaskDispatch,
   getPreferences,
   pinWorkspace,
   savePreferences,
+  submitExecutionReport,
 } = await import('../scripts/lib/state-machine.mjs');
-const { buildAgentApiArgs } = await import('../scripts/sidecar-dispatcher.mjs');
+const { buildAgentApiArgs, buildConversationTitle } = await import('../scripts/sidecar-dispatcher.mjs');
 const { buildPolicyOverrideMatrix, getRuntimeHealth, inspectProjectConfig, saveProjectConfig } =
   await import('../scripts/lib/config-service.mjs');
 const { composeAppHtml } = await import('../scripts/build-ui.mjs');
@@ -523,6 +526,121 @@ test('跨项目直接新建会话：ConversationService/CreateConversation 传�
   } finally {
     db.close();
   }
+});
+
+test('自动代码复审：默认同会话委派子代理不开新会话，独立会话按项目路由并带 [复审] 前缀，已自动完结不重复触发', () => {
+  assert.equal(DEFAULT_PREFERENCES.autoCodeReviewMode, 'same_session_subagent');
+  assert.equal(
+    buildConversationTitle({ id: 'COME-1', title: '修复标题显示' }, '请调用 invoke_subagent 委派 code-reviewer'),
+    '[复审][COME-1] 修复标题显示'
+  );
+  assert.equal(
+    buildConversationTitle({ id: 'COME-1', title: '修复标题显示' }, '请按以下步骤完成'),
+    '[COME-1] 修复标题显示'
+  );
+
+  const dbDir = fs.mkdtempSync(path.join(root, 'auto-review-'));
+  const wsDir = fs.mkdtempSync(path.join(root, 'auto-review-ws-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    // 1. Default same_session_subagent mode: returns inline review prompt and enqueues 0 new sessions
+    savePreferences(db, {
+      enableAutoCodeReview: true,
+      autoCodeReviewMode: 'same_session_subagent',
+      agentCompletePolicy: 'chat_confirmed',
+    });
+    const t1 = createTask(db, { workspacePath: wsDir, title: '同会话子代理复审', isolationMode: 'direct' });
+    claimTask(db, { taskId: t1.id, workspacePath: wsDir });
+    const rep1 = submitExecutionReport(db, {
+      taskId: t1.id,
+      summary: '已修复逻辑',
+      files: ['a.js'],
+      verification: 'ok',
+      checkAll: true,
+    });
+    assert.equal(rep1.task.status, 'review');
+    assert.equal(rep1.autoReviewMode, 'same_session_subagent');
+    assert.equal(rep1.autoReviewQueued, false);
+    assert.match(rep1.autoReviewPrompt, /code-reviewer/);
+    const q1 = db.prepare('SELECT COUNT(*) AS cnt FROM dispatch_queue WHERE task_id = ?').get(t1.id);
+    assert.equal(Number(q1.cnt), 0, 'same_session_subagent must not enqueue a second conversation');
+
+    // 2. new_conversation mode: routes to __PROJECT_NEW__ (target project) instead of null (dispatcher)
+    savePreferences(db, {
+      enableAutoCodeReview: true,
+      autoCodeReviewMode: 'new_conversation',
+      defaultDispatchTarget: 'project',
+    });
+    const t2 = createTask(db, { workspacePath: wsDir, title: '独立会话复审按项目路由', isolationMode: 'direct' });
+    claimTask(db, { taskId: t2.id, workspacePath: wsDir });
+    const rep2 = submitExecutionReport(db, {
+      taskId: t2.id,
+      summary: '已修复逻辑',
+      files: ['b.js'],
+      verification: 'ok',
+      checkAll: true,
+    });
+    assert.equal(rep2.autoReviewMode, 'new_conversation');
+    assert.equal(rep2.autoReviewQueued, true);
+    const q2 = db.prepare('SELECT action, target_conversation_id, prompt FROM dispatch_queue WHERE task_id = ?').get(t2.id);
+    assert.equal(q2.action, 'new_conversation');
+    assert.equal(q2.target_conversation_id, '__PROJECT_NEW__');
+    assert.equal(buildConversationTitle({ id: t2.id, title: t2.title }, q2.prompt), `[复审][${t2.id}] 独立会话复审按项目路由`);
+
+    // 3. Explicit dispatcher preference still routes to null (dispatcher)
+    savePreferences(db, { defaultDispatchTarget: 'dispatcher' });
+    const revDisp = enqueueCodeReviewDispatch(db, t2.id);
+    assert.equal(revDisp.targetConversationId, null);
+
+    // 4. When autoComplete moves task to done, auto code review must NOT be triggered
+    execFileSync('git', ['init'], { cwd: wsDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: wsDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: wsDir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(wsDir, 'c.js'), 'export const ok = true;\n', 'utf8');
+    fs.writeFileSync(
+      path.join(wsDir, '.taskboard.json'),
+      JSON.stringify({
+        agentCompletePolicy: 'auto_on_pass',
+        qualityGates: [{ id: 'pass-gate', name: 'Pass', command: 'node -e "process.exit(0)"', required: true }],
+      }),
+      'utf8'
+    );
+    execFileSync('git', ['add', '.'], { cwd: wsDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: wsDir, stdio: 'ignore' });
+    savePreferences(db, {
+      enableAutoCodeReview: true,
+      autoCodeReviewMode: 'new_conversation',
+      agentCompletePolicy: 'auto_on_pass',
+      defaultDispatchTarget: 'project',
+    });
+    const t3 = createTask(db, {
+      workspacePath: wsDir,
+      title: '自动完结不重复复审',
+      isolationMode: 'direct',
+      checklist: ['验证通过'],
+    });
+    const claimed3 = claimTask(db, { taskId: t3.id, workspacePath: wsDir });
+    const chkId = claimed3.task.checklist[0].id;
+    const rep3 = submitExecutionReport(db, {
+      taskId: t3.id,
+      summary: '已完成',
+      files: ['c.js'],
+      verification: 'pass-gate passed',
+      autoComplete: true,
+      itemEvidence: [{ itemId: chkId, gateId: 'pass-gate', detail: 'pass-gate exit 0' }],
+    });
+    assert.equal(rep3.autoCompleted, true);
+    assert.equal(rep3.task.status, 'done');
+    assert.equal(rep3.autoReviewQueued, false);
+    assert.equal(rep3.autoReviewMode, null);
+    const q3 = db.prepare('SELECT COUNT(*) AS cnt FROM dispatch_queue WHERE task_id = ?').get(t3.id);
+    assert.equal(Number(q3.cnt), 0, 'autoCompleted task must not enqueue redundant code review');
+  } finally {
+    db.close();
+  }
+
+  const html = composeAppHtml();
+  assert.match(html, /data-pref-select="autoCodeReviewMode"/);
 });
 
 

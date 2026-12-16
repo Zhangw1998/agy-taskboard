@@ -153,7 +153,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.27.0' },
+              appInfo: { name: 'Taskboard', version: '0.28.0' },
               appCapabilities: {},
             },
             2500
@@ -1338,6 +1338,9 @@
           state.preferences = res.preferences;
           syncEffectiveTheme();
           renderHeader();
+          if (togKey === 'enableAutoCodeReview' && state.view === 'settings') {
+            renderSettingsPane();
+          }
           showToast('设置已保存');
           return;
         }
@@ -2211,22 +2214,43 @@
             btn.textContent = '派发复审中…';
             try {
               const wsPath = state.activeTask.workspacePath;
-              const plan = resolveDispatchPlan(wsPath, '');
-              if (plan.kind === 'project_session') {
+              const reviewMode = state.preferences?.autoCodeReviewMode || 'same_session_subagent';
+              const lastExecConv = String(state.activeTask?.executions?.[0]?.conversationId || '').trim();
+              const proj = getProjectMetaByWorkspace(wsPath);
+              const canReuseExecSession =
+                reviewMode === 'same_session_subagent' &&
+                lastExecConv &&
+                !lastExecConv.startsWith('conv-') &&
+                (proj?.recentSessions || []).some((s) => s.id === lastExecConv);
+
+              if (canReuseExecSession) {
                 await callUiAction('dispatch_code_review', {
                   taskId,
-                  targetConversationId: plan.conversationId,
+                  targetConversationId: lastExecConv,
                 });
-                showToast(`已在项目会话中派发 AI 复审：${taskId}`);
-              } else if (plan.kind === 'dispatcher') {
-                await callUiAction('dispatch_code_review', { taskId });
-                showToast(`已在 taskboard/dispatcher 派发独立 AI 复审：${taskId}`);
+                showToast(`已在原执行会话中委派 code-reviewer 复审：${taskId}`);
               } else {
-                const enq = await callUiAction('dispatch_code_review', { taskId, skipQueue: true });
-                const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, enq.dispatchPrompt);
-                if (apiCreated) {
-                  showToast(`已在对应项目中新开独立只读 AI 复审：${taskId}`);
+                const plan = resolveDispatchPlan(wsPath, '');
+                if (plan.kind === 'project_session') {
+                  await callUiAction('dispatch_code_review', {
+                    taskId,
+                    targetConversationId: plan.conversationId,
+                  });
+                  showToast(`已在项目会话中派发 AI 复审：${taskId}`);
+                } else if (plan.kind === 'dispatcher') {
+                  await callUiAction('dispatch_code_review', {
+                    taskId,
+                    targetConversationId: DISPATCH_TARGET_DISPATCHER,
+                  });
+                  showToast(`已在 taskboard/dispatcher 派发独立 AI 复审：${taskId}`);
+                } else if (canCreateProjectConversationViaApi(wsPath)) {
+                  await callUiAction('dispatch_code_review', {
+                    taskId,
+                    targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+                  });
+                  showToast(`已在对应项目中新开 [复审] 会话：${taskId}`);
                 } else {
+                  const enq = await callUiAction('dispatch_code_review', { taskId, skipQueue: true });
                   let ok = false;
                   if (canHostCreateProjectConversation(wsPath)) {
                     ok = await launchBackgroundConversation(enq.dispatchPrompt);

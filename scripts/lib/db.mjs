@@ -250,6 +250,7 @@ export const DEFAULT_PREFERENCES = {
   dispatchPromptCodeReview: '',
   uiVerificationPrompt: '',
   enableAutoCodeReview: false,
+  autoCodeReviewMode: 'same_session_subagent', // 'same_session_subagent' | 'new_conversation'
   autoCheckUpdates: true,
   autoCaptureSessions: false,
 };

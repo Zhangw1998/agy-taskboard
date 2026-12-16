@@ -483,7 +483,7 @@
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.27.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.28.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -766,12 +766,22 @@
                   <div class="setting-row">
                     <div class="setting-label">
                       <strong>提交报告后自动拉起 AI 独立复审</strong>
-                      <span>由只读审查角色检查改动风险与遗漏</span>
+                      <span>由只读审查角色检查改动风险与遗漏（已自动完结的任务不重复触发）</span>
                     </div>
                     <label class="switch">
                       <input type="checkbox" data-pref-toggle="enableAutoCodeReview" ${p.enableAutoCodeReview ? 'checked' : ''} />
                       <span class="slider"></span>
                     </label>
+                  </div>
+                  <div class="setting-row" style="${p.enableAutoCodeReview ? '' : 'opacity:0.55;'}">
+                    <div class="setting-label">
+                      <strong>自动复审执行方式</strong>
+                      <span>默认在原修复会话内直接委派隔离只读子代理 code-reviewer，不额外新增会话</span>
+                    </div>
+                    <select class="ag-select" data-pref-select="autoCodeReviewMode" style="height:34px;min-width:250px;">
+                      <option value="same_session_subagent" ${(p.autoCodeReviewMode || 'same_session_subagent') === 'same_session_subagent' ? 'selected' : ''}>原修复会话内委派子代理（推荐）</option>
+                      <option value="new_conversation" ${p.autoCodeReviewMode === 'new_conversation' ? 'selected' : ''}>在目标项目新开独立复审会话</option>
+                    </select>
                   </div>
                   <div class="setting-row">
                     <div class="setting-label">

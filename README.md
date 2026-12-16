@@ -77,6 +77,11 @@ agy plugin install ./agy-taskboard
 1. **看板设置页配置**：在「设置 → Spec 与模型规则」中填写全局 **UI 任务附加验收指令**，或开启「提交报告后自动派发 AI 独立复审」。
 2. **本地规则覆盖**：在插件目录创建 `rules/AGENTS.local.md`（已加入 `.gitignore`，不会污染开源仓库）补充个人专属约束。
 
+## 0.28.0 · 自动复审同会话子代理模式与项目路由修复
+
+- **同会话子代理自动复审（默认，0 新增会话）**：新增 `autoCodeReviewMode` 设置项（默认 `same_session_subagent`，可在「设置 → 派发与验收 → 高级选项与后台状态」切换为 `new_conversation`）；开启自动复审后，`taskboard_submit_report` 不再额外新开会话，而是直接返回渲染后的「AI 独立代码复审模板」指示当前会话本轮委派只读隔离的 `code-reviewer` 子代理完成审查；手动点击「AI 复审」同样优先复用原执行会话。
+- **自动完结去重与目标项目路由修复**：将自动复审判断移至 `autoComplete` 之后，已自动完结（`done`）的任务不再重复拉起复审；独立会话复审按项目默认派发位置自动路由（默认在目标项目内新开，不再误落 `taskboard/dispatcher`），并统一加上 `[复审][TASK-ID]` 标题前缀以便区分。
+
 ## 0.27.0 · 精确模型透传、跨项目直建会话与可编辑短行派发提示词
 
 - **精确模型透传与档位误判修复**：修复 `inferModelTier` 未加词边界导致 `gemini-*` 模型因 `mini` 子串误判为 `flash` 的缺陷；`sidecar-dispatcher` 与自动推进轮次统一通过 `agentapi --model=<model_id>` 精确应用任务所选模型与思考强度（如 `gemini-4-neon-high`），不支持时自动降级重试。

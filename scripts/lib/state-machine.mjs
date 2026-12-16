@@ -76,6 +76,7 @@ const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list', 'triage']);
 const VALID_BRANCH_PRESETS = new Set(['task/slug-id', 'task/id', 'prefix/slug-id', 'prefix/id']);
 const VALID_PROJECT_GLOBAL_FALLBACKS = new Set(['ask', 'reuse_recent', 'dispatcher']);
 const VALID_DISPATCH_EXECUTION_MODES = new Set(['direct', 'subagent_on_reuse']);
+const VALID_AUTO_CODE_REVIEW_MODES = new Set(['same_session_subagent', 'new_conversation']);
 const VALID_SORT_MODES = new Set([
   'priority_updated',
   'updated_desc',
@@ -1070,6 +1071,11 @@ export function savePreferences(db, patch = {}) {
   merged.branchPrefix = rawBranchPrefix || DEFAULT_PREFERENCES.branchPrefix;
   merged.uiVerificationPrompt = String(merged.uiVerificationPrompt ?? '').trim();
   merged.enableAutoCodeReview = Boolean(merged.enableAutoCodeReview);
+  if (!VALID_AUTO_CODE_REVIEW_MODES.has(merged.autoCodeReviewMode)) {
+    merged.autoCodeReviewMode = VALID_AUTO_CODE_REVIEW_MODES.has(current.autoCodeReviewMode)
+      ? current.autoCodeReviewMode
+      : DEFAULT_PREFERENCES.autoCodeReviewMode;
+  }
   merged.autoCheckUpdates = merged.autoCheckUpdates !== false;
   delete merged.tapdAutoSyncMinutes;
   delete merged.tapdAutoTriage;
@@ -2843,25 +2849,20 @@ export function submitExecutionReport(db, input, options = {}) {
     );
 
     if (nextStatus === 'pending') startCycle(db, row);
-    const prefs = getPreferences(db);
-    let autoReviewQueued = false;
-    if (prefs.enableAutoCodeReview && nextStatus === 'review') {
-      try {
-        enqueueCodeReviewDispatch(db, taskId);
-        autoReviewQueued = true;
-      } catch {}
-    }
 
     return {
       task: getTaskDetail(db, taskId),
       gitEvidence,
       qualityGates,
       diffRisk,
-      autoReviewQueued,
+      autoReviewQueued: false,
+      autoReviewMode: null,
+      autoReviewPrompt: '',
       spawnedNextTaskId,
     };
   });
 
+  let finalResult = txResult;
   if (input.autoComplete && txResult.task.status === 'review') {
     try {
       const compRes = agentCompleteTask(
@@ -2877,7 +2878,7 @@ export function submitExecutionReport(db, input, options = {}) {
         },
         options
       );
-      return {
+      finalResult = {
         ...txResult,
         task: compRes.task,
         autoCompleted: true,
@@ -2886,7 +2887,7 @@ export function submitExecutionReport(db, input, options = {}) {
         specSyncOutcome: compRes.specSyncOutcome,
       };
     } catch (err) {
-      return {
+      finalResult = {
         ...txResult,
         task: getTaskDetail(db, taskId),
         autoCompleted: false,
@@ -2895,7 +2896,36 @@ export function submitExecutionReport(db, input, options = {}) {
     }
   }
 
-  return txResult;
+  // Only trigger auto code review if the task actually remains in `review`
+  // (do not trigger redundant code review when `autoComplete` already moved it to `done`).
+  const prefsAfter = getPreferences(db);
+  if (prefsAfter.enableAutoCodeReview && finalResult.task?.status === 'review') {
+    const reviewMode = VALID_AUTO_CODE_REVIEW_MODES.has(prefsAfter.autoCodeReviewMode)
+      ? prefsAfter.autoCodeReviewMode
+      : 'same_session_subagent';
+    if (reviewMode === 'same_session_subagent') {
+      const taskRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+      if (taskRow) {
+        finalResult = {
+          ...finalResult,
+          autoReviewMode: 'same_session_subagent',
+          autoReviewPrompt: buildCodeReviewPrompt(db, taskRow),
+          autoReviewQueued: false,
+        };
+      }
+    } else {
+      try {
+        enqueueCodeReviewDispatch(db, taskId);
+        finalResult = {
+          ...finalResult,
+          autoReviewMode: 'new_conversation',
+          autoReviewQueued: true,
+        };
+      } catch {}
+    }
+  }
+
+  return finalResult;
 }
 
 export function flagHumanOrComment(db, input) {
@@ -3583,17 +3613,14 @@ export function submitCodeReview(db, input) {
   });
 }
 
-export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
-  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(String(taskId || '').trim());
-  if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
-
+export function buildCodeReviewPrompt(db, row) {
   const prefs = getPreferences(db);
   const ws = String(row.workspace_path || '');
   const specHint = row.spec_path ? `（关联项目规范：${row.spec_path}）` : '';
   const specLine = row.spec_path ? `\n规范：${row.spec_path}` : '';
   const reviewTpl =
     String(prefs.dispatchPromptCodeReview || '').trim() || DEFAULT_DISPATCH_PROMPT_TEMPLATES.codeReview;
-  const dispatchPrompt = renderDispatchPromptTemplate(reviewTpl, {
+  return renderDispatchPromptTemplate(reviewTpl, {
     taskId: row.id,
     title: row.title || '',
     workspacePath: ws,
@@ -3601,11 +3628,38 @@ export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
     specHint,
     specLine,
   });
+}
 
-  const rawTarget = options.targetConversationId && !isSentinelDispatchTarget(options.targetConversationId)
-    ? String(options.targetConversationId).trim()
-    : '';
-  const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? rawTarget : null;
+export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(String(taskId || '').trim());
+  if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
+
+  const prefs = getPreferences(db);
+  const ws = String(row.workspace_path || '');
+  const dispatchPrompt = buildCodeReviewPrompt(db, row);
+
+  const rawOptTarget = String(options.targetConversationId || '').trim();
+  const explicitDispatcher = rawOptTarget === '__DISPATCHER__';
+  let wantsProjectNew = rawOptTarget === '__PROJECT_NEW__';
+  let effectiveTarget =
+    rawOptTarget && !isSentinelDispatchTarget(rawOptTarget) && conversationExistsLocally(rawOptTarget)
+      ? rawOptTarget
+      : null;
+
+  // When caller did not explicitly pin a target, honor the project's dispatch target
+  // so auto code review opens inside the target project rather than leaking to dispatcher.
+  if (!rawOptTarget) {
+    const projectConfig = loadProjectConfig(ws);
+    const effTarget = projectConfig.defaultDispatchTarget || prefs.defaultDispatchTarget || 'project';
+    if (effTarget === 'project') {
+      if (projectConfig.defaultConversationId && conversationExistsLocally(projectConfig.defaultConversationId)) {
+        effectiveTarget = String(projectConfig.defaultConversationId);
+      } else {
+        wantsProjectNew = true;
+      }
+    }
+  }
+
   if (!effectiveTarget && options.skipQueue) {
     return {
       queueId: null,
@@ -3616,6 +3670,7 @@ export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
     };
   }
 
+  const storedTarget = effectiveTarget || (!explicitDispatcher && wantsProjectNew ? '__PROJECT_NEW__' : null);
   const effectiveAction = effectiveTarget ? 'send_message' : 'new_conversation';
   const now = Date.now();
   const res = db
@@ -3623,13 +3678,13 @@ export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
       `INSERT INTO dispatch_queue (action, task_id, workspace_path, target_conversation_id, prompt, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
     )
-    .run(effectiveAction, row.id, ws, effectiveTarget, dispatchPrompt, now, now);
+    .run(effectiveAction, row.id, ws, storedTarget, dispatchPrompt, now, now);
 
   return {
     queueId: Number(res.lastInsertRowid),
     queued: true,
     action: effectiveAction,
-    targetConversationId: effectiveTarget,
+    targetConversationId: storedTarget,
     dispatchPrompt,
   };
 }

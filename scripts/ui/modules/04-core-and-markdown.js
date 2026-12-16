@@ -117,6 +117,7 @@
           dispatchPromptCodeReview: '',
           uiVerificationPrompt: '',
           enableAutoCodeReview: false,
+          autoCodeReviewMode: 'same_session_subagent',
           autoCheckUpdates: true,
           autoCaptureSessions: false,
         },
