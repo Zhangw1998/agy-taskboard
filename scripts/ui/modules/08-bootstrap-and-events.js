@@ -153,7 +153,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.26.0' },
+              appInfo: { name: 'Taskboard', version: '0.27.0' },
               appCapabilities: {},
             },
             2500
@@ -184,6 +184,12 @@
           if (data.triageSummary) state.triageSummary = data.triageSummary;
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
+          if (data.defaultDispatchPrompts && typeof data.defaultDispatchPrompts === 'object') {
+            state.defaultDispatchPrompts = data.defaultDispatchPrompts;
+          }
+          if (Array.isArray(data.dispatchPromptPlaceholders)) {
+            state.dispatchPromptPlaceholders = data.dispatchPromptPlaceholders;
+          }
           if (data.updateStatus) state.updateStatus = data.updateStatus;
           if (data.runtimeHealth) state.runtimeHealth = data.runtimeHealth;
           if (data.projectConfigInfo) {
@@ -1271,6 +1277,30 @@
         }
       });
 
+      document.getElementById('settingsContent').addEventListener('focusin', (e) => {
+        if (e.target?.matches?.('textarea[data-prompt-editor], #uiVerifyPromptInput')) {
+          state.lastFocusedPromptInputId = e.target.id || '';
+        }
+      });
+
+      document.getElementById('settingsContent').addEventListener('input', (e) => {
+        const ta = e.target?.closest?.('textarea[data-prompt-editor]');
+        if (!ta) return;
+        const prefKey = ta.dataset.promptEditor;
+        const kind = ta.dataset.promptKind || 'fast';
+        const val = ta.value;
+        const warnEl = document.querySelector(`[data-prompt-warn="${prefKey}"]`);
+        if (warnEl) {
+          const warnHtml = getPromptMissingGuard(kind, val);
+          warnEl.classList.toggle('hidden', !warnHtml);
+          if (warnHtml) warnEl.innerHTML = `<span>⚠ ${warnHtml}</span>`;
+        }
+        const prevEl = document.querySelector(`[data-prompt-preview="${prefKey}"]`);
+        if (prevEl) {
+          prevEl.textContent = renderDispatchPromptPreviewText(val);
+        }
+      });
+
       document.getElementById('settingsContent').addEventListener('change', async (e) => {
         if (e.target.id === 'projCfgStrict') {
           const wrap = document.getElementById('projStrictDetailsWrap');
@@ -1500,7 +1530,72 @@
           const res = await callUiAction('save_preferences', { uiVerificationPrompt: val });
           state.preferences = res.preferences;
           renderSettingsPane();
-          showToast(val ? 'UI 验收指令已保存' : '已恢复通用默认 UI 验收指令');
+          showToast(val ? 'UI 验收指引已保存' : '已恢复默认 UI 验收指引');
+          return;
+        }
+        const varChip = e.target.closest('[data-insert-placeholder]');
+        if (varChip) {
+          const token = varChip.dataset.insertPlaceholder || '';
+          const targetId = state.lastFocusedPromptInputId || 'promptEditorFast';
+          const ta = document.getElementById(targetId);
+          if (ta && ta.tagName === 'TEXTAREA') {
+            const start = Number.isInteger(ta.selectionStart) ? ta.selectionStart : ta.value.length;
+            const end = Number.isInteger(ta.selectionEnd) ? ta.selectionEnd : ta.value.length;
+            ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+            ta.focus();
+            ta.setSelectionRange(start + token.length, start + token.length);
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            showToast(`已插入 ${token}`);
+          } else {
+            await copyText(token);
+            showToast(`已复制 ${token}`);
+          }
+          return;
+        }
+        const savePromptBtn = e.target.closest('[data-save-prompt-key]');
+        if (savePromptBtn) {
+          const prefKey = savePromptBtn.dataset.savePromptKey;
+          const kind = savePromptBtn.dataset.promptKind || 'fast';
+          const ta = document.querySelector(`textarea[data-prompt-editor="${prefKey}"]`);
+          if (ta && prefKey) {
+            const raw = ta.value.trim();
+            const defVal = getDefaultDispatchPrompt(kind).trim();
+            const toSave = !raw || raw === defVal ? '' : raw;
+            const res = await callUiAction('save_preferences', { [prefKey]: toSave });
+            state.preferences = res.preferences;
+            renderSettingsPane();
+            showToast(toSave ? '派发模板已保存' : '内容与默认一致，已使用内置默认模板');
+          }
+          return;
+        }
+        const resetPromptBtn = e.target.closest('[data-reset-prompt-key]');
+        if (resetPromptBtn) {
+          const prefKey = resetPromptBtn.dataset.resetPromptKey;
+          if (prefKey) {
+            const res = await callUiAction('save_preferences', { [prefKey]: '' });
+            state.preferences = res.preferences;
+            renderSettingsPane();
+            showToast('已恢复默认派发模板');
+          }
+          return;
+        }
+        if (e.target.id === 'btnResetAllDispatchPrompts') {
+          const ok = await uiConfirm('确定将所有派发提示词与 UI 验收指引恢复为内置默认吗？', {
+            title: '全部恢复默认',
+            confirmText: '恢复默认',
+          });
+          if (!ok) return;
+          const res = await callUiAction('save_preferences', {
+            dispatchPromptFast: '',
+            dispatchPromptPlan: '',
+            dispatchPromptSubagent: '',
+            dispatchPromptTriage: '',
+            dispatchPromptCodeReview: '',
+            uiVerificationPrompt: '',
+          });
+          state.preferences = res.preferences;
+          renderSettingsPane();
+          showToast('全部派发提示词已恢复默认');
           return;
         }
         if (e.target.id === 'btnCheckUpdate') {
@@ -2032,13 +2127,18 @@
             state.activeTask = res.task;
             let dispatchToast = '';
             if (dispatchNow && plan?.kind === 'project_new' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
-                dispatchToast = fb.toast || '';
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (apiCreated) {
+                dispatchToast = apiCreated.toast || '';
+              } else {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                  dispatchToast = fb.toast || '';
+                }
               }
             }
             renderDetailModal(true);
@@ -2089,12 +2189,15 @@
             });
             state.activeTask = res.task;
             if (wakeAgent && res.dispatchAction === 'host_new_conversation' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (!apiCreated) {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                }
               }
             }
             renderDetailModal(true);
@@ -2120,15 +2223,20 @@
                 showToast(`已在 taskboard/dispatcher 派发独立 AI 复审：${taskId}`);
               } else {
                 const enq = await callUiAction('dispatch_code_review', { taskId, skipQueue: true });
-                let ok = false;
-                if (canHostCreateProjectConversation(wsPath)) {
-                  ok = await launchBackgroundConversation(enq.dispatchPrompt);
-                }
-                if (ok) {
+                const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, enq.dispatchPrompt);
+                if (apiCreated) {
                   showToast(`已在对应项目中新开独立只读 AI 复审：${taskId}`);
                 } else {
-                  const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, enq.dispatchPrompt);
-                  if (fb.launched) showToast(fb.toast || `已派发 AI 复审：${taskId}`);
+                  let ok = false;
+                  if (canHostCreateProjectConversation(wsPath)) {
+                    ok = await launchBackgroundConversation(enq.dispatchPrompt);
+                  }
+                  if (ok) {
+                    showToast(`已在对应项目中新开独立只读 AI 复审：${taskId}`);
+                  } else {
+                    const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, enq.dispatchPrompt);
+                    if (fb.launched) showToast(fb.toast || `已派发 AI 复审：${taskId}`);
+                  }
                 }
               }
             } catch (err) {
@@ -2250,12 +2358,15 @@
             });
             state.activeTask = res.task;
             if (wakeAgent && res.dispatchAction === 'host_new_conversation' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (!apiCreated) {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                }
               }
             }
             renderDetailModal(true);

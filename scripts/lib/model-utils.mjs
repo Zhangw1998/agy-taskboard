@@ -73,7 +73,7 @@ export function inferModelTier(rawModelId, reasoningEffort = 'auto') {
   }
   if (s === 'flash') return 'flash';
   if (s === 'pro') return 'pro';
-  if (/(flash|haiku|lite|mini|nano|fast)/.test(s)) {
+  if (/(?:^|[-_/\s])(flash|haiku|lite|mini|nano|fast)(?:$|[-_/\s])/.test(s)) {
     return 'flash';
   }
   return 'pro';
@@ -245,7 +245,7 @@ export function normalizeModelSelection(
       const clampedEffort = supported.includes(eff) ? eff : 'auto';
       return {
         modelName: baseId,
-        modelTier: tStr === 'pro' || tStr === 'flash' ? tStr : inferModelTier(baseId, clampedEffort),
+        modelTier: inferModelTier(baseId, clampedEffort),
         reasoningEffort: clampedEffort,
       };
     }
@@ -261,10 +261,7 @@ export function normalizeModelSelection(
       const clampedEffort = supported.includes(resolvedEffort) ? resolvedEffort : 'auto';
       return {
         modelName: baseId,
-        modelTier:
-          fallbackTier === 'pro' || fallbackTier === 'flash'
-            ? fallbackTier
-            : inferModelTier(baseId, clampedEffort),
+        modelTier: inferModelTier(baseId, clampedEffort),
         reasoningEffort: clampedEffort,
       };
     }
@@ -314,12 +311,17 @@ function parseCliModelsOutput(rawOut) {
       const baseId = normalizeBaseModelId(lowerTok);
       if (!baseId) continue;
       const label = formatModelLabel(baseId);
-      if (!discovered.some((m) => m.id === baseId || m.label === label)) {
+      const existing = discovered.find((m) => m.id === baseId || m.label === label);
+      if (existing) {
+        if (!Array.isArray(existing.rawIds)) existing.rawIds = [];
+        if (!existing.rawIds.includes(lowerTok)) existing.rawIds.push(lowerTok);
+      } else {
         discovered.push({
           id: baseId,
           label,
           tier: inferModelTier(baseId),
           efforts: getSupportedEffortsForModel(baseId),
+          rawIds: [lowerTok],
         });
       }
     }
@@ -508,6 +510,57 @@ export function discoverModelContext(boardDb) {
     models: baseList,
     effortLabels: EFFORT_OPTION_LABELS,
   };
+}
+
+export function getCachedCliModels(boardDb) {
+  if (Array.isArray(cachedCliModels) && cachedCliModels.length > 0) {
+    return cachedCliModels;
+  }
+  const persisted = readPersistedCliModels(boardDb);
+  return Array.isArray(persisted?.models) ? persisted.models : [];
+}
+
+/**
+ * Resolves the exact `--model=<id>` argument for `agentapi new-conversation`
+ * and `agentapi send-message --as-user`. Returns `""` when default/auto should be used.
+ */
+export function resolveAgentApiModelArg(row = {}, availableModels = []) {
+  if (!row || typeof row !== 'object') return '';
+  const baseId = canonicalizeModelId(row.model_name ?? row.modelName ?? '');
+  const effort = normalizeEffortValue(row.reasoning_effort ?? row.reasoningEffort ?? 'auto');
+  const tier = String(row.model_tier || row.modelTier || 'inherit').trim().toLowerCase();
+
+  if (baseId) {
+    const matched = Array.isArray(availableModels)
+      ? availableModels.find((m) => m && String(m.id || '').toLowerCase() === baseId.toLowerCase())
+      : null;
+    const rawIds = Array.isArray(matched?.rawIds)
+      ? matched.rawIds.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+
+    if (effort !== 'auto') {
+      if (baseId.includes('orchestrator')) return baseId;
+      const candidate = `${baseId}-${effort}`;
+      if (rawIds.length > 0) {
+        if (rawIds.includes(candidate)) return candidate;
+        if (rawIds.includes(baseId)) return baseId;
+      }
+      return candidate;
+    }
+
+    if (rawIds.length > 0) {
+      if (rawIds.includes(baseId)) return baseId;
+      if (rawIds.includes(`${baseId}-medium`)) return `${baseId}-medium`;
+      if (rawIds.includes(`${baseId}-high`)) return `${baseId}-high`;
+      return rawIds[0];
+    }
+    return baseId;
+  }
+
+  if (effort === 'high' || effort === 'xhigh' || effort === 'max') return 'pro';
+  if (effort === 'low') return 'flash';
+  if (tier === 'pro' || tier === 'flash') return tier;
+  return '';
 }
 
 export function resolveTaskModelDisplay(row) {

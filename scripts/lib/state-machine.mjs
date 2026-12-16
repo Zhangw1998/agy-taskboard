@@ -32,6 +32,11 @@ import {
   resolveTaskModelDisplay,
 } from './model-utils.mjs';
 import {
+  DEFAULT_DISPATCH_PROMPT_TEMPLATES,
+  DISPATCH_PROMPT_PLACEHOLDERS,
+  renderDispatchPromptTemplate,
+} from './prompt-templates.mjs';
+import {
   appendLessonToAgentsMd,
   discoverProjectSpecs,
   initProjectAgentsMd,
@@ -70,6 +75,7 @@ const VALID_CRON_POLICIES = new Set(['spawn_next', 'reset_todo']);
 const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list', 'triage']);
 const VALID_BRANCH_PRESETS = new Set(['task/slug-id', 'task/id', 'prefix/slug-id', 'prefix/id']);
 const VALID_PROJECT_GLOBAL_FALLBACKS = new Set(['ask', 'reuse_recent', 'dispatcher']);
+const VALID_DISPATCH_EXECUTION_MODES = new Set(['direct', 'subagent_on_reuse']);
 const VALID_SORT_MODES = new Set([
   'priority_updated',
   'updated_desc',
@@ -878,43 +884,64 @@ export function attachArtifactsToLatestReport(db, input = {}, options = {}) {
   });
 }
 
+export { DEFAULT_DISPATCH_PROMPT_TEMPLATES, DISPATCH_PROMPT_PLACEHOLDERS, renderDispatchPromptTemplate };
+
 export function buildTaskDispatchPrompt(row, extraContext = '', options = {}) {
   const taskId = row.id;
-  const ws = row.workspace_path || row.workspacePath;
-  const title = row.title;
+  const ws = row.workspace_path || row.workspacePath || '';
+  const title = row.title || '';
   const specPath = row.spec_path ?? row.specPath;
   const tags = parseTagsJson(row.tags_json ?? row.tags);
-  const tier = row.model_tier || row.modelTier || 'inherit';
   const explicitModel = canonicalizeModelId(row.model_name ?? row.modelName ?? '');
   const effort = normalizeEffortValue(row.reasoning_effort ?? row.reasoningEffort ?? 'auto');
   const effortText = effort !== 'auto' ? EFFORT_OPTION_LABELS[effort] || effort : '';
   const specHint = specPath ? `（关联项目规范：${specPath}）` : '';
+  const specLine = specPath ? `\n规范：${specPath}` : '';
   const uiBlock = isUiTaggedTask(tags)
-    ? buildUiVerificationGuidance(specPath, options.uiVerificationPrompt || '')
+    ? `\n${buildUiVerificationGuidance(specPath, options.uiVerificationPrompt || '')}`
     : '';
-  const extraBlock = extraContext ? `\n${extraContext}\n` : '';
+  const cleanExtra = String(extraContext || '').trim();
+  const extraBlock = cleanExtra ? `\n${cleanExtra}` : '';
+  const extraLine = cleanExtra ? `\n补充：${cleanExtra}` : '';
+  const claimCall = `taskboard_claim({ taskId: ${JSON.stringify(taskId)}, workspacePath: ${JSON.stringify(ws)} })`;
+  const modelPart = explicitModel ? formatModelLabel(explicitModel) : '自动模型';
+  const modelLabel = effortText ? `${modelPart} · 思考强度 ${effortText}` : modelPart;
+  const strictApplies = Boolean(options.strictAcceptance);
+  const submitHint = strictApplies
+    ? '严格验收项目，请通过 itemEvidence 逐项提交门禁与断言证据'
+    : '普通任务可传 checkAll: true 一次性勾选已验证清单';
 
-  const claimCallLiteral = `taskboard_claim({ taskId: ${JSON.stringify(taskId)}, workspacePath: ${JSON.stringify(ws)} })`;
-  if (explicitModel || effortText || tier === 'pro' || tier === 'flash') {
-    const subagentName = resolveTargetAgentName(row);
-    const modelPart = explicitModel ? formatModelLabel(explicitModel) : '自动模型';
-    const effortPart = effortText ? ` · 思考强度 ${effortText}` : '';
-    const chosenDesc = `${modelPart}${effortPart}`;
-    return (
-      `任务 ${taskId}（「${title}」，项目目录：${ws}）配置为 **${chosenDesc}** 执行。` +
-      `${extraBlock}` +
-      `\n请调用 \`invoke_subagent\` 委派给插件内置子代理 \`${subagentName}\` 处理该任务：` +
-      `让子代理在项目 ${ws} 下直接调用 \`${claimCallLiteral}\`（一次返回完整任务需求、验收清单、分支目录与规范${specHint}，无需先调 taskboard_get），完成后调用 \`taskboard_submit_report\`（支持 \`checkAll: true\` 一次性勾选已验证清单）提交结果。` +
-      `${uiBlock}`
-    );
+  const needsPlan = row.track === 'slow' && !Number(row.plan_approved);
+  const executionMode = VALID_DISPATCH_EXECUTION_MODES.has(options.executionMode)
+    ? options.executionMode
+    : 'direct';
+  const useSubagent = !needsPlan && executionMode === 'subagent_on_reuse' && Boolean(options.isReusingSession);
+  const subagentName = useSubagent ? 'task-worker' : resolveTargetAgentName(row);
+
+  let template = '';
+  if (needsPlan) {
+    template = String(options.dispatchPromptPlan || '').trim() || DEFAULT_DISPATCH_PROMPT_TEMPLATES.plan;
+  } else if (useSubagent) {
+    template = String(options.dispatchPromptSubagent || '').trim() || DEFAULT_DISPATCH_PROMPT_TEMPLATES.subagent;
+  } else {
+    template = String(options.dispatchPromptFast || '').trim() || DEFAULT_DISPATCH_PROMPT_TEMPLATES.fast;
   }
 
-  return (
-    `请处理项目 ${ws} 下的任务 ${taskId}：「${title}」${specHint}。` +
-    `${extraBlock}` +
-    `直接调用 ${claimCallLiteral} 即可一次获取任务需求说明、验收清单、分支目录与项目规范（无需重复调用 taskboard_get）；完成后调用 taskboard_submit_report（支持 checkAll: true 一次勾选全部已验证清单）提交结果。` +
-    `${uiBlock}`
-  );
+  return renderDispatchPromptTemplate(template, {
+    taskId,
+    title,
+    workspacePath: ws,
+    specPath: specPath || '',
+    specHint,
+    specLine,
+    claimCall,
+    modelLabel,
+    submitHint,
+    subagentName,
+    extraContext: extraBlock,
+    extraLine,
+    uiBlock,
+  });
 }
 
 function normalizeChecklist(rawList) {
@@ -972,10 +999,12 @@ export function getPreferences(db) {
 export function savePreferences(db, patch = {}) {
   const current = getPreferences(db);
   const nextPatch = { ...patch };
+  delete nextPatch.action;
+  delete nextPatch.payload;
   if (nextPatch.defaultModelSelect !== undefined || nextPatch.defaultReasoningEffort !== undefined) {
     const norm = normalizeModelSelection(
       nextPatch.defaultModelSelect !== undefined ? nextPatch.defaultModelSelect : current.defaultModelName || 'auto',
-      nextPatch.defaultModelTier,
+      nextPatch.defaultModelSelect !== undefined ? undefined : nextPatch.defaultModelTier,
       current.defaultModelName,
       current.defaultModelTier,
       nextPatch.defaultReasoningEffort !== undefined ? nextPatch.defaultReasoningEffort : current.defaultReasoningEffort,
@@ -987,6 +1016,8 @@ export function savePreferences(db, patch = {}) {
     delete nextPatch.defaultModelSelect;
   }
   const merged = { ...current, ...nextPatch };
+  delete merged.action;
+  delete merged.payload;
   merged.doneColumnLimit = Math.min(Math.max(Number(merged.doneColumnLimit) || 50, 10), 500);
   if (!VALID_AGENT_COMPLETE_POLICIES.has(merged.agentCompletePolicy)) {
     merged.agentCompletePolicy = VALID_AGENT_COMPLETE_POLICIES.has(current.agentCompletePolicy)
@@ -1003,6 +1034,16 @@ export function savePreferences(db, patch = {}) {
       ? current.projectGlobalFallback
       : DEFAULT_PREFERENCES.projectGlobalFallback;
   }
+  if (!VALID_DISPATCH_EXECUTION_MODES.has(merged.dispatchExecutionMode)) {
+    merged.dispatchExecutionMode = VALID_DISPATCH_EXECUTION_MODES.has(current.dispatchExecutionMode)
+      ? current.dispatchExecutionMode
+      : DEFAULT_PREFERENCES.dispatchExecutionMode;
+  }
+  merged.dispatchPromptFast = String(merged.dispatchPromptFast ?? '').trim().slice(0, 8000);
+  merged.dispatchPromptPlan = String(merged.dispatchPromptPlan ?? '').trim().slice(0, 8000);
+  merged.dispatchPromptSubagent = String(merged.dispatchPromptSubagent ?? '').trim().slice(0, 8000);
+  merged.dispatchPromptTriage = String(merged.dispatchPromptTriage ?? '').trim().slice(0, 8000);
+  merged.dispatchPromptCodeReview = String(merged.dispatchPromptCodeReview ?? '').trim().slice(0, 8000);
   merged.allowAgentMergeWorktree = Boolean(merged.allowAgentMergeWorktree);
   merged.expandUiArtifactsByDefault = Boolean(merged.expandUiArtifactsByDefault);
   merged.showModelOnCards = merged.showModelOnCards !== false;
@@ -3546,11 +3587,20 @@ export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
   const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(String(taskId || '').trim());
   if (!row) throw new BoardError('TASK_NOT_FOUND', `未找到任务：${taskId}`);
 
+  const prefs = getPreferences(db);
   const ws = String(row.workspace_path || '');
   const specHint = row.spec_path ? `（关联项目规范：${row.spec_path}）` : '';
-  const dispatchPrompt =
-    `请调用 \`invoke_subagent\` 委派给独立只读子代理 \`code-reviewer\` 对任务 ${row.id}（「${row.title}」，项目目录：${ws}${specHint}）进行代码复审：` +
-    `让子代理严格保持源码只读，调用 \`taskboard_get("${row.id}")\` 阅读改动摘要与规范，审阅实际 Git Diff（检查越界改动、异常/边界处理、架构规范与测试覆盖），最后调用 \`taskboard_submit_review\` 提交结构化复审结论。`;
+  const specLine = row.spec_path ? `\n规范：${row.spec_path}` : '';
+  const reviewTpl =
+    String(prefs.dispatchPromptCodeReview || '').trim() || DEFAULT_DISPATCH_PROMPT_TEMPLATES.codeReview;
+  const dispatchPrompt = renderDispatchPromptTemplate(reviewTpl, {
+    taskId: row.id,
+    title: row.title || '',
+    workspacePath: ws,
+    specPath: row.spec_path || '',
+    specHint,
+    specLine,
+  });
 
   const rawTarget = options.targetConversationId && !isSentinelDispatchTarget(options.targetConversationId)
     ? String(options.targetConversationId).trim()
@@ -4139,6 +4189,7 @@ export function enqueueTaskDispatch(
     }
   }
 
+  const wantsProjectNew = String(targetConversationId || '').trim() === '__PROJECT_NEW__';
   const rowPinnedConv =
     row.target_conversation_id && !isSentinelDispatchTarget(row.target_conversation_id)
       ? row.target_conversation_id
@@ -4148,14 +4199,31 @@ export function enqueueTaskDispatch(
       ? targetConversationId
       : null;
   const rawTarget =
-    action === 'new_conversation' && !explicitConv
+    wantsProjectNew || (action === 'new_conversation' && !explicitConv)
       ? null
       : explicitConv || rowPinnedConv || null;
   const effectiveTarget = rawTarget && conversationExistsLocally(rawTarget) ? String(rawTarget) : null;
+  const storedTarget = effectiveTarget || (wantsProjectNew ? '__PROJECT_NEW__' : null);
   const projectConfig = loadProjectConfig(String(row.workspace_path || ''));
   const uiPrompt = projectConfig.uiVerification.prompt || prefs.uiVerificationPrompt || '';
+  const rowTags = parseTagsJson(row.tags_json);
+  const strictTags = Array.isArray(projectConfig.acceptance?.strictTags) ? projectConfig.acceptance.strictTags : [];
+  const strictAcceptance = Boolean(
+    projectConfig.acceptance?.strict &&
+      (strictTags.length === 0 ||
+        rowTags.some((t) => strictTags.some((st) => String(st).toLowerCase() === String(t).toLowerCase())))
+  );
   const dispatchPrompt =
-    customPrompt || buildTaskDispatchPrompt(row, extraContext, { uiVerificationPrompt: uiPrompt });
+    customPrompt ||
+    buildTaskDispatchPrompt(row, extraContext, {
+      uiVerificationPrompt: uiPrompt,
+      executionMode: prefs.dispatchExecutionMode || 'direct',
+      isReusingSession: Boolean(effectiveTarget),
+      strictAcceptance,
+      dispatchPromptFast: prefs.dispatchPromptFast || '',
+      dispatchPromptPlan: prefs.dispatchPromptPlan || '',
+      dispatchPromptSubagent: prefs.dispatchPromptSubagent || '',
+    });
 
   if (!effectiveTarget && options.skipQueue) {
     return {
@@ -4174,13 +4242,13 @@ export function enqueueTaskDispatch(
       `INSERT INTO dispatch_queue (action, task_id, workspace_path, target_conversation_id, prompt, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
     )
-    .run(effectiveAction, taskId, row.workspace_path, effectiveTarget, dispatchPrompt, now, now);
+    .run(effectiveAction, taskId, row.workspace_path, storedTarget, dispatchPrompt, now, now);
 
   return {
     queueId: Number(res.lastInsertRowid),
     queued: true,
     action: effectiveAction,
-    targetConversationId: effectiveTarget,
+    targetConversationId: storedTarget,
     dispatchPrompt,
   };
 }

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BoardError, isNativeSqliteAvailable } from './db.mjs';
+import { hasConversationServiceEnv } from './conversation-api.mjs';
 import {
   DEFAULT_DIFF_RISK_CONFIG,
   COMPLETE_POLICIES as VALID_COMPLETE_POLICIES,
@@ -410,6 +411,7 @@ export function getRuntimeHealth(db, dataDir = '') {
         ageMs: Number.isFinite(ageMs) ? ageMs : null,
         agentApiAvailable:
           typeof parsed.agentApiAvailable === 'boolean' ? parsed.agentApiAvailable : agentApi.available,
+        conversationApiAvailable: Boolean(parsed.conversationApiAvailable),
       };
     }
   } catch {}
@@ -437,12 +439,16 @@ export function getRuntimeHealth(db, dataDir = '') {
     sqliteEngine: isNativeSqliteAvailable() ? 'node:sqlite' : 'sqlite3-cli',
     dataDir: String(dataDir || ''),
     agentApi,
+    projectNewConversationAvailable: Boolean(
+      hasConversationServiceEnv() || (heartbeat?.active && heartbeat?.conversationApiAvailable)
+    ),
     dispatcher: heartbeat || {
       active: false,
       pid: null,
       updatedAt: 0,
       ageMs: null,
       agentApiAvailable: agentApi.available,
+      conversationApiAvailable: false,
     },
     queue,
   };

@@ -5,8 +5,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { probeAgentApiBinary } from './config-service.mjs';
+import { createProjectConversationViaApi, hasConversationServiceEnv } from './conversation-api.mjs';
 import { BoardError, withTransaction } from './db.mjs';
-import { conversationExistsLocally } from './workspace-discovery.mjs';
+import { DEFAULT_DISPATCH_PROMPT_TEMPLATES, renderDispatchPromptTemplate } from './prompt-templates.mjs';
+import { conversationExistsLocally, resolveOfficialProjectId } from './workspace-discovery.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -1827,13 +1829,33 @@ export async function dispatchStandalonePrompt(
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new BoardError('INVALID_INPUT', '派发内容不能为空。');
   const convId = String(targetConversationId || '').trim();
-  const canSendToExisting = Boolean(convId && conversationExistsLocally(convId));
+  const wantsProjectNew = convId === '__PROJECT_NEW__';
+  const canSendToExisting = Boolean(convId && !wantsProjectNew && conversationExistsLocally(convId));
   const action = canSendToExisting ? 'send_message' : 'new_conversation';
   const cleanTitle = String(title || '').trim().slice(0, 80);
   const wsPath = workspacePath ? String(workspacePath) : process.cwd();
+  const storedTarget = canSendToExisting ? convId : wantsProjectNew ? '__PROJECT_NEW__' : null;
+
+  if (wantsProjectNew && hasConversationServiceEnv()) {
+    const projectId = resolveOfficialProjectId(wsPath);
+    if (projectId) {
+      const created = await createProjectConversationViaApi({
+        projectId,
+        title: cleanTitle,
+        prompt: cleanPrompt,
+      });
+      return {
+        ok: true,
+        queued: false,
+        createdInProject: true,
+        action: 'new_project_conversation',
+        targetConversationId: created.conversationId || null,
+      };
+    }
+  }
 
   // Prefer routing through the sidecar daemon so `agentapi send-message --as-user`
-  // delivers as a normal user message (the `--as-user` flag is restricted to sidecars).
+  // or `ConversationService/CreateConversation` runs with sidecar privileges.
   if (db && isSidecarHeartbeatActive(db)) {
     ensureConnectorTables(db);
     const now = Date.now();
@@ -1842,13 +1864,13 @@ export async function dispatchStandalonePrompt(
         `INSERT INTO standalone_dispatch_queue (action, workspace_path, target_conversation_id, title, prompt, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
       )
-      .run(action, wsPath, canSendToExisting ? convId : null, cleanTitle, cleanPrompt, now, now);
+      .run(action, wsPath, storedTarget, cleanTitle, cleanPrompt, now, now);
     return {
       ok: true,
       queued: true,
       queueId: Number(res.lastInsertRowid),
       action,
-      targetConversationId: canSendToExisting ? convId : null,
+      targetConversationId: storedTarget,
     };
   }
 
@@ -1917,18 +1939,21 @@ export function prepareTriageDiagnoseDispatch(db, dataDir, { itemIds = [], extra
   );
 
   const extraText = String(extraInstruction || '').trim();
-  const prompt = [
-    `请对项目 \`${workspacePath}\` 下的 ${rows.length} 条外部工单执行**只读 AI 根因分析**（不修改任何业务源码，也不直接改动远端工单平台）：`,
-    '',
-    ...itemSummaryLines,
-    ...(extraText ? ['', `补充约束：${extraText}`] : []),
-    '',
-    '执行步骤（建议委托 `task-planner-flash` 或直接只读分析）：',
-    '1. 逐条调用 `taskboard_triage_get(itemId)` 获取完整描述、补充说明与已缓存的本地截图路径（如有截图可用 `read_file` 查看）。',
-    '2. 在项目源码中只读定位根因与真实存在的相对文件路径（禁止编造路径）。',
-    '3. 逐条调用 `taskboard_triage_save_diagnosis` 写入结构化诊断：`category`、`confidence`(0-100)、`suspectedFiles`、`fixTrack`(`fast`/`slow`)、`riskLevel`(`high`/`medium`/`low`)、`rootCauseSummary`、`fixSteps`(3-6条具体可执行步骤)、`verification`、`manualReview`、`manualReviewReason`。',
-    '4. 完成后简要汇总各条工单的根因判断、风险级别与建议处理顺序。',
-  ].join('\n');
+  let customTriageTpl = '';
+  try {
+    const prefRow = db.prepare("SELECT value_json FROM board_settings WHERE key = 'preferences'").get();
+    if (prefRow?.value_json) {
+      const parsedPrefs = JSON.parse(String(prefRow.value_json));
+      customTriageTpl = String(parsedPrefs?.dispatchPromptTriage || '').trim();
+    }
+  } catch {}
+  const triageTpl = customTriageTpl || DEFAULT_DISPATCH_PROMPT_TEMPLATES.triage;
+  const prompt = renderDispatchPromptTemplate(triageTpl, {
+    workspacePath,
+    itemCount: String(rows.length),
+    itemList: itemSummaryLines.join('\n'),
+    extraInstruction: extraText ? `\n\n补充约束：${extraText}` : '',
+  });
 
   return {
     workspacePath,

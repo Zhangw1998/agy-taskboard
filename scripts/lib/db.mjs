@@ -242,6 +242,12 @@ export const DEFAULT_PREFERENCES = {
   allowAgentMergeWorktree: false,
   defaultDispatchTarget: 'project', // 'project' | 'dispatcher'
   projectGlobalFallback: 'ask', // 'ask' | 'reuse_recent' | 'dispatcher'
+  dispatchExecutionMode: 'direct', // 'direct' | 'subagent_on_reuse'
+  dispatchPromptFast: '',
+  dispatchPromptPlan: '',
+  dispatchPromptSubagent: '',
+  dispatchPromptTriage: '',
+  dispatchPromptCodeReview: '',
   uiVerificationPrompt: '',
   enableAutoCodeReview: false,
   autoCheckUpdates: true,

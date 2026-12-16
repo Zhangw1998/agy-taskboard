@@ -131,6 +131,14 @@ export function readOfficialSidebarProjects() {
   return [...byFolder.values()];
 }
 
+export function resolveOfficialProjectId(workspacePath) {
+  const norm = normalizeWorkspaceUri(workspacePath);
+  if (!norm) return '';
+  const official = readOfficialSidebarProjects();
+  const matched = official.find((p) => p.path === norm);
+  return matched?.id ? String(matched.id).trim() : '';
+}
+
 function queryReadOnlySqlite(dbPath, sql) {
   if (!fs.existsSync(dbPath)) return [];
   if (NativeDatabaseSync) {

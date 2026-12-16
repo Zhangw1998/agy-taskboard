@@ -1748,3 +1748,116 @@ html[data-theme="dark"] .btn-writeback-cta {
     grid-template-columns: 1fr;
   }
 }
+
+/* Dispatch Prompt Templates Settings Tab */
+.prompt-vars-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px 14px;
+}
+
+.prompt-var-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ag-border-primary);
+  background: var(--ag-bg-secondary);
+  color: var(--ag-text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.prompt-var-chip:hover {
+  border-color: var(--ag-accent);
+  background: var(--ag-accent-subtle);
+}
+
+.prompt-var-chip code {
+  font-family: var(--ag-font-mono);
+  font-size: 11px;
+  color: var(--ag-accent);
+  background: transparent;
+  padding: 0;
+}
+
+.prompt-var-chip span {
+  color: var(--ag-text-tertiary);
+  font-size: 11px;
+}
+
+.prompt-editor-body {
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prompt-textarea {
+  width: 100%;
+  min-height: 118px;
+  resize: vertical;
+  font-family: var(--ag-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 10px 12px;
+}
+
+.prompt-warn-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--ag-warning-bg);
+  color: var(--ag-warning-fg);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.prompt-preview-fold {
+  border: 1px solid var(--ag-border-secondary);
+  border-radius: 8px;
+  background: var(--ag-bg-secondary);
+  overflow: hidden;
+}
+
+.prompt-preview-fold summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  color: var(--ag-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.prompt-preview-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.prompt-preview-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--ag-border-secondary);
+  background: var(--ag-bg-primary);
+  color: var(--ag-text-primary);
+  font-family: var(--ag-font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.prompt-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}

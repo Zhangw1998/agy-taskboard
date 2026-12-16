@@ -8,7 +8,19 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'taskboard-re
 process.env.TASKBOARD_DATA_DIR = path.join(root, 'mcp-data');
 
 const { DEFAULT_PREFERENCES, openBoardDb, withTransaction } = await import('../scripts/lib/db.mjs');
-const { getPreferences, pinWorkspace, savePreferences } = await import('../scripts/lib/state-machine.mjs');
+const { createProjectConversationViaApi, hasConversationServiceEnv } = await import('../scripts/lib/conversation-api.mjs');
+const { normalizeModelSelection, resolveAgentApiModelArg } = await import('../scripts/lib/model-utils.mjs');
+const {
+  DEFAULT_DISPATCH_PROMPT_TEMPLATES,
+  buildTaskDispatchPrompt,
+  createTask,
+  enqueueCodeReviewDispatch,
+  enqueueTaskDispatch,
+  getPreferences,
+  pinWorkspace,
+  savePreferences,
+} = await import('../scripts/lib/state-machine.mjs');
+const { buildAgentApiArgs } = await import('../scripts/sidecar-dispatcher.mjs');
 const { buildPolicyOverrideMatrix, getRuntimeHealth, inspectProjectConfig, saveProjectConfig } =
   await import('../scripts/lib/config-service.mjs');
 const { composeAppHtml } = await import('../scripts/build-ui.mjs');
@@ -334,6 +346,185 @@ test('默认视图支持工单 (triage) 且前端消除失效弹窗引用并集�
   assert.match(html, /Bug 根因分析与回写/);
   assert.match(html, /<option value="triage"/);
 });
+
+test('精确模型透传：修复 model_tier 历史残留并在 agentapi 命令中传递 --model=<model_id>', () => {
+  const norm = normalizeModelSelection('gemini-4-neon', 'flash', '', 'flash', 'high', 'auto');
+  assert.equal(norm.modelName, 'gemini-4-neon');
+  assert.equal(norm.reasoningEffort, 'high');
+  assert.equal(norm.modelTier, 'pro', 'concrete model should re-infer tier instead of staying stuck on flash');
+
+  const catalog = [
+    { id: 'gemini-4-neon', rawIds: ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-high', 'gemini-4-neon-xhigh'] },
+    { id: 'gemini-pro-orchestrator', rawIds: ['gemini-pro-orchestrator'] },
+  ];
+  assert.equal(
+    resolveAgentApiModelArg({ model_name: 'gemini-4-neon', reasoning_effort: 'high', model_tier: 'flash' }, catalog),
+    'gemini-4-neon-high'
+  );
+  assert.equal(
+    resolveAgentApiModelArg({ model_name: 'gemini-pro-orchestrator', reasoning_effort: 'high' }, catalog),
+    'gemini-pro-orchestrator'
+  );
+  assert.equal(resolveAgentApiModelArg({ model_name: '', reasoning_effort: 'high', model_tier: 'inherit' }), 'pro');
+  assert.equal(resolveAgentApiModelArg({ model_name: '', reasoning_effort: 'auto', model_tier: 'inherit' }), '');
+
+  const newConvArgs = buildAgentApiArgs(
+    { action: 'new_conversation', prompt: 'hello' },
+    { id: 'TASK-6', title: 'Fix bug', model_name: 'gemini-4-neon', reasoning_effort: 'high', model_tier: 'pro' },
+    { availableModels: catalog }
+  );
+  assert.deepEqual(newConvArgs, [
+    'new-conversation',
+    '--model=gemini-4-neon-high',
+    '--title=[TASK-6] Fix bug',
+    '--',
+    'hello',
+  ]);
+
+  const noModelArgs = buildAgentApiArgs(
+    { action: 'new_conversation', prompt: 'hello' },
+    { id: 'TASK-6', title: 'Fix bug', model_name: 'gemini-4-neon', reasoning_effort: 'high' },
+    { omitModel: true }
+  );
+  assert.equal(noModelArgs.some((a) => a.startsWith('--model=')), false);
+});
+
+test('派发提示词默认直达主代理、支持按轨道/严格验收切换、支持整段模板自定义与恢复默认', async () => {
+  const row = {
+    id: 'TASK-9',
+    workspace_path: '/tmp/demo-proj',
+    title: '修复状态同步',
+    spec_path: 'AGENTS.md',
+    tags_json: '[]',
+    track: 'fast',
+    plan_approved: 0,
+    model_name: 'gemini-4-neon',
+    model_tier: 'pro',
+    reasoning_effort: 'high',
+  };
+
+  const directPrompt = buildTaskDispatchPrompt(row, '', { executionMode: 'direct', isReusingSession: true });
+  assert.doesNotMatch(directPrompt, /invoke_subagent/, 'direct mode must not force subagent delegation');
+  assert.match(directPrompt, /taskboard_claim\(\{"taskId":"TASK-9","workspacePath":"\/tmp\/demo-proj"\}\)|taskboard_claim\(\{ taskId: "TASK-9", workspacePath: "\/tmp\/demo-proj" \}\)/);
+  assert.match(directPrompt, /checkAll: true/);
+
+  const strictPrompt = buildTaskDispatchPrompt(row, '', { executionMode: 'direct', strictAcceptance: true });
+  assert.match(strictPrompt, /itemEvidence/);
+  assert.doesNotMatch(strictPrompt, /checkAll: true/);
+
+  const planPrompt = buildTaskDispatchPrompt({ ...row, track: 'slow', plan_approved: 0 });
+  assert.match(planPrompt, /taskboard_submit_plan/);
+  assert.doesNotMatch(planPrompt, /invoke_subagent/);
+
+  const subagentOnReuse = buildTaskDispatchPrompt(row, '', {
+    executionMode: 'subagent_on_reuse',
+    isReusingSession: true,
+  });
+  assert.match(subagentOnReuse, /invoke_subagent/);
+  assert.match(subagentOnReuse, /task-worker/);
+
+  const subagentNewConv = buildTaskDispatchPrompt(row, '', {
+    executionMode: 'subagent_on_reuse',
+    isReusingSession: false,
+  });
+  assert.doesNotMatch(subagentNewConv, /invoke_subagent/);
+
+  const customPrompt = buildTaskDispatchPrompt(row, '', {
+    dispatchPromptFast: '【自定义】{{taskId}} / {{title}} -> {{claimCall}} ({{modelLabel}})',
+  });
+  assert.equal(
+    customPrompt,
+    '【自定义】TASK-9 / 修复状态同步 -> taskboard_claim({ taskId: "TASK-9", workspacePath: "/tmp/demo-proj" }) (Gemini 4 Neon · 思考强度 高 (High))'
+  );
+
+  const dbDir = fs.mkdtempSync(path.join(root, 'prompt-prefs-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    assert.equal(DEFAULT_PREFERENCES.dispatchExecutionMode, 'direct');
+    const saved = savePreferences(db, {
+      action: 'save_preferences',
+      payload: { ignored: true },
+      defaultModelSelect: 'gemini-4-neon',
+      defaultReasoningEffort: 'high',
+      defaultModelTier: 'flash',
+      dispatchExecutionMode: 'subagent_on_reuse',
+      dispatchPromptFast: '自定义 {{taskId}} {{claimCall}}',
+    });
+    assert.equal(saved.defaultModelTier, 'pro');
+    assert.equal(saved.dispatchExecutionMode, 'subagent_on_reuse');
+    assert.equal(saved.dispatchPromptFast, '自定义 {{taskId}} {{claimCall}}');
+    assert.equal('action' in saved, false);
+    assert.equal('payload' in saved, false);
+
+    const reset = savePreferences(db, { dispatchPromptFast: '' });
+    assert.equal(reset.dispatchPromptFast, '');
+  } finally {
+    db.close();
+  }
+
+  const bootRes = await handleToolCall('taskboard_ui_action', { action: 'bootstrap', payload: {} });
+  const boot = JSON.parse(bootRes.content[0].text);
+  assert.equal(boot.defaultDispatchPrompts?.fast, DEFAULT_DISPATCH_PROMPT_TEMPLATES.fast);
+  assert.ok(Array.isArray(boot.dispatchPromptPlaceholders) && boot.dispatchPromptPlaceholders.length >= 6);
+
+  const html = composeAppHtml();
+  assert.match(html, /data-tab="prompts"/);
+  assert.match(html, /id="settingsNavPromptBadge"/);
+  assert.match(html, /id="btnResetAllDispatchPrompts"/);
+  assert.match(html, /data-pref-select="dispatchExecutionMode"/);
+  assert.match(html, /promptEditorTriage/);
+  assert.match(html, /promptEditorCodeReview/);
+  assert.match(html, /tryCreateProjectNewConversation/);
+});
+
+test('跨项目直接新建会话：ConversationService/CreateConversation 传参、模型降级重试与 __PROJECT_NEW__ 哨兵保留', async () => {
+  assert.equal(hasConversationServiceEnv({}), false);
+  assert.equal(hasConversationServiceEnv({ ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:9999', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), true);
+
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, headers: init.headers, body });
+    if (calls.length === 1 && body.model === 'bad-model') {
+      return { ok: false, status: 400, text: async () => '{"message":"invalid model"}' };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ conversation: { id: 'conv-new-123' } }) };
+  };
+
+  const created = await createProjectConversationViaApi(
+    { projectId: 'proj-uuid-1', title: '[TASK-1] Demo', model: 'bad-model', prompt: 'Hello' },
+    { ANTIGRAVITY_LS_ADDRESS: 'localhost:55000', ANTIGRAVITY_CSRF_TOKEN: 'csrf-abc' },
+    mockFetch
+  );
+  assert.equal(created.ok, true);
+  assert.equal(created.conversationId, 'conv-new-123');
+  assert.equal(calls.length, 2, 'should retry once without model on invalid model error');
+  assert.equal(calls[0].url, 'http://localhost:55000/product.v1.ConversationService/CreateConversation');
+  assert.equal(calls[0].headers['x-antigravity-csrf-token'], 'csrf-abc');
+  assert.equal(calls[0].body.projectId, 'proj-uuid-1');
+  assert.equal(calls[0].body.model, 'bad-model');
+  assert.equal(calls[1].body.model, undefined);
+  assert.deepEqual(calls[1].body.prompt, [{ text: 'Hello' }]);
+
+  const dbDir = fs.mkdtempSync(path.join(root, 'proj-new-sentinel-'));
+  const wsDir = fs.mkdtempSync(path.join(root, 'proj-ws-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    const task = createTask(db, { workspacePath: wsDir, title: '验证项目内新开会话' });
+    const enq = enqueueTaskDispatch(db, task.id, 'new_conversation', '__PROJECT_NEW__');
+    assert.equal(enq.action, 'new_conversation');
+    assert.equal(enq.targetConversationId, '__PROJECT_NEW__');
+    assert.match(enq.dispatchPrompt, /^任务：/m);
+    assert.match(enq.dispatchPrompt, /^项目：/m);
+
+    savePreferences(db, { dispatchPromptCodeReview: '复审 {{taskId}} · {{title}} -> taskboard_submit_review' });
+    const rev = enqueueCodeReviewDispatch(db, task.id, { skipQueue: true });
+    assert.equal(rev.dispatchPrompt, `复审 ${task.id} · 验证项目内新开会话 -> taskboard_submit_review`);
+  } finally {
+    db.close();
+  }
+});
+
 
 
 

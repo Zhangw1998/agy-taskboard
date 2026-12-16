@@ -109,11 +109,20 @@
           allowAgentMergeWorktree: false,
           defaultDispatchTarget: 'project',
           projectGlobalFallback: 'ask',
+          dispatchExecutionMode: 'direct',
+          dispatchPromptFast: '',
+          dispatchPromptPlan: '',
+          dispatchPromptSubagent: '',
+          dispatchPromptTriage: '',
+          dispatchPromptCodeReview: '',
           uiVerificationPrompt: '',
           enableAutoCodeReview: false,
           autoCheckUpdates: true,
           autoCaptureSessions: false,
         },
+        defaultDispatchPrompts: null,
+        dispatchPromptPlaceholders: [],
+        lastFocusedPromptInputId: '',
         updateStatus: null,
         triageSummary: null,
         triage: {
@@ -600,6 +609,31 @@
         return true;
       }
 
+      function canCreateProjectConversationViaApi(workspacePath) {
+        const proj = getProjectMetaByWorkspace(workspacePath);
+        return Boolean(proj?.id && state.runtimeHealth?.projectNewConversationAvailable);
+      }
+
+      async function tryCreateProjectNewConversation(taskId, workspacePath, customPrompt = '') {
+        if (!canCreateProjectConversationViaApi(workspacePath)) return null;
+        try {
+          const res = await callUiAction('dispatch_now', {
+            taskId,
+            targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+            customPrompt: customPrompt || undefined,
+          });
+          const proj = getProjectMetaByWorkspace(workspacePath);
+          const projTitle = proj?.name || (workspacePath ? workspacePath.split('/').pop() : '对应项目');
+          return {
+            launched: true,
+            createdInProject: Boolean(res?.createdInProject || res?.queued),
+            toast: `已在项目「${projTitle}」中新开会话执行：${taskId}`,
+          };
+        } catch {
+          return null;
+        }
+      }
+
       function buildDispatchTargetOptionsHtml(workspacePath, selectedValue = '') {
         const cur = String(selectedValue || '').trim();
         const proj = getProjectMetaByWorkspace(workspacePath);
@@ -676,23 +710,37 @@
           return { launched: true, toast: `已投递至项目会话「${sessions[0].title}」` };
         }
 
-        if (fallback === 'ask' && sessions.length > 0) {
+        const canApiNew = canCreateProjectConversationViaApi(workspacePath);
+        if (fallback === 'ask' && (sessions.length > 0 || canApiNew)) {
+          const selectOptions = [
+            ...(canApiNew ? [{ value: DISPATCH_TARGET_PROJECT_NEW, label: `在项目「${projTitle}」中新开会话（推荐）` }] : []),
+            ...sessions.map((s) => ({ value: s.id, label: s.title })),
+          ];
           const dlg = await openAppDialog({
             mode: 'confirm',
             title: `选择项目会话执行 · ${projTitle}`,
-            message:
-              '当前看板处于全屏或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用 taskboard/dispatcher 后台空间：',
+            message: canApiNew
+              ? `可直接在项目「${projTitle}」中新开会话、投递到已有会话，或改用 taskboard/dispatcher 后台空间：`
+              : '当前看板处于全屏或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用 taskboard/dispatcher 后台空间：',
             select: {
-              label: `项目「${projTitle}」已有会话`,
-              value: sessions[0].id,
-              options: sessions.map((s) => ({ value: s.id, label: s.title })),
+              label: `项目「${projTitle}」执行会话`,
+              value: selectOptions[0].value,
+              options: selectOptions,
             },
-            confirmText: '在所选项目会话中执行',
+            confirmText: '开始执行',
             altText: '改用 taskboard/dispatcher 新开',
             cancelText: '取消',
           });
           if (dlg.action === 'confirm') {
-            const chosenId = dlg.selectValue || sessions[0].id;
+            const chosenId = dlg.selectValue || selectOptions[0].value;
+            if (chosenId === DISPATCH_TARGET_PROJECT_NEW) {
+              await callUiAction('dispatch_now', {
+                taskId,
+                targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+                customPrompt: customPrompt || undefined,
+              });
+              return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行：${taskId}` };
+            }
             const chosenTitle = sessions.find((s) => s.id === chosenId)?.title || chosenId.slice(0, 8);
             await callUiAction('dispatch_now', {
               taskId,
@@ -742,6 +790,9 @@
           await callUiAction('dispatch_now', { taskId });
           return { launched: true, toast: `已在 taskboard/dispatcher 启动执行：${taskId}` };
         }
+        const apiCreated = await tryCreateProjectNewConversation(taskId, workspacePath);
+        if (apiCreated) return apiCreated;
+
         if (canHostCreateProjectConversation(workspacePath)) {
           const prep = await callUiAction('dispatch_now', { taskId, skipQueue: true });
           const ok = await launchBackgroundConversation(prep.dispatchPrompt);

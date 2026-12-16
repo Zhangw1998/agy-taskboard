@@ -811,9 +811,16 @@
         const item = plan && workPlanItems(plan).find(i => i.canStart);
         if (!item) return '';
         const target = item.taskId || item.title;
-        return '请先用 taskboard_work_plan 重新读取项目 ' + project + ' 的安排，核实「' + target +
-          '」仍可执行后，只推进这一步（' + actionNames[item.kind] + '）。' +
-          '先核对并保留工作区已有修改。按当前任务和验收要求执行，不重复领取或创建任务。遇到技术选型、需求冲突或缺少外部条件时列出影响和建议，等我确认。缺少验证证据时保留待验收状态。';
+        return [
+          `项目：${project}`,
+          `目标：用 taskboard_work_plan 核实「${target}」可执行后，只推进这一步（${actionNames[item.kind]}）`,
+          '',
+          '请按以下要求执行：',
+          '1. 先核对并保留工作区已有修改',
+          '2. 按当前任务与验收要求推进，不重复领取或新建任务',
+          '3. 遇技术选型、需求冲突或外部条件缺失时，列出影响与建议等我确认',
+          '4. 缺少验证证据时保持待验收状态',
+        ].join('\n');
       }
 
 

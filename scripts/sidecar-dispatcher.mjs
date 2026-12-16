@@ -6,11 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { probeAgentApiBinary } from './lib/config-service.mjs';
+import { createProjectConversationViaApi, hasConversationServiceEnv } from './lib/conversation-api.mjs';
 import { runDueConnectorSyncs } from './lib/connectors.mjs';
 import { openBoardDb, resolveDataDir, withTransaction } from './lib/db.mjs';
+import { getCachedCliModels, resolveAgentApiModelArg } from './lib/model-utils.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
 import { checkDependenciesMet, enqueueTaskDispatch, getPreferences } from './lib/state-machine.mjs';
-import { conversationExistsLocally, discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
+import {
+  conversationExistsLocally,
+  discoverProjectsAndSessions,
+  resolveOfficialProjectId,
+} from './lib/workspace-discovery.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -68,37 +74,85 @@ export function buildConversationTitle(taskRow) {
 }
 
 export function buildAgentApiArgs(item, taskRow = null, options = {}) {
+  const modelArg =
+    options.omitModel
+      ? ''
+      : options.modelArg !== undefined
+        ? String(options.modelArg || '').trim()
+        : resolveAgentApiModelArg(taskRow || {}, options.availableModels || []);
+
   const canSendToExisting =
     item.action === 'send_message' &&
     item.target_conversation_id &&
     conversationExistsLocally(item.target_conversation_id);
   if (canSendToExisting) {
     const asUser = options.asUser !== false;
-    return asUser
-      ? ['send-message', '--as-user', String(item.target_conversation_id), String(item.prompt)]
-      : ['send-message', String(item.target_conversation_id), String(item.prompt)];
+    if (!asUser) {
+      return ['send-message', String(item.target_conversation_id), String(item.prompt)];
+    }
+    const args = ['send-message', '--as-user'];
+    if (modelArg) args.push(`--model=${modelArg}`);
+    args.push(String(item.target_conversation_id), String(item.prompt));
+    return args;
   }
   const title = buildConversationTitle(taskRow);
   const args = ['new-conversation'];
+  if (modelArg) args.push(`--model=${modelArg}`);
   if (title) args.push(`--title=${title}`);
   args.push('--', String(item.prompt));
   return args;
 }
 
-async function executeAgentApi(item, taskRow = null) {
+async function executeAgentApi(item, taskRow = null, options = {}) {
+  const wantsProjectNew =
+    item.action === 'new_conversation' && String(item.target_conversation_id || '').trim() === '__PROJECT_NEW__';
+  if (wantsProjectNew && hasConversationServiceEnv()) {
+    const projectId = resolveOfficialProjectId(String(item.workspace_path || ''));
+    if (projectId) {
+      const modelArg = resolveAgentApiModelArg(taskRow || {}, options.availableModels || []);
+      await createProjectConversationViaApi({
+        projectId,
+        title: buildConversationTitle(taskRow),
+        model: modelArg,
+        prompt: String(item.prompt || ''),
+      });
+      return;
+    }
+  }
+
   const probe = probeAgentApiBinary();
   if (!probe.available) {
     throw new Error(`未检测到后台派发命令行工具 (${probe.binary})，无法在后台静默拉起会话。`);
   }
-  const args = buildAgentApiArgs(item, taskRow, { asUser: true });
+  const baseOpts = { asUser: true, availableModels: options.availableModels || [] };
+  const args = buildAgentApiArgs(item, taskRow, baseOpts);
+  const hasModelFlag = args.some((a) => typeof a === 'string' && a.startsWith('--model='));
   const cwd = fs.existsSync(String(item.workspace_path)) ? String(item.workspace_path) : process.cwd();
 
   try {
     await execFileAsync(probe.binary, args, { cwd, timeout: 30_000 });
   } catch (err) {
     const msg = String(err?.stderr || err?.message || err);
+    if (
+      hasModelFlag &&
+      /model|unknown flag|unrecognized|invalid|not found|unsupported/i.test(msg)
+    ) {
+      const noModelArgs = buildAgentApiArgs(item, taskRow, { ...baseOpts, omitModel: true });
+      try {
+        await execFileAsync(probe.binary, noModelArgs, { cwd, timeout: 30_000 });
+        return;
+      } catch (err2) {
+        const msg2 = String(err2?.stderr || err2?.message || err2);
+        if (noModelArgs[0] === 'send-message' && noModelArgs[1] === '--as-user' && /as-user|sidecar|unknown flag|unrecognized/i.test(msg2)) {
+          const fallbackArgs = buildAgentApiArgs(item, taskRow, { asUser: false, omitModel: true });
+          await execFileAsync(probe.binary, fallbackArgs, { cwd, timeout: 30_000 });
+          return;
+        }
+        throw err2;
+      }
+    }
     if (args[0] === 'send-message' && args[1] === '--as-user' && /as-user|sidecar|unknown flag|unrecognized/i.test(msg)) {
-      const fallbackArgs = buildAgentApiArgs(item, taskRow, { asUser: false });
+      const fallbackArgs = buildAgentApiArgs(item, taskRow, { asUser: false, omitModel: true });
       await execFileAsync(probe.binary, fallbackArgs, { cwd, timeout: 30_000 });
       return;
     }
@@ -120,10 +174,14 @@ export async function processPendingDispatches(db) {
     return rows;
   });
 
+  const availableModels = claimed.length > 0 ? getCachedCliModels(db) : [];
   for (const item of claimed) {
     try {
-      const taskRow = db.prepare('SELECT id, title FROM tasks WHERE id = ?').get(item.task_id) || null;
-      await executeAgentApi(item, taskRow);
+      const taskRow =
+        db
+          .prepare('SELECT id, title, model_name, model_tier, reasoning_effort FROM tasks WHERE id = ?')
+          .get(item.task_id) || null;
+      await executeAgentApi(item, taskRow, { availableModels });
       const now = Date.now();
       withTransaction(db, () => {
         db.prepare("UPDATE dispatch_queue SET status = 'done', error = NULL, updated_at = ? WHERE id = ?").run(
@@ -245,7 +303,7 @@ export function evaluateCronSchedules(db, nowDate = new Date()) {
         db,
         String(row.id),
         cronTargetConv ? 'send_message' : 'new_conversation',
-        cronTargetConv
+        cronTargetConv || (row.target_conversation_id !== '__DISPATCHER__' ? '__PROJECT_NEW__' : null)
       );
     });
   }
@@ -259,6 +317,7 @@ function recordDispatcherHeartbeat(db) {
       pid: process.pid,
       updatedAt: now,
       agentApiAvailable: probe.available,
+      conversationApiAvailable: hasConversationServiceEnv(),
       automaticRuns: true,
       agentApiBin: probe.binary,
     };
@@ -309,7 +368,8 @@ async function startDaemon() {
       }
       await processPendingDispatches(db);
       await processStandaloneDispatches(db);
-      await processAutoRuns(db, executeAgentApi);
+      const availableModels = getCachedCliModels(db);
+      await processAutoRuns(db, (job, taskRow) => executeAgentApi(job, taskRow, { availableModels }));
       const now = new Date();
       const currentMinute = Math.floor(now.getTime() / 60_000);
       if (currentMinute !== lastCronMinuteChecked) {

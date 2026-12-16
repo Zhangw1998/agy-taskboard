@@ -308,8 +308,162 @@
         `;
       }
 
+      const FALLBACK_DISPATCH_PROMPTS = {
+        fast:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与验收清单：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 定位根因并修改代码\n' +
+          '   - 如启用 Worktree，所有改动和测试都在 Worktree 内完成\n' +
+          '3. 运行测试与检查，确认通过\n' +
+          '4. 调用 `taskboard_submit_report` 提交结果\n' +
+          '   - {{submitHint}}{{uiBlock}}',
+        plan:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n' +
+          '阶段：仅输出方案（暂不改源码）\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与规范：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 只读调研源码与调用链，不要修改业务源码\n' +
+          '3. 调用 `taskboard_submit_plan` 提交方案\n' +
+          '   - 写清涉及文件、核心思路与验证命令\n' +
+          '   - 等待人工确认后再开始编码',
+        subagent:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n' +
+          '执行：调用 `invoke_subagent` 委派 `{{subagentName}}` 隔离处理\n\n' +
+          '请让子代理按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与验收清单：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 定位根因并修改代码\n' +
+          '   - 如启用 Worktree，所有改动和测试都在 Worktree 内完成\n' +
+          '3. 运行测试与检查，确认通过\n' +
+          '4. 调用 `taskboard_submit_report` 提交结果\n' +
+          '   - {{submitHint}}{{uiBlock}}',
+        triage:
+          '项目：{{workspacePath}}\n' +
+          '目标：只读分析以下 {{itemCount}} 条外部工单\n' +
+          '限制：不改业务源码，不改动远端工单平台\n\n' +
+          '{{itemList}}{{extraInstruction}}\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 逐条调用 `taskboard_triage_get(itemId)`\n' +
+          '   - 读取完整描述、评论与本地截图（可用 `read_file` 查看）\n' +
+          '2. 只读排查源码，定位根因与真实相对路径（禁止编造路径）\n' +
+          '3. 逐条调用 `taskboard_triage_save_diagnosis` 保存结构化诊断\n' +
+          '   - 写清分类、置信度、疑似文件、修复步骤与验证方式\n' +
+          '4. 最后简要汇总根因、风险级别与建议处理顺序',
+        codeReview:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}\n' +
+          '角色：独立只读代码复审（不修改业务源码）\n\n' +
+          '请调用 `invoke_subagent` 委派 `code-reviewer` 完成：\n' +
+          '1. 调用 `taskboard_get("{{taskId}}")` 阅读改动摘要与规范\n' +
+          '2. 审阅实际 Git Diff\n' +
+          '   - 检查越界改动、边界异常、项目规范与测试覆盖\n' +
+          '3. 调用 `taskboard_submit_review` 提交复审结论',
+      };
+
+      const FALLBACK_DISPATCH_PLACEHOLDERS = [
+        { key: '{{taskId}}', label: '任务编号', example: 'TASK-6' },
+        { key: '{{title}}', label: '任务标题', example: '修复列表分页状态未重置' },
+        { key: '{{workspacePath}}', label: '项目目录', example: '/path/to/project' },
+        {
+          key: '{{claimCall}}',
+          label: '认领调用',
+          example: 'taskboard_claim({ taskId: "TASK-6", workspacePath: "/path/to/project" })',
+        },
+        { key: '{{specLine}}', label: '规范独立行', example: '\n规范：AGENTS.md' },
+        { key: '{{extraLine}}', label: '补充独立行', example: '' },
+        {
+          key: '{{submitHint}}',
+          label: '提交方式提示',
+          example: '普通任务可传 checkAll: true 一次性勾选已验证清单',
+        },
+        { key: '{{modelLabel}}', label: '配置模型', example: '自动模型' },
+        { key: '{{subagentName}}', label: '子代理名', example: 'task-worker' },
+        { key: '{{uiBlock}}', label: 'UI 验收指引', example: '' },
+        { key: '{{itemCount}}', label: '工单数(工单分析)', example: '2' },
+        { key: '{{itemList}}', label: '工单列表(工单分析)', example: '1. itemId=`ext-1` | #1001 | 示例缺陷' },
+        { key: '{{extraInstruction}}', label: '附加约束(工单分析)', example: '' },
+      ];
+
+      function getDefaultDispatchPrompt(kind) {
+        return (state.defaultDispatchPrompts && state.defaultDispatchPrompts[kind]) || FALLBACK_DISPATCH_PROMPTS[kind] || '';
+      }
+
+      function renderDispatchPromptPreviewText(rawTemplate) {
+        const ws = state.selectedProject || state.projects?.[0]?.path || '/path/to/project';
+        const sampleTask = state.tasks?.[0] || null;
+        const taskId = sampleTask?.id || 'TASK-6';
+        const title = sampleTask?.title || '修复列表分页状态未重置';
+        const vars = {
+          taskId,
+          title,
+          workspacePath: ws,
+          specPath: 'AGENTS.md',
+          specHint: '（关联项目规范：AGENTS.md）',
+          specLine: '\n规范：AGENTS.md',
+          claimCall: `taskboard_claim({ taskId: ${JSON.stringify(taskId)}, workspacePath: ${JSON.stringify(ws)} })`,
+          modelLabel: formatModelDisplayClient(state.preferences?.defaultModelName, state.preferences?.defaultReasoningEffort),
+          submitHint: '普通任务可传 checkAll: true 一次性勾选已验证清单',
+          subagentName: 'task-worker',
+          extraContext: '',
+          extraLine: '',
+          uiBlock: '',
+          itemCount: '2',
+          itemList: '1. itemId=`ext-101` | 远端编号 #1001 | 标题：聊天页发送消息后计数未及时刷新\n2. itemId=`ext-102` | 远端编号 #1002 | 标题：列表切页后未回到顶部',
+          extraInstruction: '',
+        };
+        return String(rawTemplate || '')
+          .replace(/\{\{(\w+)\}\}/g, (match, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k] ?? '') : match))
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      }
+
+      function formatModelDisplayClient(modelName, effort) {
+        const name = String(modelName || '').trim();
+        const eff = String(effort || 'auto').trim();
+        const base = name ? (state.models || []).find((m) => m.id === name)?.label || name : '自动模型';
+        return eff && eff !== 'auto' ? `${base} · ${eff}` : base;
+      }
+
+      function getPromptMissingGuard(kind, text) {
+        const raw = String(text || '');
+        if (kind === 'triage') {
+          if (!/taskboard_triage_save_diagnosis/.test(raw)) {
+            return '模板中未检测到 <code>taskboard_triage_save_diagnosis</code>，可能导致 AI 分析结果未写回工单。';
+          }
+          return '';
+        }
+        if (kind === 'codeReview') {
+          if (!/taskboard_submit_review/.test(raw)) {
+            return '模板中未检测到 <code>taskboard_submit_review</code>，可能导致复审结论未提交回看板。';
+          }
+          return '';
+        }
+        if (!/\{\{claimCall\}\}|taskboard_claim/.test(raw)) {
+          return '模板中未检测到 <code>{{claimCall}}</code> 或 <code>taskboard_claim</code>，可能导致 AI 未先认领任务。';
+        }
+        return '';
+      }
+
+      function countCustomizedPrompts(prefs) {
+        const p = prefs || {};
+        return [
+          'dispatchPromptFast',
+          'dispatchPromptPlan',
+          'dispatchPromptSubagent',
+          'dispatchPromptTriage',
+          'dispatchPromptCodeReview',
+          'uiVerificationPrompt',
+        ].filter((k) => Boolean(String(p[k] || '').trim())).length;
+      }
+
       function renderSettingsPane() {
-        const validTabs = new Set(['general', 'execution', 'automation', 'project', 'connectors']);
+        const validTabs = new Set(['general', 'execution', 'automation', 'prompts', 'project', 'connectors']);
         if (!validTabs.has(state.settingsTab)) {
           state.settingsTab = 'general';
         }
@@ -319,11 +473,17 @@
         });
 
         const p = state.preferences;
+        const promptBadgeEl = document.getElementById('settingsNavPromptBadge');
+        if (promptBadgeEl) {
+          const customPromptCnt = countCustomizedPrompts(p);
+          promptBadgeEl.classList.toggle('hidden', customPromptCnt === 0);
+          if (customPromptCnt > 0) promptBadgeEl.textContent = `定制 ${customPromptCnt}`;
+        }
         const box = document.getElementById('settingsContent');
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.26.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.27.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -530,6 +690,23 @@
                     <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动改用后台独立空间</option>
                   </select>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>派发执行方式</strong>
+                    <span>默认由目标会话主代理直接执行，并通过 agentapi --model 精确应用任务所选模型与思考强度</span>
+                  </div>
+                  <select class="ag-select" data-pref-select="dispatchExecutionMode" style="height:34px;min-width:230px;">
+                    <option value="direct" ${(p.dispatchExecutionMode || 'direct') === 'direct' ? 'selected' : ''}>当前会话直接执行（推荐）</option>
+                    <option value="subagent_on_reuse" ${p.dispatchExecutionMode === 'subagent_on_reuse' ? 'selected' : ''}>复用已有会话时委派子代理隔离</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>派发消息模板</strong>
+                    <span>支持自定义整段派发提示词、实时预览渲染效果与一键恢复默认</span>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-xs" data-jump-settings-tab="prompts">前往「派发提示词」配置 →</button>
+                </div>
               </div>
 
               <div class="setting-group">
@@ -606,17 +783,6 @@
                       <span class="slider"></span>
                     </label>
                   </div>
-                  <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;">
-                    <div class="setting-label">
-                      <strong>全局 UI 截图验收指引（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong>
-                      <span>附加给带 UI 标签任务的通用检查提示</span>
-                    </div>
-                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用内置默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
-                    <div style="display:flex;justify-content:flex-end;gap:8px;">
-                      ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">清空</button>' : ''}
-                      <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存</button>
-                    </div>
-                  </div>
                   <div class="setting-row">
                     <div class="runtime-health-strip">
                       <span class="runtime-health-pill"><span class="conn-health-dot" style="margin-top:0;"></span>数据库：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'}</span>
@@ -627,6 +793,153 @@
                   </div>
                 </div>
               </details>
+            </div>
+          `;
+        } else if (state.settingsTab === 'prompts') {
+          const placeholders =
+            Array.isArray(state.dispatchPromptPlaceholders) && state.dispatchPromptPlaceholders.length > 0
+              ? state.dispatchPromptPlaceholders
+              : FALLBACK_DISPATCH_PLACEHOLDERS;
+          const customCount = countCustomizedPrompts(p);
+          const cards = [
+            {
+              kind: 'fast',
+              prefKey: 'dispatchPromptFast',
+              inputId: 'promptEditorFast',
+              title: '任务执行模板（直接执行 / 默认）',
+              desc: '适用于「直接执行」轨道与方案已确认的任务；模型与思考强度由 agentapi --model 精确生效，默认直达主代理执行。',
+            },
+            {
+              kind: 'plan',
+              prefKey: 'dispatchPromptPlan',
+              inputId: 'promptEditorPlan',
+              title: '方案规划模板（先确认方案轨道）',
+              desc: '适用于「先确认方案再编码」且方案尚未获批的任务，引导 AI 仅只读调研并调用 taskboard_submit_plan。',
+            },
+            {
+              kind: 'subagent',
+              prefKey: 'dispatchPromptSubagent',
+              inputId: 'promptEditorSubagent',
+              title: '子代理隔离模板（复用会话委派）',
+              desc: '仅当「派发与验收 → 派发执行方式」设为「复用已有会话时委派子代理隔离」且投递到已有会话时使用。',
+            },
+            {
+              kind: 'triage',
+              prefKey: 'dispatchPromptTriage',
+              inputId: 'promptEditorTriage',
+              title: '外部工单 AI 分析模板',
+              desc: '在「工单」视图点击「发起 AI 分析」或批量分析时发送，用于只读定位根因并回写结构化诊断。',
+            },
+            {
+              kind: 'codeReview',
+              prefKey: 'dispatchPromptCodeReview',
+              inputId: 'promptEditorCodeReview',
+              title: 'AI 独立代码复审模板',
+              desc: '在任务详情点击「AI 复审」或开启提交报告后自动复审时发送，委派只读 code-reviewer 检查改动。',
+            },
+          ];
+
+          box.innerHTML = `
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h2 style="margin-bottom:0;">派发提示词</h2>
+                    <span class="triage-row-tag" style="${customCount > 0 ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${customCount > 0 ? `已自定义 ${customCount} 项` : '全部使用内置默认'}
+                    </span>
+                  </div>
+                  <p style="margin-top:4px;">编辑派发给 AI 会话的完整消息模板。留空保存或点击「恢复默认」即回到插件内置模板。</p>
+                </div>
+                ${
+                  customCount > 0
+                    ? `<button type="button" class="btn btn-outline btn-sm" id="btnResetAllDispatchPrompts">全部恢复默认</button>`
+                    : ''
+                }
+              </div>
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>可用变量占位符</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">点击变量胶囊可直接插入当前光标处（未聚焦编辑器时复制到剪贴板）</span>
+                </div>
+                <div class="prompt-vars-strip">
+                  ${placeholders
+                    .map(
+                      (ph) => `
+                    <button type="button" class="prompt-var-chip" data-insert-placeholder="${esc(ph.key)}" title="示例：${esc(ph.example || '无')}">
+                      <code>${esc(ph.key)}</code>
+                      <span>${esc(ph.label)}</span>
+                    </button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              ${cards
+                .map((c) => {
+                  const defaultVal = getDefaultDispatchPrompt(c.kind);
+                  const savedVal = String(p[c.prefKey] || '').trim();
+                  const isCustom = Boolean(savedVal);
+                  const displayVal = isCustom ? savedVal : defaultVal;
+                  const warnHtml = getPromptMissingGuard(c.kind, displayVal);
+                  const previewText = renderDispatchPromptPreviewText(displayVal);
+                  return `
+                    <div class="setting-group" data-prompt-card="${c.prefKey}">
+                      <div class="conn-group-head">
+                        <div class="conn-group-title">
+                          <span>${esc(c.title)}</span>
+                          <span class="triage-row-tag" style="${isCustom ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                            ${isCustom ? '已自定义' : '默认'}
+                          </span>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-xs" data-reset-prompt-key="${c.prefKey}" data-prompt-kind="${c.kind}" ${isCustom ? '' : 'title="当前已为默认模板"'}>恢复默认</button>
+                      </div>
+                      <div class="prompt-editor-body">
+                        <div style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.5;">${esc(c.desc)}</div>
+                        <textarea id="${c.inputId}" class="ag-textarea prompt-textarea" data-prompt-editor="${c.prefKey}" data-prompt-kind="${c.kind}" spellcheck="false">${esc(displayVal)}</textarea>
+                        <div class="prompt-warn-bar ${warnHtml ? '' : 'hidden'}" data-prompt-warn="${c.prefKey}">
+                          <span>⚠ ${warnHtml}</span>
+                        </div>
+                        <details class="prompt-preview-fold">
+                          <summary>
+                            <span>预览渲染效果（使用示例任务填充变量）</span>
+                            <span>展开</span>
+                          </summary>
+                          <pre class="prompt-preview-box" data-prompt-preview="${c.prefKey}">${esc(previewText)}</pre>
+                        </details>
+                        <div class="prompt-card-foot">
+                          <span style="font-size:11.5px;color:var(--ag-text-tertiary);">内容与默认一致时保存将自动标记为「默认」，便于后续跟随插件升级。</span>
+                          <button type="button" class="btn btn-primary btn-xs" data-save-prompt-key="${c.prefKey}" data-prompt-kind="${c.kind}">保存模板</button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title">
+                    <span>全局 UI 截图验收指引（对应 <code>{{uiBlock}}</code>）</span>
+                    ${renderOverridePillHtml('uiVerificationPrompt')}
+                    <span class="triage-row-tag" style="${p.uiVerificationPrompt ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${p.uiVerificationPrompt ? '已自定义' : '默认'}
+                    </span>
+                  </div>
+                  ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">恢复默认</button>' : ''}
+                </div>
+                <div class="prompt-editor-body">
+                  <div style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.5;">
+                    自动附加给带 UI 标签任务的 <code>{{uiBlock}}</code> 位置（支持 <code>{specPath}</code> 占位符）；留空则使用内置默认指引。
+                  </div>
+                  <textarea id="uiVerifyPromptInput" class="ag-textarea prompt-textarea" style="min-height:86px;" placeholder="留空使用内置默认 UI 截图验收指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
+                  <div class="prompt-card-foot">
+                    <span style="font-size:11.5px;color:var(--ag-text-tertiary);">可在「项目规则」的 .taskboard.json 中按单个项目覆盖。</span>
+                    <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存指引</button>
+                  </div>
+                </div>
+              </div>
             </div>
           `;
         } else if (state.settingsTab === 'project') {

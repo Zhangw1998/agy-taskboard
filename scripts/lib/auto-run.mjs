@@ -73,16 +73,22 @@ export function stopAutoRun(db, input) {
 function prompt(run, step) {
   const request = {workspacePath:run.workspacePath,runId:run.id,taskId:step.taskId};
   const action = {
-    plan:'仅阅读资料并通过 taskboard_submit_plan 提交方案。方案确认前不得修改源码。',
-    verify:'本次仅验证或复验原任务。先核实已就绪的条件，实际执行检查，记录版本和结果。需要修改实现时说明原因，另行确认。',
-    develop:'检查最新实现和未提交改动并保留他人的工作。在指定目录完成开发、测试和必要修复。',
+    plan:'仅只读调研并通过 taskboard_submit_plan 提交方案（方案确认前不改源码）',
+    verify:'仅验证或复验原任务：先核实已就绪条件并实跑检查；若需改代码先说明原因另行确认',
+    develop:'先核对并保留工作区已有改动，在指定目录完成开发、测试与修复',
   }[step.kind];
   return [
-    '本次自动推进只处理一项已选择的任务。第一步必须调用 taskboard_auto_claim，参数为 '+JSON.stringify(request)+'。',
-    '领取失败、轮次停止或范围不符就立即结束。不要改用普通领取，不要自行派发或处理下一项。',
-    action,
-    '遇到技术选型、需求冲突或依赖外部条件时，先停止该项工作。立即向用户说明影响、建议和恢复条件，调用 taskboard_flag_human，传 waitingForHuman=true、稳定的 requestKey、具体 waitingReason，选择用 requestType=decision，外部条件用 resource。随后结束本次执行。',
-    '开发或复验后用 taskboard_submit_report 提交真实结果、文件和逐项 itemEvidence。缺少必要证据不能自行验收或代替用户确认。只有原策略允许且证据齐备才能请求 autoComplete。提交后结束，后续任务由插件处理。',
+    `本轮自动推进仅处理 ${step.taskId}，第一步调用 taskboard_auto_claim，参数为 ${JSON.stringify(request)}。`,
+    `项目：${run.workspacePath}${step.title ? `\n任务：${step.title}` : ''}`,
+    '',
+    '执行要求：',
+    '1. 领取失败、轮次停止或范围不符则立即结束（不改用普通领取，不处理下一项）',
+    `2. ${action}`,
+    '3. 遇技术选型、需求冲突或外部条件缺失时立即停止并求助：',
+    '   - 说明影响、建议与恢复条件',
+    '   - 调用 taskboard_flag_human（waitingForHuman=true、稳定 requestKey、具体 waitingReason，选型用 requestType=decision，外部条件用 resource）',
+    '4. 完成后调用 taskboard_submit_report 提交真实结果、文件与逐项 itemEvidence',
+    '   - 仅在原策略允许且证据齐备时传 autoComplete=true，提交后结束',
   ].join('\n');
 }
 
@@ -189,7 +195,13 @@ export async function processAutoRuns(db, launch) {
     let pending;
     try {
       pending = reserve(db,ws);
-      if (pending) await launch(pending.job,{id:pending.step.taskId,title:pending.step.title});
+      if (pending) {
+        const taskRow =
+          db
+            .prepare('SELECT id, title, model_name, model_tier, reasoning_effort FROM tasks WHERE id = ?')
+            .get(pending.step.taskId) || { id: pending.step.taskId, title: pending.step.title };
+        await launch(pending.job, taskRow);
+      }
     } catch {
       withTransaction(db, () => {
         const run = readRun(db,ws);

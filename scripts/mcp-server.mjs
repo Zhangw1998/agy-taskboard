@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BoardError, openBoardDb, resolveDataDir } from './lib/db.mjs';
 import {
+  DEFAULT_DISPATCH_PROMPT_TEMPLATES,
+  DISPATCH_PROMPT_PLACEHOLDERS,
   agentApprovePlan,
   agentCompleteTask,
   appendWorkspaceSpecLesson,
@@ -78,8 +80,10 @@ import {
   writebackExternalItems,
 } from './lib/connectors.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
+import { createProjectConversationViaApi, hasConversationServiceEnv } from './lib/conversation-api.mjs';
+import { getCachedCliModels, resolveAgentApiModelArg } from './lib/model-utils.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getCachedUpdateStatus } from './lib/updater.mjs';
-import { discoverProjectsAndSessions } from './lib/workspace-discovery.mjs';
+import { discoverProjectsAndSessions, resolveOfficialProjectId } from './lib/workspace-discovery.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -1200,6 +1204,8 @@ export async function handleToolCall(name, args = {}) {
               templates: listTemplates(db),
               tagCatalog: getTagCatalog(db),
               preferences: prefs,
+              defaultDispatchPrompts: DEFAULT_DISPATCH_PROMPT_TEMPLATES,
+              dispatchPromptPlaceholders: DISPATCH_PROMPT_PLACEHOLDERS,
               updateStatus,
               runtimeHealth: getRuntimeHealth(db, DATA_DIR),
               projectConfigInfo: initialWs ? inspectProjectConfig(db, initialWs) : null,
@@ -1317,15 +1323,50 @@ export async function handleToolCall(name, args = {}) {
         case 'auto_run_stop':
           return textResult(JSON.stringify(stopAutoRun(db,p)));
         case 'dispatch_now': {
-          const validConv =
-            p.targetConversationId && !String(p.targetConversationId).startsWith('__')
-              ? String(p.targetConversationId)
-              : null;
+          const rawTargetId = String(p.targetConversationId || '').trim();
+          const wantsProjectNew = rawTargetId === '__PROJECT_NEW__';
+          const validConv = rawTargetId && !rawTargetId.startsWith('__') ? rawTargetId : null;
+          if (wantsProjectNew && !p.skipQueue && hasConversationServiceEnv()) {
+            const taskRow = db
+              .prepare('SELECT id, title, workspace_path, model_name, model_tier, reasoning_effort FROM tasks WHERE id = ?')
+              .get(String(p.taskId));
+            const projectId = taskRow ? resolveOfficialProjectId(String(taskRow.workspace_path || '')) : '';
+            if (taskRow && projectId) {
+              const prep = enqueueTaskDispatch(
+                db,
+                String(p.taskId),
+                'new_conversation',
+                '__PROJECT_NEW__',
+                p.customPrompt ? String(p.customPrompt) : '',
+                p.extraContext ? String(p.extraContext) : '',
+                { skipQueue: true }
+              );
+              const rawTitle = `[${taskRow.id}] ${String(taskRow.title || '').replace(/\s+/g, ' ').trim()}`;
+              const convTitle = rawTitle.length > 80 ? `${rawTitle.slice(0, 77)}...` : rawTitle;
+              const modelArg = resolveAgentApiModelArg(taskRow, getCachedCliModels(db));
+              const created = await createProjectConversationViaApi({
+                projectId,
+                title: convTitle,
+                model: modelArg,
+                prompt: prep.dispatchPrompt,
+              });
+              return textResult(
+                JSON.stringify({
+                  queued: false,
+                  createdInProject: true,
+                  queueId: null,
+                  action: 'new_project_conversation',
+                  targetConversationId: created.conversationId || null,
+                  dispatchPrompt: prep.dispatchPrompt,
+                })
+              );
+            }
+          }
           const enq = enqueueTaskDispatch(
             db,
             String(p.taskId),
             validConv ? 'send_message' : 'new_conversation',
-            validConv,
+            validConv || (wantsProjectNew ? '__PROJECT_NEW__' : null),
             p.customPrompt ? String(p.customPrompt) : '',
             p.extraContext ? String(p.extraContext) : '',
             { skipQueue: !validConv && Boolean(p.skipQueue) }
@@ -1551,7 +1592,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.26.0',
+            version: '0.27.0',
           },
         },
       };

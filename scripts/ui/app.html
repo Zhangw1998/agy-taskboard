@@ -8673,6 +8673,119 @@ html[data-theme="dark"] .btn-writeback-cta {
     grid-template-columns: 1fr;
   }
 }
+
+/* Dispatch Prompt Templates Settings Tab */
+.prompt-vars-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px 14px;
+}
+
+.prompt-var-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ag-border-primary);
+  background: var(--ag-bg-secondary);
+  color: var(--ag-text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.prompt-var-chip:hover {
+  border-color: var(--ag-accent);
+  background: var(--ag-accent-subtle);
+}
+
+.prompt-var-chip code {
+  font-family: var(--ag-font-mono);
+  font-size: 11px;
+  color: var(--ag-accent);
+  background: transparent;
+  padding: 0;
+}
+
+.prompt-var-chip span {
+  color: var(--ag-text-tertiary);
+  font-size: 11px;
+}
+
+.prompt-editor-body {
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prompt-textarea {
+  width: 100%;
+  min-height: 118px;
+  resize: vertical;
+  font-family: var(--ag-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 10px 12px;
+}
+
+.prompt-warn-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--ag-warning-bg);
+  color: var(--ag-warning-fg);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.prompt-preview-fold {
+  border: 1px solid var(--ag-border-secondary);
+  border-radius: 8px;
+  background: var(--ag-bg-secondary);
+  overflow: hidden;
+}
+
+.prompt-preview-fold summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  color: var(--ag-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.prompt-preview-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.prompt-preview-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--ag-border-secondary);
+  background: var(--ag-bg-primary);
+  color: var(--ag-text-primary);
+  font-family: var(--ag-font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.prompt-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
   </style>
   <!--TB_MD_VENDOR_AND_CSS-->
 </head>
@@ -8827,6 +8940,10 @@ html[data-theme="dark"] .btn-writeback-cta {
           <button type="button" data-tab="general" class="active"><span>通用与外观</span></button>
           <button type="button" data-tab="execution"><span>AI 与分支</span></button>
           <button type="button" data-tab="automation"><span>派发与验收</span></button>
+          <button type="button" data-tab="prompts">
+            <span>派发提示词</span>
+            <span id="settingsNavPromptBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
+          </button>
           <button type="button" data-tab="project">
             <span>项目规则</span>
             <span id="settingsNavProjectBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
@@ -9074,11 +9191,20 @@ html[data-theme="dark"] .btn-writeback-cta {
           allowAgentMergeWorktree: false,
           defaultDispatchTarget: 'project',
           projectGlobalFallback: 'ask',
+          dispatchExecutionMode: 'direct',
+          dispatchPromptFast: '',
+          dispatchPromptPlan: '',
+          dispatchPromptSubagent: '',
+          dispatchPromptTriage: '',
+          dispatchPromptCodeReview: '',
           uiVerificationPrompt: '',
           enableAutoCodeReview: false,
           autoCheckUpdates: true,
           autoCaptureSessions: false,
         },
+        defaultDispatchPrompts: null,
+        dispatchPromptPlaceholders: [],
+        lastFocusedPromptInputId: '',
         updateStatus: null,
         triageSummary: null,
         triage: {
@@ -9565,6 +9691,31 @@ html[data-theme="dark"] .btn-writeback-cta {
         return true;
       }
 
+      function canCreateProjectConversationViaApi(workspacePath) {
+        const proj = getProjectMetaByWorkspace(workspacePath);
+        return Boolean(proj?.id && state.runtimeHealth?.projectNewConversationAvailable);
+      }
+
+      async function tryCreateProjectNewConversation(taskId, workspacePath, customPrompt = '') {
+        if (!canCreateProjectConversationViaApi(workspacePath)) return null;
+        try {
+          const res = await callUiAction('dispatch_now', {
+            taskId,
+            targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+            customPrompt: customPrompt || undefined,
+          });
+          const proj = getProjectMetaByWorkspace(workspacePath);
+          const projTitle = proj?.name || (workspacePath ? workspacePath.split('/').pop() : '对应项目');
+          return {
+            launched: true,
+            createdInProject: Boolean(res?.createdInProject || res?.queued),
+            toast: `已在项目「${projTitle}」中新开会话执行：${taskId}`,
+          };
+        } catch {
+          return null;
+        }
+      }
+
       function buildDispatchTargetOptionsHtml(workspacePath, selectedValue = '') {
         const cur = String(selectedValue || '').trim();
         const proj = getProjectMetaByWorkspace(workspacePath);
@@ -9641,23 +9792,37 @@ html[data-theme="dark"] .btn-writeback-cta {
           return { launched: true, toast: `已投递至项目会话「${sessions[0].title}」` };
         }
 
-        if (fallback === 'ask' && sessions.length > 0) {
+        const canApiNew = canCreateProjectConversationViaApi(workspacePath);
+        if (fallback === 'ask' && (sessions.length > 0 || canApiNew)) {
+          const selectOptions = [
+            ...(canApiNew ? [{ value: DISPATCH_TARGET_PROJECT_NEW, label: `在项目「${projTitle}」中新开会话（推荐）` }] : []),
+            ...sessions.map((s) => ({ value: s.id, label: s.title })),
+          ];
           const dlg = await openAppDialog({
             mode: 'confirm',
             title: `选择项目会话执行 · ${projTitle}`,
-            message:
-              '当前看板处于全屏或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用 taskboard/dispatcher 后台空间：',
+            message: canApiNew
+              ? `可直接在项目「${projTitle}」中新开会话、投递到已有会话，或改用 taskboard/dispatcher 后台空间：`
+              : '当前看板处于全屏或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用 taskboard/dispatcher 后台空间：',
             select: {
-              label: `项目「${projTitle}」已有会话`,
-              value: sessions[0].id,
-              options: sessions.map((s) => ({ value: s.id, label: s.title })),
+              label: `项目「${projTitle}」执行会话`,
+              value: selectOptions[0].value,
+              options: selectOptions,
             },
-            confirmText: '在所选项目会话中执行',
+            confirmText: '开始执行',
             altText: '改用 taskboard/dispatcher 新开',
             cancelText: '取消',
           });
           if (dlg.action === 'confirm') {
-            const chosenId = dlg.selectValue || sessions[0].id;
+            const chosenId = dlg.selectValue || selectOptions[0].value;
+            if (chosenId === DISPATCH_TARGET_PROJECT_NEW) {
+              await callUiAction('dispatch_now', {
+                taskId,
+                targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+                customPrompt: customPrompt || undefined,
+              });
+              return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行：${taskId}` };
+            }
             const chosenTitle = sessions.find((s) => s.id === chosenId)?.title || chosenId.slice(0, 8);
             await callUiAction('dispatch_now', {
               taskId,
@@ -9707,6 +9872,9 @@ html[data-theme="dark"] .btn-writeback-cta {
           await callUiAction('dispatch_now', { taskId });
           return { launched: true, toast: `已在 taskboard/dispatcher 启动执行：${taskId}` };
         }
+        const apiCreated = await tryCreateProjectNewConversation(taskId, workspacePath);
+        if (apiCreated) return apiCreated;
+
         if (canHostCreateProjectConversation(workspacePath)) {
           const prep = await callUiAction('dispatch_now', { taskId, skipQueue: true });
           const ok = await launchBackgroundConversation(prep.dispatchPrompt);
@@ -11196,9 +11364,16 @@ html[data-theme="dark"] .btn-writeback-cta {
         const item = plan && workPlanItems(plan).find(i => i.canStart);
         if (!item) return '';
         const target = item.taskId || item.title;
-        return '请先用 taskboard_work_plan 重新读取项目 ' + project + ' 的安排，核实「' + target +
-          '」仍可执行后，只推进这一步（' + actionNames[item.kind] + '）。' +
-          '先核对并保留工作区已有修改。按当前任务和验收要求执行，不重复领取或创建任务。遇到技术选型、需求冲突或缺少外部条件时列出影响和建议，等我确认。缺少验证证据时保留待验收状态。';
+        return [
+          `项目：${project}`,
+          `目标：用 taskboard_work_plan 核实「${target}」可执行后，只推进这一步（${actionNames[item.kind]}）`,
+          '',
+          '请按以下要求执行：',
+          '1. 先核对并保留工作区已有修改',
+          '2. 按当前任务与验收要求推进，不重复领取或新建任务',
+          '3. 遇技术选型、需求冲突或外部条件缺失时，列出影响与建议等我确认',
+          '4. 缺少验证证据时保持待验收状态',
+        ].join('\n');
       }
 
 
@@ -15015,8 +15190,162 @@ html[data-theme="dark"] .btn-writeback-cta {
         `;
       }
 
+      const FALLBACK_DISPATCH_PROMPTS = {
+        fast:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与验收清单：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 定位根因并修改代码\n' +
+          '   - 如启用 Worktree，所有改动和测试都在 Worktree 内完成\n' +
+          '3. 运行测试与检查，确认通过\n' +
+          '4. 调用 `taskboard_submit_report` 提交结果\n' +
+          '   - {{submitHint}}{{uiBlock}}',
+        plan:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n' +
+          '阶段：仅输出方案（暂不改源码）\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与规范：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 只读调研源码与调用链，不要修改业务源码\n' +
+          '3. 调用 `taskboard_submit_plan` 提交方案\n' +
+          '   - 写清涉及文件、核心思路与验证命令\n' +
+          '   - 等待人工确认后再开始编码',
+        subagent:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}{{extraLine}}\n' +
+          '执行：调用 `invoke_subagent` 委派 `{{subagentName}}` 隔离处理\n\n' +
+          '请让子代理按以下步骤完成：\n' +
+          '1. 认领任务并读取需求与验收清单：\n' +
+          '   `{{claimCall}}`\n' +
+          '2. 定位根因并修改代码\n' +
+          '   - 如启用 Worktree，所有改动和测试都在 Worktree 内完成\n' +
+          '3. 运行测试与检查，确认通过\n' +
+          '4. 调用 `taskboard_submit_report` 提交结果\n' +
+          '   - {{submitHint}}{{uiBlock}}',
+        triage:
+          '项目：{{workspacePath}}\n' +
+          '目标：只读分析以下 {{itemCount}} 条外部工单\n' +
+          '限制：不改业务源码，不改动远端工单平台\n\n' +
+          '{{itemList}}{{extraInstruction}}\n\n' +
+          '请按以下步骤完成：\n' +
+          '1. 逐条调用 `taskboard_triage_get(itemId)`\n' +
+          '   - 读取完整描述、评论与本地截图（可用 `read_file` 查看）\n' +
+          '2. 只读排查源码，定位根因与真实相对路径（禁止编造路径）\n' +
+          '3. 逐条调用 `taskboard_triage_save_diagnosis` 保存结构化诊断\n' +
+          '   - 写清分类、置信度、疑似文件、修复步骤与验证方式\n' +
+          '4. 最后简要汇总根因、风险级别与建议处理顺序',
+        codeReview:
+          '任务：{{taskId}} · {{title}}\n' +
+          '项目：{{workspacePath}}{{specLine}}\n' +
+          '角色：独立只读代码复审（不修改业务源码）\n\n' +
+          '请调用 `invoke_subagent` 委派 `code-reviewer` 完成：\n' +
+          '1. 调用 `taskboard_get("{{taskId}}")` 阅读改动摘要与规范\n' +
+          '2. 审阅实际 Git Diff\n' +
+          '   - 检查越界改动、边界异常、项目规范与测试覆盖\n' +
+          '3. 调用 `taskboard_submit_review` 提交复审结论',
+      };
+
+      const FALLBACK_DISPATCH_PLACEHOLDERS = [
+        { key: '{{taskId}}', label: '任务编号', example: 'TASK-6' },
+        { key: '{{title}}', label: '任务标题', example: '修复列表分页状态未重置' },
+        { key: '{{workspacePath}}', label: '项目目录', example: '/path/to/project' },
+        {
+          key: '{{claimCall}}',
+          label: '认领调用',
+          example: 'taskboard_claim({ taskId: "TASK-6", workspacePath: "/path/to/project" })',
+        },
+        { key: '{{specLine}}', label: '规范独立行', example: '\n规范：AGENTS.md' },
+        { key: '{{extraLine}}', label: '补充独立行', example: '' },
+        {
+          key: '{{submitHint}}',
+          label: '提交方式提示',
+          example: '普通任务可传 checkAll: true 一次性勾选已验证清单',
+        },
+        { key: '{{modelLabel}}', label: '配置模型', example: '自动模型' },
+        { key: '{{subagentName}}', label: '子代理名', example: 'task-worker' },
+        { key: '{{uiBlock}}', label: 'UI 验收指引', example: '' },
+        { key: '{{itemCount}}', label: '工单数(工单分析)', example: '2' },
+        { key: '{{itemList}}', label: '工单列表(工单分析)', example: '1. itemId=`ext-1` | #1001 | 示例缺陷' },
+        { key: '{{extraInstruction}}', label: '附加约束(工单分析)', example: '' },
+      ];
+
+      function getDefaultDispatchPrompt(kind) {
+        return (state.defaultDispatchPrompts && state.defaultDispatchPrompts[kind]) || FALLBACK_DISPATCH_PROMPTS[kind] || '';
+      }
+
+      function renderDispatchPromptPreviewText(rawTemplate) {
+        const ws = state.selectedProject || state.projects?.[0]?.path || '/path/to/project';
+        const sampleTask = state.tasks?.[0] || null;
+        const taskId = sampleTask?.id || 'TASK-6';
+        const title = sampleTask?.title || '修复列表分页状态未重置';
+        const vars = {
+          taskId,
+          title,
+          workspacePath: ws,
+          specPath: 'AGENTS.md',
+          specHint: '（关联项目规范：AGENTS.md）',
+          specLine: '\n规范：AGENTS.md',
+          claimCall: `taskboard_claim({ taskId: ${JSON.stringify(taskId)}, workspacePath: ${JSON.stringify(ws)} })`,
+          modelLabel: formatModelDisplayClient(state.preferences?.defaultModelName, state.preferences?.defaultReasoningEffort),
+          submitHint: '普通任务可传 checkAll: true 一次性勾选已验证清单',
+          subagentName: 'task-worker',
+          extraContext: '',
+          extraLine: '',
+          uiBlock: '',
+          itemCount: '2',
+          itemList: '1. itemId=`ext-101` | 远端编号 #1001 | 标题：聊天页发送消息后计数未及时刷新\n2. itemId=`ext-102` | 远端编号 #1002 | 标题：列表切页后未回到顶部',
+          extraInstruction: '',
+        };
+        return String(rawTemplate || '')
+          .replace(/\{\{(\w+)\}\}/g, (match, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k] ?? '') : match))
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      }
+
+      function formatModelDisplayClient(modelName, effort) {
+        const name = String(modelName || '').trim();
+        const eff = String(effort || 'auto').trim();
+        const base = name ? (state.models || []).find((m) => m.id === name)?.label || name : '自动模型';
+        return eff && eff !== 'auto' ? `${base} · ${eff}` : base;
+      }
+
+      function getPromptMissingGuard(kind, text) {
+        const raw = String(text || '');
+        if (kind === 'triage') {
+          if (!/taskboard_triage_save_diagnosis/.test(raw)) {
+            return '模板中未检测到 <code>taskboard_triage_save_diagnosis</code>，可能导致 AI 分析结果未写回工单。';
+          }
+          return '';
+        }
+        if (kind === 'codeReview') {
+          if (!/taskboard_submit_review/.test(raw)) {
+            return '模板中未检测到 <code>taskboard_submit_review</code>，可能导致复审结论未提交回看板。';
+          }
+          return '';
+        }
+        if (!/\{\{claimCall\}\}|taskboard_claim/.test(raw)) {
+          return '模板中未检测到 <code>{{claimCall}}</code> 或 <code>taskboard_claim</code>，可能导致 AI 未先认领任务。';
+        }
+        return '';
+      }
+
+      function countCustomizedPrompts(prefs) {
+        const p = prefs || {};
+        return [
+          'dispatchPromptFast',
+          'dispatchPromptPlan',
+          'dispatchPromptSubagent',
+          'dispatchPromptTriage',
+          'dispatchPromptCodeReview',
+          'uiVerificationPrompt',
+        ].filter((k) => Boolean(String(p[k] || '').trim())).length;
+      }
+
       function renderSettingsPane() {
-        const validTabs = new Set(['general', 'execution', 'automation', 'project', 'connectors']);
+        const validTabs = new Set(['general', 'execution', 'automation', 'prompts', 'project', 'connectors']);
         if (!validTabs.has(state.settingsTab)) {
           state.settingsTab = 'general';
         }
@@ -15026,11 +15355,17 @@ html[data-theme="dark"] .btn-writeback-cta {
         });
 
         const p = state.preferences;
+        const promptBadgeEl = document.getElementById('settingsNavPromptBadge');
+        if (promptBadgeEl) {
+          const customPromptCnt = countCustomizedPrompts(p);
+          promptBadgeEl.classList.toggle('hidden', customPromptCnt === 0);
+          if (customPromptCnt > 0) promptBadgeEl.textContent = `定制 ${customPromptCnt}`;
+        }
         const box = document.getElementById('settingsContent');
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.26.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.27.0';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -15237,6 +15572,23 @@ html[data-theme="dark"] .btn-writeback-cta {
                     <option value="dispatcher" ${p.projectGlobalFallback === 'dispatcher' ? 'selected' : ''}>自动改用后台独立空间</option>
                   </select>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>派发执行方式</strong>
+                    <span>默认由目标会话主代理直接执行，并通过 agentapi --model 精确应用任务所选模型与思考强度</span>
+                  </div>
+                  <select class="ag-select" data-pref-select="dispatchExecutionMode" style="height:34px;min-width:230px;">
+                    <option value="direct" ${(p.dispatchExecutionMode || 'direct') === 'direct' ? 'selected' : ''}>当前会话直接执行（推荐）</option>
+                    <option value="subagent_on_reuse" ${p.dispatchExecutionMode === 'subagent_on_reuse' ? 'selected' : ''}>复用已有会话时委派子代理隔离</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <strong>派发消息模板</strong>
+                    <span>支持自定义整段派发提示词、实时预览渲染效果与一键恢复默认</span>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-xs" data-jump-settings-tab="prompts">前往「派发提示词」配置 →</button>
+                </div>
               </div>
 
               <div class="setting-group">
@@ -15313,17 +15665,6 @@ html[data-theme="dark"] .btn-writeback-cta {
                       <span class="slider"></span>
                     </label>
                   </div>
-                  <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;">
-                    <div class="setting-label">
-                      <strong>全局 UI 截图验收指引（可选） ${renderOverridePillHtml('uiVerificationPrompt')}</strong>
-                      <span>附加给带 UI 标签任务的通用检查提示</span>
-                    </div>
-                    <textarea id="uiVerifyPromptInput" class="ag-textarea" style="min-height:68px;" placeholder="留空使用内置默认指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
-                    <div style="display:flex;justify-content:flex-end;gap:8px;">
-                      ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">清空</button>' : ''}
-                      <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存</button>
-                    </div>
-                  </div>
                   <div class="setting-row">
                     <div class="runtime-health-strip">
                       <span class="runtime-health-pill"><span class="conn-health-dot" style="margin-top:0;"></span>数据库：${rh.sqliteEngine === 'node:sqlite' ? 'node:sqlite' : 'SQLite CLI'}</span>
@@ -15334,6 +15675,153 @@ html[data-theme="dark"] .btn-writeback-cta {
                   </div>
                 </div>
               </details>
+            </div>
+          `;
+        } else if (state.settingsTab === 'prompts') {
+          const placeholders =
+            Array.isArray(state.dispatchPromptPlaceholders) && state.dispatchPromptPlaceholders.length > 0
+              ? state.dispatchPromptPlaceholders
+              : FALLBACK_DISPATCH_PLACEHOLDERS;
+          const customCount = countCustomizedPrompts(p);
+          const cards = [
+            {
+              kind: 'fast',
+              prefKey: 'dispatchPromptFast',
+              inputId: 'promptEditorFast',
+              title: '任务执行模板（直接执行 / 默认）',
+              desc: '适用于「直接执行」轨道与方案已确认的任务；模型与思考强度由 agentapi --model 精确生效，默认直达主代理执行。',
+            },
+            {
+              kind: 'plan',
+              prefKey: 'dispatchPromptPlan',
+              inputId: 'promptEditorPlan',
+              title: '方案规划模板（先确认方案轨道）',
+              desc: '适用于「先确认方案再编码」且方案尚未获批的任务，引导 AI 仅只读调研并调用 taskboard_submit_plan。',
+            },
+            {
+              kind: 'subagent',
+              prefKey: 'dispatchPromptSubagent',
+              inputId: 'promptEditorSubagent',
+              title: '子代理隔离模板（复用会话委派）',
+              desc: '仅当「派发与验收 → 派发执行方式」设为「复用已有会话时委派子代理隔离」且投递到已有会话时使用。',
+            },
+            {
+              kind: 'triage',
+              prefKey: 'dispatchPromptTriage',
+              inputId: 'promptEditorTriage',
+              title: '外部工单 AI 分析模板',
+              desc: '在「工单」视图点击「发起 AI 分析」或批量分析时发送，用于只读定位根因并回写结构化诊断。',
+            },
+            {
+              kind: 'codeReview',
+              prefKey: 'dispatchPromptCodeReview',
+              inputId: 'promptEditorCodeReview',
+              title: 'AI 独立代码复审模板',
+              desc: '在任务详情点击「AI 复审」或开启提交报告后自动复审时发送，委派只读 code-reviewer 检查改动。',
+            },
+          ];
+
+          box.innerHTML = `
+            <div class="conn-page">
+              <div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h2 style="margin-bottom:0;">派发提示词</h2>
+                    <span class="triage-row-tag" style="${customCount > 0 ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${customCount > 0 ? `已自定义 ${customCount} 项` : '全部使用内置默认'}
+                    </span>
+                  </div>
+                  <p style="margin-top:4px;">编辑派发给 AI 会话的完整消息模板。留空保存或点击「恢复默认」即回到插件内置模板。</p>
+                </div>
+                ${
+                  customCount > 0
+                    ? `<button type="button" class="btn btn-outline btn-sm" id="btnResetAllDispatchPrompts">全部恢复默认</button>`
+                    : ''
+                }
+              </div>
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title"><span>可用变量占位符</span></div>
+                  <span style="font-size:12px;color:var(--ag-text-tertiary);">点击变量胶囊可直接插入当前光标处（未聚焦编辑器时复制到剪贴板）</span>
+                </div>
+                <div class="prompt-vars-strip">
+                  ${placeholders
+                    .map(
+                      (ph) => `
+                    <button type="button" class="prompt-var-chip" data-insert-placeholder="${esc(ph.key)}" title="示例：${esc(ph.example || '无')}">
+                      <code>${esc(ph.key)}</code>
+                      <span>${esc(ph.label)}</span>
+                    </button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              ${cards
+                .map((c) => {
+                  const defaultVal = getDefaultDispatchPrompt(c.kind);
+                  const savedVal = String(p[c.prefKey] || '').trim();
+                  const isCustom = Boolean(savedVal);
+                  const displayVal = isCustom ? savedVal : defaultVal;
+                  const warnHtml = getPromptMissingGuard(c.kind, displayVal);
+                  const previewText = renderDispatchPromptPreviewText(displayVal);
+                  return `
+                    <div class="setting-group" data-prompt-card="${c.prefKey}">
+                      <div class="conn-group-head">
+                        <div class="conn-group-title">
+                          <span>${esc(c.title)}</span>
+                          <span class="triage-row-tag" style="${isCustom ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                            ${isCustom ? '已自定义' : '默认'}
+                          </span>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-xs" data-reset-prompt-key="${c.prefKey}" data-prompt-kind="${c.kind}" ${isCustom ? '' : 'title="当前已为默认模板"'}>恢复默认</button>
+                      </div>
+                      <div class="prompt-editor-body">
+                        <div style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.5;">${esc(c.desc)}</div>
+                        <textarea id="${c.inputId}" class="ag-textarea prompt-textarea" data-prompt-editor="${c.prefKey}" data-prompt-kind="${c.kind}" spellcheck="false">${esc(displayVal)}</textarea>
+                        <div class="prompt-warn-bar ${warnHtml ? '' : 'hidden'}" data-prompt-warn="${c.prefKey}">
+                          <span>⚠ ${warnHtml}</span>
+                        </div>
+                        <details class="prompt-preview-fold">
+                          <summary>
+                            <span>预览渲染效果（使用示例任务填充变量）</span>
+                            <span>展开</span>
+                          </summary>
+                          <pre class="prompt-preview-box" data-prompt-preview="${c.prefKey}">${esc(previewText)}</pre>
+                        </details>
+                        <div class="prompt-card-foot">
+                          <span style="font-size:11.5px;color:var(--ag-text-tertiary);">内容与默认一致时保存将自动标记为「默认」，便于后续跟随插件升级。</span>
+                          <button type="button" class="btn btn-primary btn-xs" data-save-prompt-key="${c.prefKey}" data-prompt-kind="${c.kind}">保存模板</button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+
+              <div class="setting-group">
+                <div class="conn-group-head">
+                  <div class="conn-group-title">
+                    <span>全局 UI 截图验收指引（对应 <code>{{uiBlock}}</code>）</span>
+                    ${renderOverridePillHtml('uiVerificationPrompt')}
+                    <span class="triage-row-tag" style="${p.uiVerificationPrompt ? 'background:var(--ag-accent-subtle);color:var(--ag-accent);' : ''}">
+                      ${p.uiVerificationPrompt ? '已自定义' : '默认'}
+                    </span>
+                  </div>
+                  ${p.uiVerificationPrompt ? '<button type="button" class="btn btn-outline btn-xs" id="btnClearUiVerifyPrompt">恢复默认</button>' : ''}
+                </div>
+                <div class="prompt-editor-body">
+                  <div style="font-size:12px;color:var(--ag-text-tertiary);line-height:1.5;">
+                    自动附加给带 UI 标签任务的 <code>{{uiBlock}}</code> 位置（支持 <code>{specPath}</code> 占位符）；留空则使用内置默认指引。
+                  </div>
+                  <textarea id="uiVerifyPromptInput" class="ag-textarea prompt-textarea" style="min-height:86px;" placeholder="留空使用内置默认 UI 截图验收指引…">${esc(p.uiVerificationPrompt || '')}</textarea>
+                  <div class="prompt-card-foot">
+                    <span style="font-size:11.5px;color:var(--ag-text-tertiary);">可在「项目规则」的 .taskboard.json 中按单个项目覆盖。</span>
+                    <button type="button" class="btn btn-primary btn-xs" id="btnSaveUiVerifyPrompt">保存指引</button>
+                  </div>
+                </div>
+              </div>
             </div>
           `;
         } else if (state.settingsTab === 'project') {
@@ -15755,7 +16243,7 @@ html[data-theme="dark"] .btn-writeback-cta {
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.26.0' },
+              appInfo: { name: 'Taskboard', version: '0.27.0' },
               appCapabilities: {},
             },
             2500
@@ -15786,6 +16274,12 @@ html[data-theme="dark"] .btn-writeback-cta {
           if (data.triageSummary) state.triageSummary = data.triageSummary;
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
+          if (data.defaultDispatchPrompts && typeof data.defaultDispatchPrompts === 'object') {
+            state.defaultDispatchPrompts = data.defaultDispatchPrompts;
+          }
+          if (Array.isArray(data.dispatchPromptPlaceholders)) {
+            state.dispatchPromptPlaceholders = data.dispatchPromptPlaceholders;
+          }
           if (data.updateStatus) state.updateStatus = data.updateStatus;
           if (data.runtimeHealth) state.runtimeHealth = data.runtimeHealth;
           if (data.projectConfigInfo) {
@@ -16873,6 +17367,30 @@ html[data-theme="dark"] .btn-writeback-cta {
         }
       });
 
+      document.getElementById('settingsContent').addEventListener('focusin', (e) => {
+        if (e.target?.matches?.('textarea[data-prompt-editor], #uiVerifyPromptInput')) {
+          state.lastFocusedPromptInputId = e.target.id || '';
+        }
+      });
+
+      document.getElementById('settingsContent').addEventListener('input', (e) => {
+        const ta = e.target?.closest?.('textarea[data-prompt-editor]');
+        if (!ta) return;
+        const prefKey = ta.dataset.promptEditor;
+        const kind = ta.dataset.promptKind || 'fast';
+        const val = ta.value;
+        const warnEl = document.querySelector(`[data-prompt-warn="${prefKey}"]`);
+        if (warnEl) {
+          const warnHtml = getPromptMissingGuard(kind, val);
+          warnEl.classList.toggle('hidden', !warnHtml);
+          if (warnHtml) warnEl.innerHTML = `<span>⚠ ${warnHtml}</span>`;
+        }
+        const prevEl = document.querySelector(`[data-prompt-preview="${prefKey}"]`);
+        if (prevEl) {
+          prevEl.textContent = renderDispatchPromptPreviewText(val);
+        }
+      });
+
       document.getElementById('settingsContent').addEventListener('change', async (e) => {
         if (e.target.id === 'projCfgStrict') {
           const wrap = document.getElementById('projStrictDetailsWrap');
@@ -17102,7 +17620,72 @@ html[data-theme="dark"] .btn-writeback-cta {
           const res = await callUiAction('save_preferences', { uiVerificationPrompt: val });
           state.preferences = res.preferences;
           renderSettingsPane();
-          showToast(val ? 'UI 验收指令已保存' : '已恢复通用默认 UI 验收指令');
+          showToast(val ? 'UI 验收指引已保存' : '已恢复默认 UI 验收指引');
+          return;
+        }
+        const varChip = e.target.closest('[data-insert-placeholder]');
+        if (varChip) {
+          const token = varChip.dataset.insertPlaceholder || '';
+          const targetId = state.lastFocusedPromptInputId || 'promptEditorFast';
+          const ta = document.getElementById(targetId);
+          if (ta && ta.tagName === 'TEXTAREA') {
+            const start = Number.isInteger(ta.selectionStart) ? ta.selectionStart : ta.value.length;
+            const end = Number.isInteger(ta.selectionEnd) ? ta.selectionEnd : ta.value.length;
+            ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+            ta.focus();
+            ta.setSelectionRange(start + token.length, start + token.length);
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            showToast(`已插入 ${token}`);
+          } else {
+            await copyText(token);
+            showToast(`已复制 ${token}`);
+          }
+          return;
+        }
+        const savePromptBtn = e.target.closest('[data-save-prompt-key]');
+        if (savePromptBtn) {
+          const prefKey = savePromptBtn.dataset.savePromptKey;
+          const kind = savePromptBtn.dataset.promptKind || 'fast';
+          const ta = document.querySelector(`textarea[data-prompt-editor="${prefKey}"]`);
+          if (ta && prefKey) {
+            const raw = ta.value.trim();
+            const defVal = getDefaultDispatchPrompt(kind).trim();
+            const toSave = !raw || raw === defVal ? '' : raw;
+            const res = await callUiAction('save_preferences', { [prefKey]: toSave });
+            state.preferences = res.preferences;
+            renderSettingsPane();
+            showToast(toSave ? '派发模板已保存' : '内容与默认一致，已使用内置默认模板');
+          }
+          return;
+        }
+        const resetPromptBtn = e.target.closest('[data-reset-prompt-key]');
+        if (resetPromptBtn) {
+          const prefKey = resetPromptBtn.dataset.resetPromptKey;
+          if (prefKey) {
+            const res = await callUiAction('save_preferences', { [prefKey]: '' });
+            state.preferences = res.preferences;
+            renderSettingsPane();
+            showToast('已恢复默认派发模板');
+          }
+          return;
+        }
+        if (e.target.id === 'btnResetAllDispatchPrompts') {
+          const ok = await uiConfirm('确定将所有派发提示词与 UI 验收指引恢复为内置默认吗？', {
+            title: '全部恢复默认',
+            confirmText: '恢复默认',
+          });
+          if (!ok) return;
+          const res = await callUiAction('save_preferences', {
+            dispatchPromptFast: '',
+            dispatchPromptPlan: '',
+            dispatchPromptSubagent: '',
+            dispatchPromptTriage: '',
+            dispatchPromptCodeReview: '',
+            uiVerificationPrompt: '',
+          });
+          state.preferences = res.preferences;
+          renderSettingsPane();
+          showToast('全部派发提示词已恢复默认');
           return;
         }
         if (e.target.id === 'btnCheckUpdate') {
@@ -17634,13 +18217,18 @@ html[data-theme="dark"] .btn-writeback-cta {
             state.activeTask = res.task;
             let dispatchToast = '';
             if (dispatchNow && plan?.kind === 'project_new' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
-                dispatchToast = fb.toast || '';
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (apiCreated) {
+                dispatchToast = apiCreated.toast || '';
+              } else {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                  dispatchToast = fb.toast || '';
+                }
               }
             }
             renderDetailModal(true);
@@ -17691,12 +18279,15 @@ html[data-theme="dark"] .btn-writeback-cta {
             });
             state.activeTask = res.task;
             if (wakeAgent && res.dispatchAction === 'host_new_conversation' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (!apiCreated) {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                }
               }
             }
             renderDetailModal(true);
@@ -17722,15 +18313,20 @@ html[data-theme="dark"] .btn-writeback-cta {
                 showToast(`已在 taskboard/dispatcher 派发独立 AI 复审：${taskId}`);
               } else {
                 const enq = await callUiAction('dispatch_code_review', { taskId, skipQueue: true });
-                let ok = false;
-                if (canHostCreateProjectConversation(wsPath)) {
-                  ok = await launchBackgroundConversation(enq.dispatchPrompt);
-                }
-                if (ok) {
+                const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, enq.dispatchPrompt);
+                if (apiCreated) {
                   showToast(`已在对应项目中新开独立只读 AI 复审：${taskId}`);
                 } else {
-                  const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, enq.dispatchPrompt);
-                  if (fb.launched) showToast(fb.toast || `已派发 AI 复审：${taskId}`);
+                  let ok = false;
+                  if (canHostCreateProjectConversation(wsPath)) {
+                    ok = await launchBackgroundConversation(enq.dispatchPrompt);
+                  }
+                  if (ok) {
+                    showToast(`已在对应项目中新开独立只读 AI 复审：${taskId}`);
+                  } else {
+                    const fb = await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, enq.dispatchPrompt);
+                    if (fb.launched) showToast(fb.toast || `已派发 AI 复审：${taskId}`);
+                  }
                 }
               }
             } catch (err) {
@@ -17852,12 +18448,15 @@ html[data-theme="dark"] .btn-writeback-cta {
             });
             state.activeTask = res.task;
             if (wakeAgent && res.dispatchAction === 'host_new_conversation' && res.dispatchPrompt) {
-              let ok = false;
-              if (canHostCreateProjectConversation(wsPath)) {
-                ok = await launchBackgroundConversation(res.dispatchPrompt);
-              }
-              if (!ok) {
-                await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+              const apiCreated = await tryCreateProjectNewConversation(taskId, wsPath, res.dispatchPrompt);
+              if (!apiCreated) {
+                let ok = false;
+                if (canHostCreateProjectConversation(wsPath)) {
+                  ok = await launchBackgroundConversation(res.dispatchPrompt);
+                }
+                if (!ok) {
+                  await fallbackProjectDispatchWhenHostUnavailable(taskId, wsPath, res.dispatchPrompt);
+                }
               }
             }
             renderDetailModal(true);
@@ -20381,6 +20980,18 @@ html[data-theme="dark"] .btn-writeback-cta {
           return { launched: true, toast: `已在后台空间启动执行` };
         }
 
+        if (typeof canCreateProjectConversationViaApi === 'function' && canCreateProjectConversationViaApi(workspacePath)) {
+          try {
+            await callUiAction('triage_dispatch_prompt', {
+              workspacePath,
+              targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+              prompt,
+              title,
+            });
+            return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行` };
+          } catch {}
+        }
+
         if (typeof canHostCreateProjectConversation === 'function' && canHostCreateProjectConversation(workspacePath)) {
           const ok = await launchBackgroundConversation(prompt);
           if (ok) {
@@ -20399,23 +21010,39 @@ html[data-theme="dark"] .btn-writeback-cta {
           return { launched: true, toast: `已投递至项目「${projTitle}」会话「${sessions[0].title}」` };
         }
 
-        if (fallback === 'ask' && sessions.length > 0) {
+        const canApiNew =
+          typeof canCreateProjectConversationViaApi === 'function' && canCreateProjectConversationViaApi(workspacePath);
+        if (fallback === 'ask' && (sessions.length > 0 || canApiNew)) {
+          const selectOptions = [
+            ...(canApiNew ? [{ value: DISPATCH_TARGET_PROJECT_NEW, label: `在项目「${projTitle}」中新开会话（推荐）` }] : []),
+            ...sessions.map((s) => ({ value: s.id, label: s.title })),
+          ];
           const dlg = await openAppDialog({
             mode: 'confirm',
             title: `选择项目会话执行 · ${projTitle}`,
-            message:
-              '当前面板处于全局或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用后台新开会话：',
+            message: canApiNew
+              ? `可直接在项目「${projTitle}」中新开会话、投递到已有会话，或改用后台新开会话：`
+              : '当前面板处于全局或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用后台新开会话：',
             select: {
-              label: `项目「${projTitle}」已有会话`,
-              value: sessions[0].id,
-              options: sessions.map((s) => ({ value: s.id, label: s.title })),
+              label: `项目「${projTitle}」执行会话`,
+              value: selectOptions[0].value,
+              options: selectOptions,
             },
-            confirmText: '在所选项目会话中执行',
+            confirmText: '开始执行',
             altText: '后台新开会话',
             cancelText: '取消',
           });
           if (dlg.action === 'confirm') {
-            const chosenId = dlg.selectValue || sessions[0].id;
+            const chosenId = dlg.selectValue || selectOptions[0].value;
+            if (chosenId === DISPATCH_TARGET_PROJECT_NEW) {
+              await callUiAction('triage_dispatch_prompt', {
+                workspacePath,
+                targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+                prompt,
+                title,
+              });
+              return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行` };
+            }
             const chosenTitle = sessions.find((s) => s.id === chosenId)?.title || chosenId.slice(0, 8);
             await callUiAction('triage_dispatch_prompt', {
               workspacePath,

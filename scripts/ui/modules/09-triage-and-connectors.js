@@ -1744,6 +1744,18 @@
           return { launched: true, toast: `已在后台空间启动执行` };
         }
 
+        if (typeof canCreateProjectConversationViaApi === 'function' && canCreateProjectConversationViaApi(workspacePath)) {
+          try {
+            await callUiAction('triage_dispatch_prompt', {
+              workspacePath,
+              targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+              prompt,
+              title,
+            });
+            return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行` };
+          } catch {}
+        }
+
         if (typeof canHostCreateProjectConversation === 'function' && canHostCreateProjectConversation(workspacePath)) {
           const ok = await launchBackgroundConversation(prompt);
           if (ok) {
@@ -1762,23 +1774,39 @@
           return { launched: true, toast: `已投递至项目「${projTitle}」会话「${sessions[0].title}」` };
         }
 
-        if (fallback === 'ask' && sessions.length > 0) {
+        const canApiNew =
+          typeof canCreateProjectConversationViaApi === 'function' && canCreateProjectConversationViaApi(workspacePath);
+        if (fallback === 'ask' && (sessions.length > 0 || canApiNew)) {
+          const selectOptions = [
+            ...(canApiNew ? [{ value: DISPATCH_TARGET_PROJECT_NEW, label: `在项目「${projTitle}」中新开会话（推荐）` }] : []),
+            ...sessions.map((s) => ({ value: s.id, label: s.title })),
+          ];
           const dlg = await openAppDialog({
             mode: 'confirm',
             title: `选择项目会话执行 · ${projTitle}`,
-            message:
-              '当前面板处于全局或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用后台新开会话：',
+            message: canApiNew
+              ? `可直接在项目「${projTitle}」中新开会话、投递到已有会话，或改用后台新开会话：`
+              : '当前面板处于全局或跨项目视图，宿主暂不支持直接在该项目窗口中新建空白会话。可投递到该项目已有会话中执行，或改用后台新开会话：',
             select: {
-              label: `项目「${projTitle}」已有会话`,
-              value: sessions[0].id,
-              options: sessions.map((s) => ({ value: s.id, label: s.title })),
+              label: `项目「${projTitle}」执行会话`,
+              value: selectOptions[0].value,
+              options: selectOptions,
             },
-            confirmText: '在所选项目会话中执行',
+            confirmText: '开始执行',
             altText: '后台新开会话',
             cancelText: '取消',
           });
           if (dlg.action === 'confirm') {
-            const chosenId = dlg.selectValue || sessions[0].id;
+            const chosenId = dlg.selectValue || selectOptions[0].value;
+            if (chosenId === DISPATCH_TARGET_PROJECT_NEW) {
+              await callUiAction('triage_dispatch_prompt', {
+                workspacePath,
+                targetConversationId: DISPATCH_TARGET_PROJECT_NEW,
+                prompt,
+                title,
+              });
+              return { launched: true, toast: `已在项目「${projTitle}」中新开会话执行` };
+            }
             const chosenTitle = sessions.find((s) => s.id === chosenId)?.title || chosenId.slice(0, 8);
             await callUiAction('triage_dispatch_prompt', {
               workspacePath,
