@@ -207,7 +207,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.29.0' },
+              appInfo: { name: 'Taskboard', version: '0.29.1' },
               appCapabilities: {},
             },
             2500
@@ -228,6 +228,8 @@
           if (loaderText) loaderText.textContent = '正在渲染界面…';
           const renderT0 = performance.now();
           state.dataDir = data.dataDir || '';
+          state.backupsDir = data.backupsDir || '';
+          if (Array.isArray(data.savedBackups)) state.savedBackups = data.savedBackups;
           state.lastDigest = data.digest || '';
           state.uiVersion = String(data.uiVersion || '');
           state.projects = data.projects || [];
@@ -1807,15 +1809,78 @@
           return;
         }
         if (e.target.id === 'btnExportBackup') {
-          const res = await callUiAction('export_backup', {});
-          const blob = new Blob([JSON.stringify(res.backup, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `taskboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
-          a.click();
-          URL.revokeObjectURL(url);
-          showToast('备份已导出');
+          try {
+            const res = await callUiAction('export_backup', {});
+            if (res.backupsDir) state.backupsDir = res.backupsDir;
+            if (Array.isArray(res.savedBackups)) state.savedBackups = res.savedBackups;
+            if (res.savedPath) state.lastBackupPath = res.savedPath;
+            state.maintFoldOpen = true;
+            renderSettingsPane();
+            const out = document.getElementById('maintResultBox');
+            if (out && res.savedPath) {
+              out.classList.remove('hidden');
+              out.textContent = `备份已保存到本地：\n${res.savedPath}`;
+            }
+            try {
+              const blob = new Blob([JSON.stringify(res.backup, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = res.fileName || `taskboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 10000);
+            } catch {}
+            showToast(res.savedPath ? `已保存备份：${res.fileName}` : '备份已导出');
+          } catch (err) {
+            showToast(err.message || '导出备份失败');
+          }
+          return;
+        }
+        if (e.target.id === 'btnRevealBackupDir') {
+          try {
+            const res = await callUiAction('reveal_backup', { filePath: state.lastBackupPath || '' });
+            if (!res.opened) showToast(`备份目录：${res.path || state.backupsDir}`);
+          } catch (err) {
+            showToast(err.message || '打开目录失败');
+          }
+          return;
+        }
+        const copyBackupPath = e.target.closest('[data-backup-copy]')?.dataset?.backupCopy;
+        if (copyBackupPath) {
+          try {
+            await navigator.clipboard.writeText(copyBackupPath);
+            showToast('已复制备份文件路径');
+          } catch {
+            showToast(copyBackupPath);
+          }
+          return;
+        }
+        const revealBackupTarget = e.target.closest('[data-backup-reveal]')?.dataset?.backupReveal;
+        if (revealBackupTarget) {
+          try {
+            const res = await callUiAction('reveal_backup', { filePath: revealBackupTarget });
+            if (!res.opened) showToast(revealBackupTarget);
+          } catch (err) {
+            showToast(err.message || '定位文件失败');
+          }
+          return;
+        }
+        const restoreBackupPath = e.target.closest('[data-backup-restore]')?.dataset?.backupRestore;
+        if (restoreBackupPath) {
+          try {
+            const preview = await callUiAction('import_backup', { filePath: restoreBackupPath, previewOnly: true });
+            const ok = await uiConfirm(
+              `导入预览：共 ${preview.total} 条任务（新增 ${preview.newCount} 条，更新已有 ${preview.overwriteCount} 条），含 ${preview.featureCount || 0} 条功能记录、${preview.connectionCount || 0} 个外部连接器。确认恢复吗？`,
+              { title: '恢复本地备份', confirmText: '确认恢复' }
+            );
+            if (ok) {
+              await callUiAction('import_backup', { filePath: restoreBackupPath, previewOnly: false });
+              await refreshSnapshot(false);
+              showToast('备份数据已恢复');
+            }
+          } catch (err) {
+            showToast(err.message || '恢复备份失败');
+          }
           return;
         }
         if (e.target.id === 'btnTriggerImport') {

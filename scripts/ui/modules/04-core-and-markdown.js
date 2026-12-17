@@ -219,6 +219,9 @@
         projectConfigDraft: null,
         uiVersion: '',
         uiUpdateAvailable: false,
+        backupsDir: '',
+        savedBackups: [],
+        lastBackupPath: '',
       };
 
       const tbLifecycle = new AbortController();

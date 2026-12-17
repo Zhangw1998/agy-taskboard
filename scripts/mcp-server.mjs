@@ -5,6 +5,7 @@ import { checkFeatureTasks, saveTaskCheck } from './lib/task-check.mjs';
 import { IMPLEMENTATION_STAGES } from './lib/feature-assessment.mjs';
 import { projectInventory, projectWorkPlan, createInventoryTask, organizeFeatures, assessFeatures } from './lib/inventory.mjs';
 import { listFeatures, saveFeature, FEATURE_STATES } from './lib/features.mjs';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,7 +118,95 @@ const isDirectEntry = (() => {
 
 const DATA_DIR = resolveDataDir({ explicitDir: parseCliDataDir(), persistPointer: isDirectEntry });
 const MD_EXTENSIONS_DIR = path.join(DATA_DIR, 'md-extensions');
+const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
 const { db, assetsDir: ASSETS_DIR } = openBoardDb(DATA_DIR);
+
+function formatLocalBackupStamp(ts = Date.now()) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+}
+
+function listSavedBackups() {
+  try {
+    if (!fs.existsSync(BACKUPS_DIR)) return [];
+    const entries = fs.readdirSync(BACKUPS_DIR, { withFileTypes: true });
+    const items = [];
+    for (const ent of entries) {
+      if (!ent.isFile() || !ent.name.endsWith('.json') || ent.name.startsWith('.')) continue;
+      const fullPath = path.join(BACKUPS_DIR, ent.name);
+      try {
+        const st = fs.statSync(fullPath);
+        items.push({
+          fileName: ent.name,
+          path: fullPath,
+          bytes: st.size,
+          mtimeMs: Math.trunc(st.mtimeMs),
+        });
+      } catch {}
+    }
+    return items.sort((a, b) => b.mtimeMs - a.mtimeMs || b.fileName.localeCompare(a.fileName)).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+function saveBackupToDisk(backupObj) {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  const stamp = formatLocalBackupStamp(backupObj?.exportedAt || Date.now());
+  let fileName = `taskboard-backup-${stamp}.json`;
+  let savedPath = path.join(BACKUPS_DIR, fileName);
+  let seq = 1;
+  while (fs.existsSync(savedPath)) {
+    fileName = `taskboard-backup-${stamp}-${seq++}.json`;
+    savedPath = path.join(BACKUPS_DIR, fileName);
+  }
+  const text = JSON.stringify(backupObj, null, 2);
+  fs.writeFileSync(savedPath, text, 'utf8');
+  return {
+    savedPath,
+    fileName,
+    bytes: Buffer.byteLength(text, 'utf8'),
+    backupsDir: BACKUPS_DIR,
+  };
+}
+
+function resolveBackupFilePath(rawPath) {
+  const s = String(rawPath || '').trim();
+  if (!s) throw new BoardError('INVALID_BACKUP', '请提供有效的备份文件路径。');
+  const resolved = s.includes(path.sep) || s.includes('/') ? path.resolve(s) : path.join(BACKUPS_DIR, s);
+  if (!resolved.endsWith('.json') || !fs.existsSync(resolved)) {
+    throw new BoardError('BACKUP_NOT_FOUND', `未找到备份文件：${resolved}`);
+  }
+  return resolved;
+}
+
+function revealBackupPath(rawPath = '') {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  const target = rawPath ? path.resolve(String(rawPath)) : BACKUPS_DIR;
+  const backupsRoot = path.resolve(BACKUPS_DIR);
+  const insideBackups = target === backupsRoot || target.startsWith(`${backupsRoot}${path.sep}`);
+  if (!insideBackups) {
+    throw new BoardError('INVALID_PATH', '仅允许打开插件备份目录内的文件。');
+  }
+  const existsAsFile = fs.existsSync(target) && fs.statSync(target).isFile();
+  const cmd =
+    process.platform === 'darwin'
+      ? { bin: 'open', args: existsAsFile ? ['-R', target] : [backupsRoot] }
+      : process.platform === 'win32'
+        ? { bin: 'explorer', args: existsAsFile ? [`/select,${target}`] : [backupsRoot] }
+        : { bin: 'xdg-open', args: [backupsRoot] };
+  return new Promise((resolve) => {
+    try {
+      const child = execFile(cmd.bin, cmd.args, { timeout: 5000 }, (err) => {
+        resolve({ opened: !err, path: existsAsFile ? target : backupsRoot, error: err ? String(err.message || err) : '' });
+      });
+      if (typeof child.unref === 'function') child.unref();
+    } catch (err) {
+      resolve({ opened: false, path: existsAsFile ? target : backupsRoot, error: String(err?.message || err) });
+    }
+  });
+}
 
 const MD_EXT_README = `# Taskboard 外部 Markdown 扩展目录
 
@@ -871,6 +960,8 @@ export const TOOL_DEFINITIONS = [
             'reset_tags',
             'export_backup',
             'import_backup',
+            'list_backups',
+            'reveal_backup',
             'scan_health',
             'check_update',
             'apply_update',
@@ -1219,6 +1310,8 @@ export async function handleToolCall(name, args = {}) {
           return textResult(
             JSON.stringify({
               dataDir: DATA_DIR,
+              backupsDir: BACKUPS_DIR,
+              savedBackups: listSavedBackups(),
               digest: dig.digest,
               uiVersion: getUiBuildVersion(),
               projects,
@@ -1524,10 +1617,33 @@ export async function handleToolCall(name, args = {}) {
           );
         case 'reset_tags':
           return textResult(JSON.stringify({ tagCatalog: resetTagCatalog(db) }));
-        case 'export_backup':
-          return textResult(JSON.stringify({ backup: exportFullBackup(db, { dataDir: DATA_DIR }) }));
-        case 'import_backup':
-          return textResult(JSON.stringify(importFullBackup(db, p.backup, { previewOnly: Boolean(p.previewOnly) })));
+        case 'export_backup': {
+          const backup = exportFullBackup(db, { dataDir: DATA_DIR });
+          const saved = saveBackupToDisk(backup);
+          return textResult(
+            JSON.stringify({
+              backup,
+              ...saved,
+              savedBackups: listSavedBackups(),
+            })
+          );
+        }
+        case 'import_backup': {
+          let backupPayload = p.backup;
+          if ((!backupPayload || typeof backupPayload !== 'object') && p.filePath) {
+            const fullPath = resolveBackupFilePath(p.filePath);
+            try {
+              backupPayload = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+            } catch {
+              throw new BoardError('INVALID_BACKUP', `备份文件不是合法的 JSON：${path.basename(fullPath)}`);
+            }
+          }
+          return textResult(JSON.stringify(importFullBackup(db, backupPayload, { previewOnly: Boolean(p.previewOnly) })));
+        }
+        case 'list_backups':
+          return textResult(JSON.stringify({ backupsDir: BACKUPS_DIR, savedBackups: listSavedBackups() }));
+        case 'reveal_backup':
+          return textResult(JSON.stringify(await revealBackupPath(p.filePath || '')));
         case 'scan_health':
           return textResult(JSON.stringify(scanWorktreeHealth(db, Boolean(p.cleanUnused))));
         case 'check_update': {
@@ -1676,7 +1792,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.29.0',
+            version: '0.29.1',
           },
         },
       };

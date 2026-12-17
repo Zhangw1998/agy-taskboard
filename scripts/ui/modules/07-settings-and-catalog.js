@@ -667,7 +667,7 @@
 
         if (state.settingsTab === 'general') {
           const upd = state.updateStatus || {};
-          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.29.0';
+          const curVer = upd.currentVersion ? `v${upd.currentVersion}` : 'v0.29.1';
 
           box.innerHTML = `
             <div class="settings-pane">
@@ -718,7 +718,7 @@
                 </div>
               </div>
 
-              <details class="maint-fold">
+              <details class="maint-fold" id="settingsMaintFold" ${state.maintFoldOpen ? 'open' : ''}>
                 <summary>
                   <span>版本更新与数据维护（${esc(curVer)}）</span>
                   <span>展开</span>
@@ -735,13 +735,44 @@
                     </div>
                   </div>
                   <div class="setting-row">
-                    <div class="setting-label"><strong>数据备份</strong></div>
-                    <div style="display:flex;gap:8px;">
+                    <div class="setting-label">
+                      <strong>数据备份</strong>
+                      <span class="mono" style="font-size:11px;word-break:break-all;">${esc(state.backupsDir || (state.dataDir ? `${state.dataDir}/backups` : 'plugin_data/taskboard/backups'))}</span>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
                       <button type="button" class="btn btn-outline btn-xs" id="btnExportBackup">导出 JSON</button>
+                      <button type="button" class="btn btn-outline btn-xs" id="btnRevealBackupDir">打开目录</button>
                       <input type="file" id="importFileInput" accept=".json" class="hidden" />
-                      <button type="button" class="btn btn-outline btn-xs" id="btnTriggerImport">恢复…</button>
+                      <button type="button" class="btn btn-outline btn-xs" id="btnTriggerImport">从文件恢复…</button>
                     </div>
                   </div>
+                  ${
+                    Array.isArray(state.savedBackups) && state.savedBackups.length > 0
+                      ? `<div style="padding:8px 16px 12px;border-bottom:1px solid var(--ag-border-subtle);display:flex;flex-direction:column;gap:6px;">
+                          <div style="font-size:11.5px;color:var(--ag-text-tertiary);">本地已保存的备份（点击即可预览并恢复）</div>
+                          ${state.savedBackups
+                            .slice(0, 5)
+                            .map((bk) => {
+                              const kb = Math.max(1, Math.round(Number(bk.bytes || 0) / 1024));
+                              const isLatest = state.lastBackupPath && state.lastBackupPath === bk.path;
+                              return `
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:7px;border:1px solid ${isLatest ? 'var(--ag-accent)' : 'var(--ag-border-subtle)'};background:var(--ag-bg-primary);font-size:12px;">
+                                  <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(bk.path)}">
+                                    <span class="mono">${esc(bk.fileName)}</span>
+                                    <span style="color:var(--ag-text-tertiary);margin-left:6px;">${kb} KB</span>
+                                  </div>
+                                  <div style="display:flex;gap:6px;flex-shrink:0;">
+                                    <button type="button" class="btn btn-ghost btn-xs" data-backup-copy="${esc(bk.path)}">复制路径</button>
+                                    <button type="button" class="btn btn-ghost btn-xs" data-backup-reveal="${esc(bk.path)}">定位</button>
+                                    <button type="button" class="btn btn-outline btn-xs" data-backup-restore="${esc(bk.path)}">恢复</button>
+                                  </div>
+                                </div>
+                              `;
+                            })
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
                   <div class="setting-row">
                     <div class="setting-label"><strong>残留分支目录 (.worktrees)</strong></div>
                     <div style="display:flex;gap:8px;">

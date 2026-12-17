@@ -920,6 +920,34 @@ test('按项目与场景区分配置：存本机库不污染项目 Git，同一�
   assert.match(html, /data-proj-pref-select="defaultIsolation"/);
   assert.match(html, /data-scenario-select="/);
   assert.match(html, /id="btnResetScopedProjectPrefs"/);
+  assert.match(html, /id="btnRevealBackupDir"/);
+  assert.match(html, /data-backup-restore="/);
+});
+
+test('export_backup 真实落盘至 backups 目录且支持通过 filePath 预览并导入还原', async () => {
+  const expRes = await handleToolCall('taskboard_ui_action', { action: 'export_backup', payload: {} });
+  const expJson = JSON.parse(expRes.content[0].text);
+  assert.ok(expJson.savedPath && fs.existsSync(expJson.savedPath), 'backup file should be written to disk');
+  assert.match(expJson.fileName, /^taskboard-backup-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/);
+  assert.ok(Array.isArray(expJson.savedBackups) && expJson.savedBackups.some((b) => b.path === expJson.savedPath));
+
+  const listRes = await handleToolCall('taskboard_ui_action', { action: 'list_backups', payload: {} });
+  const listJson = JSON.parse(listRes.content[0].text);
+  assert.ok(listJson.savedBackups.some((b) => b.path === expJson.savedPath));
+
+  const previewRes = await handleToolCall('taskboard_ui_action', {
+    action: 'import_backup',
+    payload: { filePath: expJson.savedPath, previewOnly: true },
+  });
+  const previewJson = JSON.parse(previewRes.content[0].text);
+  assert.equal(previewJson.previewOnly, true);
+  assert.equal(typeof previewJson.total, 'number');
+
+  const restoreRes = await handleToolCall('taskboard_ui_action', {
+    action: 'import_backup',
+    payload: { filePath: expJson.savedPath, previewOnly: false },
+  });
+  assert.equal(restoreRes.isError, undefined);
 });
 
 
