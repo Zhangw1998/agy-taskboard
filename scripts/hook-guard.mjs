@@ -33,6 +33,15 @@ function loadPreferences(db) {
   return { ...DEFAULT_PREFERENCES };
 }
 
+function isSubagentHookInput(input) {
+  if (!input || typeof input !== 'object') return false;
+  if (input.isSubagent === true || input.is_subagent === true) return true;
+  if (String(input.parentConversationId || input.parent_conversation_id || '').trim()) return true;
+  if (Number(input.nestingDepth ?? input.nesting_depth ?? 0) > 0) return true;
+  if (String(input.agentName || input.agent_name || input.subagentType || '').trim()) return true;
+  return false;
+}
+
 function recordSessionBinding(db, input) {
   const convId = input.conversationId ? String(input.conversationId).trim() : '';
   const wsFromList =
@@ -43,7 +52,7 @@ function recordSessionBinding(db, input) {
   const effectiveWs = wsFromList || cwdPath || '';
   const modelName = String(input.modelName || input.model || '').trim();
 
-  if (convId && (effectiveWs || modelName)) {
+  if (convId && (effectiveWs || modelName) && !isSubagentHookInput(input)) {
     const storedWs = effectiveWs || '__GLOBAL__';
     const snippetTitle = input.lastUserInput
       ? String(input.lastUserInput).replace(/\s+/g, ' ').trim().slice(0, 60)

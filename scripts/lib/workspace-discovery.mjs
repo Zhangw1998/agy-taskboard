@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasConversationServiceEnv, listLiveConversationsViaApi } from './conversation-api.mjs';
 import { formatModelLabel } from './model-utils.mjs';
 import { loadProjectConfig } from './project-config.mjs';
 import { discoverProjectSpecs } from './spec.mjs';
@@ -200,12 +201,73 @@ function normalizeEpochMs(val) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function discoverProjectsAndSessions(boardDb) {
+const LIVE_CACHE_SETTINGS_KEY = 'live_conversations_cache';
+const LIVE_CACHE_MAX_AGE_MS = 5 * 60_000;
+
+export function readLiveConversationsCache(boardDb, maxAgeMs = LIVE_CACHE_MAX_AGE_MS) {
+  if (!boardDb) return null;
+  try {
+    const row = boardDb
+      .prepare('SELECT value_json, updated_at FROM board_settings WHERE key = ?')
+      .get(LIVE_CACHE_SETTINGS_KEY);
+    if (!row?.value_json) return null;
+    const parsed = JSON.parse(String(row.value_json));
+    const updatedAt = Number(parsed?.updatedAt || row.updated_at || 0);
+    if (!Array.isArray(parsed?.conversations)) return null;
+    if (maxAgeMs > 0 && (!updatedAt || Date.now() - updatedAt > maxAgeMs)) {
+      return null;
+    }
+    return parsed.conversations;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLiveConversationsCache(boardDb, conversations, now = Date.now()) {
+  if (!boardDb || !Array.isArray(conversations)) return false;
+  try {
+    const payload = JSON.stringify({
+      updatedAt: now,
+      conversations,
+    });
+    boardDb
+      .prepare(
+        `INSERT INTO board_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+      )
+      .run(LIVE_CACHE_SETTINGS_KEY, payload, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function discoverProjectsAndSessions(boardDb, options = {}) {
   const home = os.homedir();
   const appDataDir = process.env.ANTIGRAVITY_USER_DATA_DIR || path.join(home, '.gemini', 'antigravity');
   const appSummaryDb = path.join(appDataDir, 'conversation_summaries.db');
   const appConvDir = path.join(appDataDir, 'conversations');
   const hasConvDir = fs.existsSync(appConvDir);
+  const liveConversations = Array.isArray(options?.liveConversations)
+    ? options.liveConversations
+    : options?.liveConversations === false
+      ? null
+      : readLiveConversationsCache(boardDb);
+  const liveByProjectId = new Map();
+  const liveById = new Map();
+  if (liveConversations) {
+    for (const c of liveConversations) {
+      if (!c || !c.id) continue;
+      const cid = String(c.id).trim();
+      const pid = String(c.projectId || '').trim();
+      liveById.set(cid, c);
+      if (pid) {
+        if (!liveByProjectId.has(pid)) liveByProjectId.set(pid, []);
+        liveByProjectId.get(pid).push(c);
+      }
+    }
+  }
 
   const projectMap = new Map();
 
@@ -270,7 +332,33 @@ export function discoverProjectsAndSessions(boardDb) {
     }
   } catch {}
 
-  // 3. Attach conversations strictly to registered projects when official sidebar list exists
+  // 3. Authoritative live conversations from Antigravity ConversationService (excludes deleted/archived/child/foreign)
+  const officialProjById = new Map();
+  for (const proj of projectMap.values()) {
+    if (proj.id) officialProjById.set(String(proj.id), proj);
+  }
+  if (liveConversations) {
+    for (const [pid, list] of liveByProjectId.entries()) {
+      const proj = officialProjById.get(pid);
+      if (!proj) continue;
+      for (const c of list) {
+        const updatedAt = Number(c.updatedAt || 0);
+        if (updatedAt > proj.lastActiveAt) proj.lastActiveAt = updatedAt;
+        proj.sessionsMap.set(c.id, {
+          id: c.id,
+          title: c.title || `对话 ${c.id.slice(0, 8)}`,
+          modelName: '',
+          modelLabel: '',
+          runState: c.runState || '',
+          updatedAt,
+        });
+      }
+    }
+  }
+
+  // 4. Attach conversations from conversation_summaries.db (strictly filtered when fallback; model-enrichment only when liveConversations present)
+  const knownSummaryMeta = new Map();
+  const excludedSummaryIds = new Set();
   const tables = queryReadOnlySqlite(
     appSummaryDb,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
@@ -290,10 +378,34 @@ export function discoverProjectsAndSessions(boardDb) {
       const timeCol = ['last_modified_time', 'updated_at', 'last_modified', 'created_at'].find((c) =>
         colNames.has(c)
       );
+      const projCol = colNames.has('project_id') ? 'project_id' : null;
+      const killedCol = colNames.has('killed') ? 'killed' : null;
+      const depthCol = colNames.has('nesting_depth') ? 'nesting_depth' : null;
+      const agentCol = colNames.has('agent_name') ? 'agent_name' : null;
+
+      // Track subagent, killed, or zero-step conversations so session_bindings never resurrects them.
+      const excludeConds = [];
+      if (parentCol) excludeConds.push(`COALESCE(${parentCol}, '') != ''`);
+      if (depthCol) excludeConds.push(`COALESCE(${depthCol}, 0) > 0`);
+      if (killedCol) excludeConds.push(`COALESCE(${killedCol}, 0) != 0`);
+      if (agentCol) excludeConds.push(`COALESCE(${agentCol}, '') != ''`);
+      if (excludeConds.length > 0) {
+        const excludedRows = queryReadOnlySqlite(
+          appSummaryDb,
+          `SELECT ${idCol} AS cid FROM conversation_summaries WHERE ${excludeConds.join(' OR ')}`
+        );
+        for (const er of excludedRows) {
+          const ecid = String(er.cid || '').trim();
+          if (ecid) excludedSummaryIds.add(ecid);
+        }
+      }
 
       const filters = [];
       if (parentCol) filters.push(`COALESCE(${parentCol}, '') = ''`);
       if (stepCol) filters.push(`${stepCol} > 0`);
+      if (killedCol) filters.push(`COALESCE(${killedCol}, 0) = 0`);
+      if (depthCol) filters.push(`COALESCE(${depthCol}, 0) = 0`);
+      if (agentCol) filters.push(`COALESCE(${agentCol}, '') = ''`);
       const whereSql = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
       const orderSql = timeCol ? `ORDER BY ${timeCol} DESC` : '';
 
@@ -303,6 +415,7 @@ export function discoverProjectsAndSessions(boardDb) {
         titleCol ? `${titleCol} AS ctitle` : "'' AS ctitle",
         modelCol ? `${modelCol} AS cmodel` : "'' AS cmodel",
         timeCol ? `${timeCol} AS ts` : '0 AS ts',
+        projCol ? `${projCol} AS cproj` : "'' AS cproj",
       ].join(', ');
 
       const rows = queryReadOnlySqlite(
@@ -313,6 +426,9 @@ export function discoverProjectsAndSessions(boardDb) {
       for (const r of rows) {
         const cid = String(r.cid || '').trim();
         if (!cid) continue;
+        const cproj = String(r.cproj || '').trim();
+        knownSummaryMeta.set(cid, { projectId: cproj });
+
         if (
           hasConvDir &&
           !fs.existsSync(path.join(appConvDir, `${cid}.db`)) &&
@@ -326,11 +442,53 @@ export function discoverProjectsAndSessions(boardDb) {
         const title = String(r.ctitle || '').replace(/\s+/g, ' ').trim() || `对话 ${cid.slice(0, 8)}`;
         const modelName = String(r.cmodel || '').trim();
 
+        // If authoritative liveConversations already populated official projects,
+        // only enrich existing live sessions with model info (never re-introduce deleted/archived ones).
+        if (liveConversations) {
+          const liveItem = liveById.get(cid);
+          if (!liveItem) continue;
+          const targetProj = liveItem.projectId ? officialProjById.get(liveItem.projectId) : null;
+          if (targetProj) {
+            const existing = targetProj.sessionsMap.get(cid);
+            if (existing && modelName && !existing.modelName) {
+              existing.modelName = modelName;
+              existing.modelLabel = formatModelLabel(modelName);
+            }
+            if (modelName && updatedAt >= targetProj.activeModelUpdatedAt) {
+              targetProj.activeModelName = modelName;
+              targetProj.activeModelUpdatedAt = updatedAt;
+            }
+          }
+          continue;
+        }
+
+        // Fallback mode (no ConversationService): honor project_id strictly when present.
+        if (cproj && officialProjById.size > 0) {
+          const exactProj = officialProjById.get(cproj);
+          if (!exactProj) continue;
+          if (updatedAt > exactProj.lastActiveAt) exactProj.lastActiveAt = updatedAt;
+          if (modelName && updatedAt >= exactProj.activeModelUpdatedAt) {
+            exactProj.activeModelName = modelName;
+            exactProj.activeModelUpdatedAt = updatedAt;
+          }
+          if (!exactProj.sessionsMap.has(cid)) {
+            exactProj.sessionsMap.set(cid, {
+              id: cid,
+              title,
+              modelName,
+              modelLabel: modelName ? formatModelLabel(modelName) : '',
+              updatedAt,
+            });
+          }
+          continue;
+        }
+
         for (const ws of workspaces) {
           if (!fs.existsSync(ws)) continue;
           if (hasAuthoritativeList && !projectMap.has(ws)) continue;
 
           const proj = registerProject(ws);
+          if (cproj && proj.id && cproj !== proj.id) continue;
           if (updatedAt > proj.lastActiveAt) proj.lastActiveAt = updatedAt;
           if (modelName && updatedAt >= proj.activeModelUpdatedAt) {
             proj.activeModelName = modelName;
@@ -370,21 +528,39 @@ export function discoverProjectsAndSessions(boardDb) {
         proj.activeModelUpdatedAt = ts;
       }
 
-      const cid = String(r.conversation_id || '');
-      if (cid) {
+      const cid = String(r.conversation_id || '').trim();
+      if (!cid) continue;
+
+      if (liveConversations && proj.id) {
+        // Authoritative live list is active for this official project: only enrich model metadata,
+        // never re-add deleted, archived, or foreign-project sessions from stale session_bindings.
         const existing = proj.sessionsMap.get(cid);
-        if (!existing) {
-          proj.sessionsMap.set(cid, {
-            id: cid,
-            title: String(r.title || '').trim() || `对话 ${cid.slice(0, 8)}`,
-            modelName,
-            modelLabel: modelName ? formatModelLabel(modelName) : '',
-            updatedAt: ts,
-          });
-        } else if (modelName && !existing.modelName) {
+        if (existing && modelName && !existing.modelName) {
           existing.modelName = modelName;
           existing.modelLabel = formatModelLabel(modelName);
         }
+        continue;
+      }
+
+      // Fallback mode: verify the conversation still exists locally, is not a subagent/killed session,
+      // and belongs to this project.
+      if (excludedSummaryIds.has(cid)) continue;
+      if (!conversationExistsLocally(cid)) continue;
+      const sumMeta = knownSummaryMeta.get(cid);
+      if (sumMeta?.projectId && proj.id && sumMeta.projectId !== proj.id) continue;
+
+      const existing = proj.sessionsMap.get(cid);
+      if (!existing) {
+        proj.sessionsMap.set(cid, {
+          id: cid,
+          title: String(r.title || '').trim() || `对话 ${cid.slice(0, 8)}`,
+          modelName,
+          modelLabel: modelName ? formatModelLabel(modelName) : '',
+          updatedAt: ts,
+        });
+      } else if (modelName && !existing.modelName) {
+        existing.modelName = modelName;
+        existing.modelLabel = formatModelLabel(modelName);
       }
     }
   } catch {}
@@ -428,6 +604,27 @@ export function discoverProjectsAndSessions(boardDb) {
       };
     })
     .sort((a, b) => b.lastActiveAt - a.lastActiveAt || a.name.localeCompare(b.name));
+}
+
+export async function discoverProjectsAndSessionsAsync(boardDb, options = {}) {
+  let liveConversations = null;
+  if (hasConversationServiceEnv()) {
+    try {
+      liveConversations = await listLiveConversationsViaApi({
+        pageSize: 100,
+        force: Boolean(options?.forceLive),
+      });
+      if (Array.isArray(liveConversations)) {
+        writeLiveConversationsCache(boardDb, liveConversations);
+      }
+    } catch {
+      liveConversations = null;
+    }
+  }
+  if (!Array.isArray(liveConversations)) {
+    liveConversations = readLiveConversationsCache(boardDb);
+  }
+  return discoverProjectsAndSessions(boardDb, { liveConversations });
 }
 
 export function resolveWorkspaceForSession(boardDb, rawWorkspace, conversationId) {

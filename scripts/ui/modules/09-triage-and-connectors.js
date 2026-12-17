@@ -726,6 +726,13 @@
                     <button type="button" class="btn btn-xs btn-outline" data-triage-action="toggle_detail_more" title="更多操作">···</button>
                     <div class="triage-popover align-right ${state.triage.detailMoreOpen ? '' : 'hidden'}">
                       ${
+                        !isReadyOrSynced
+                          ? item.linkedTaskId
+                            ? `<button type="button" class="triage-menu-item" data-triage-action="redispatch_choose_one" data-item-id="${esc(item.id)}">选择会话重新派发…</button>`
+                            : `<button type="button" class="triage-menu-item" data-triage-action="promote_dispatch_choose_one" data-item-id="${esc(item.id)}">选择会话并派发修复…</button>`
+                          : ''
+                      }
+                      ${
                         item.effectiveStage === 'ignored' || item.effectiveStage === 'synced'
                           ? `<button type="button" class="triage-menu-item" data-triage-action="reopen_local" data-item-id="${esc(item.id)}">移回待处理</button>`
                           : `<button type="button" class="triage-menu-item" data-triage-action="ignore_local" data-item-id="${esc(item.id)}">本地忽略</button>`
@@ -938,9 +945,24 @@
                         ${item.effectiveStage === 'synced' ? '再次回写远端' : '验收并回写远端'}
                       </button>`
                     : item.linkedTaskId
-                      ? `<button type="button" class="btn btn-outline btn-sm" data-triage-open-task="${esc(item.linkedTaskId)}">查看 ${esc(item.linkedTaskId)}</button>
-                        <button type="button" class="btn btn-primary btn-sm" data-triage-action="promote_dispatch_one" data-item-id="${esc(item.id)}">派发修复</button>
-                        <button type="button" class="btn btn-sm btn-writeback-cta" data-triage-action="open_writeback_modal" data-item-id="${esc(item.id)}">回写远端</button>`
+                      ? (() => {
+                          const isInProg = item.linkedTaskStatus === 'in_progress';
+                          const isDispatched = Boolean(
+                            isInProg ||
+                              item.linkedTaskDispatched ||
+                              state.triage.dispatchedItemIds?.has(item.id)
+                          );
+                          const dispatchBtnHtml = isDispatched
+                            ? `<button type="button" class="btn btn-outline btn-sm is-dispatched-btn" disabled title="${esc(
+                                isInProg
+                                  ? '任务正在修复中；如需换会话重派，请点右上角 ··· → 选择会话重新派发'
+                                  : '已派发至会话等待 AI 领取；如需换会话重派，请点右上角 ··· → 选择会话重新派发'
+                              )}"><span class="triage-dispatch-dot"></span>${isInProg ? '修复中…' : '已派发'}</button>`
+                            : `<button type="button" class="btn btn-primary btn-sm" data-triage-action="promote_dispatch_one" data-item-id="${esc(item.id)}">派发修复</button>`;
+                          return `<button type="button" class="btn btn-outline btn-sm" data-triage-open-task="${esc(item.linkedTaskId)}">查看 ${esc(item.linkedTaskId)}</button>
+                            ${dispatchBtnHtml}
+                            <button type="button" class="btn btn-sm btn-writeback-cta" data-triage-action="open_writeback_modal" data-item-id="${esc(item.id)}">回写远端</button>`;
+                        })()
                       : `<button type="button" class="btn btn-outline btn-sm" data-triage-action="promote_one" data-item-id="${esc(item.id)}">仅转入看板</button>
                         <button type="button" class="btn btn-primary btn-sm" data-triage-action="promote_dispatch_one" data-item-id="${esc(item.id)}">转入看板并派发修复</button>`
                 }
@@ -1744,6 +1766,35 @@
           return { launched: true, toast: `已在后台空间启动执行` };
         }
 
+        const effPrefs = typeof getEffectiveProjectPrefs === 'function' ? getEffectiveProjectPrefs(workspacePath) : (state.preferences || {});
+        const strategy = effPrefs.projectSessionStrategy || 'new';
+        if (strategy === 'ask' && typeof chooseProjectSessionDialog === 'function') {
+          const choice = await chooseProjectSessionDialog({ workspacePath });
+          if (choice.kind === 'cancel') return { launched: false, canceled: true, toast: '' };
+          if (choice.kind === 'dispatcher') {
+            await callUiAction('triage_dispatch_prompt', { workspacePath, prompt, title });
+            return { launched: true, toast: '已在后台空间新开会话执行' };
+          }
+          if (choice.kind === 'project_session' && choice.conversationId) {
+            const chosenTitle = sessions.find((s) => s.id === choice.conversationId)?.title || choice.conversationId.slice(0, 8);
+            await callUiAction('triage_dispatch_prompt', {
+              workspacePath,
+              targetConversationId: choice.conversationId,
+              prompt,
+              title,
+            });
+            return { launched: true, toast: `已投递至项目「${projTitle}」会话「${chosenTitle}」` };
+          }
+        } else if (strategy === 'reuse_recent' && sessions.length > 0) {
+          await callUiAction('triage_dispatch_prompt', {
+            workspacePath,
+            targetConversationId: sessions[0].id,
+            prompt,
+            title,
+          });
+          return { launched: true, toast: `已投递至项目「${projTitle}」会话「${sessions[0].title}」` };
+        }
+
         if (typeof canCreateProjectConversationViaApi === 'function' && canCreateProjectConversationViaApi(workspacePath)) {
           try {
             await callUiAction('triage_dispatch_prompt', {
@@ -1763,7 +1814,7 @@
           }
         }
 
-        const fallback = state.preferences?.projectGlobalFallback || 'ask';
+        const fallback = effPrefs.projectGlobalFallback || 'ask';
         if (fallback === 'reuse_recent' && sessions.length > 0) {
           await callUiAction('triage_dispatch_prompt', {
             workspacePath,
@@ -2268,15 +2319,27 @@
               }
               return;
             }
-            if (action === 'promote_one' || action === 'promote_dispatch_one' || action === 'batch_promote') {
+            if (
+              action === 'promote_one' ||
+              action === 'promote_dispatch_one' ||
+              action === 'promote_dispatch_choose_one' ||
+              action === 'redispatch_choose_one' ||
+              action === 'batch_promote'
+            ) {
+              state.triage.detailMoreOpen = false;
               const isBatch = action === 'batch_promote';
+              const forceAsk = action === 'promote_dispatch_choose_one' || action === 'redispatch_choose_one';
               const targetIds = isBatch ? [...state.triage.selectedIds] : [itemId].filter(Boolean);
               if (!targetIds.length) return showToast('请先选择工单');
               if (!isBatch && state.triage.noteSaveState === 'dirty' && state.triage.noteDraftItemId === itemId) {
                 clearTimeout(triageNoteSaveTimer);
                 await flushTriageNoteSave(itemId, state.triage.noteDraftText || '');
               }
-              const dispatchNow = action === 'promote_dispatch_one' || isBatch;
+              const dispatchNow =
+                action === 'promote_dispatch_one' ||
+                action === 'promote_dispatch_choose_one' ||
+                action === 'redispatch_choose_one' ||
+                isBatch;
               try {
                 const firstItem = state.triage.items.find((x) => x.id === targetIds[0]);
                 const wsPath = firstItem?.workspacePath || '';
@@ -2293,13 +2356,25 @@
                     taskId: res.taskId,
                     workspacePath: wsPath,
                     targetSelection: '',
+                    forceAsk,
                   });
+                  if (out?.launched && !out?.canceled) {
+                    if (!state.triage.dispatchedItemIds) state.triage.dispatchedItemIds = new Set();
+                    for (const tid of targetIds) state.triage.dispatchedItemIds.add(tid);
+                    if (state.triage.activeDetail?.item && targetIds.includes(state.triage.activeDetail.item.id)) {
+                      state.triage.activeDetail.item.linkedTaskDispatched = true;
+                      state.triage.activeDetail.item.stageLabel = '已派发 · 待领取';
+                    }
+                  }
                   if (out?.toast) showToast(out.toast);
                 } else {
                   showToast(res.reused ? `已关联已有看板任务 ${res.taskId}` : `已转入看板任务 ${res.taskId}`);
                 }
                 if (isBatch) state.triage.selectedIds.clear();
                 await loadTriageInbox({ silent: true, keepSelection: true });
+                if (!isBatch && state.triage.activeItemId === itemId) {
+                  await selectTriageItem(itemId, { autoHydrate: false, silent: true });
+                }
                 if (!dispatchNow && res.taskId && typeof openTaskModal === 'function') openTaskModal(res.taskId, 'overview');
               } catch (err) {
                 showToast(err.message || '转入看板失败');

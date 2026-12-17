@@ -9,7 +9,14 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'taskboard-re
 process.env.TASKBOARD_DATA_DIR = path.join(root, 'mcp-data');
 
 const { DEFAULT_PREFERENCES, openBoardDb, withTransaction } = await import('../scripts/lib/db.mjs');
-const { createProjectConversationViaApi, hasConversationServiceEnv } = await import('../scripts/lib/conversation-api.mjs');
+const { createProjectConversationViaApi, hasConversationServiceEnv, listLiveConversationsViaApi } = await import('../scripts/lib/conversation-api.mjs');
+const {
+  discoverProjectsAndSessions,
+  readLiveConversationsCache,
+  writeLiveConversationsCache,
+} = await import('../scripts/lib/workspace-discovery.mjs');
+const { syncLiveConversationsCache } = await import('../scripts/sidecar-dispatcher.mjs');
+const { listExternalItems, getExternalItemDetail } = await import('../scripts/lib/connectors.mjs');
 const { normalizeModelSelection, resolveAgentApiModelArg } = await import('../scripts/lib/model-utils.mjs');
 const {
   DEFAULT_DISPATCH_PROMPT_TEMPLATES,
@@ -18,9 +25,15 @@ const {
   createTask,
   enqueueCodeReviewDispatch,
   enqueueTaskDispatch,
+  exportFullBackup,
   getPreferences,
+  getProjectPreferencesMap,
+  importFullBackup,
   pinWorkspace,
+  resetProjectPreferences,
+  resolveEffectiveProjectSettings,
   savePreferences,
+  saveProjectPreferences,
   submitExecutionReport,
 } = await import('../scripts/lib/state-machine.mjs');
 const { buildAgentApiArgs, buildConversationTitle } = await import('../scripts/sidecar-dispatcher.mjs');
@@ -116,9 +129,12 @@ test('4. 模块化 UI 产物与 scripts/ui/app.html 严格同步，且包含四�
   const assembled = assembleUiHtml();
   assert.ok(assembled.includes('--ag-accent:'), 'CSS must define --ag-accent token');
   assert.ok(assembled.includes('data-tab="general"'), 'Settings must include general tab');
-  assert.ok(assembled.includes('data-tab="execution"'), 'Settings must include execution tab');
-  assert.ok(assembled.includes('data-tab="automation"'), 'Settings must include automation tab');
-  assert.ok(assembled.includes('data-tab="project"'), 'Settings must include project tab');
+  assert.ok(assembled.includes('data-tab="dispatch"'), 'Settings must include dispatch tab');
+  assert.ok(assembled.includes('data-tab="develop"'), 'Settings must include develop tab');
+  assert.ok(assembled.includes('data-tab="bugfix"'), 'Settings must include bugfix tab');
+  assert.ok(assembled.includes('data-tab="review"'), 'Settings must include review tab');
+  assert.ok(assembled.includes('data-tab="prompts"'), 'Settings must include prompts tab');
+  assert.ok(assembled.includes('data-tab="connectors"'), 'Settings must include connectors tab');
   assert.ok(assembled.includes('id="filterPopover"'), 'Topbar must include collapsible filter popover');
   assert.ok(assembled.includes('id="catalogModal"'), 'App must include standalone Template & Tag Studio modal');
   assert.ok(assembled.includes('id="prefBranchPrefixInput"'), 'Execution settings must expose branchPrefix input');
@@ -641,6 +657,269 @@ test('自动代码复审：默认同会话委派子代理不开新会话，独�
 
   const html = composeAppHtml();
   assert.match(html, /data-pref-select="autoCodeReviewMode"/);
+});
+
+test('实时会话过滤（排除已删除/已归档/跨项目）、projectSessionStrategy 配置与工单已派发状态置灰', async () => {
+  // 1. listLiveConversationsViaApi filters archived & child conversations and keeps projectId
+  const live = await listLiveConversationsViaApi(
+    { pageSize: 50, force: true },
+    { ANTIGRAVITY_LS_ADDRESS: 'localhost:55000', ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+    async () => ({
+      ok: true,
+      json: async () => ({
+        conversations: [
+          {
+            id: 'conv-live-a',
+            metadata: { projectId: 'proj-a', createTime: '2026-12-17T01:00:00Z' },
+            annotations: { title: '存活会话 A' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-17T02:00:00Z' },
+          },
+          {
+            id: 'conv-archived-a',
+            metadata: { projectId: 'proj-a' },
+            annotations: { title: '已归档会话', archived: true },
+            state: { updateTime: '2026-12-17T03:00:00Z' },
+          },
+          {
+            id: 'conv-child-a',
+            metadata: { projectId: 'proj-a', parentConversationId: 'conv-live-a' },
+            annotations: { title: '子代理会话' },
+            state: { updateTime: '2026-12-17T03:00:00Z' },
+          },
+          {
+            id: 'conv-other-b',
+            metadata: { projectId: 'proj-b' },
+            annotations: { title: '其他项目会话 B' },
+            state: { updateTime: '2026-12-17T02:30:00Z' },
+          },
+        ],
+      }),
+    })
+  );
+  assert.deepEqual(live.map((c) => c.id), ['conv-live-a', 'conv-other-b']);
+
+  // 2. discoverProjectsAndSessions strictly excludes deleted session_bindings & foreign projects
+  const prevProjDir = process.env.TASKBOARD_PROJECTS_DIR;
+  const projRegDir = fs.mkdtempSync(path.join(root, 'proj-reg-'));
+  const wsA = fs.realpathSync(fs.mkdtempSync(path.join(root, 'ws-a-')));
+  const wsB = fs.realpathSync(fs.mkdtempSync(path.join(root, 'ws-b-')));
+  fs.writeFileSync(path.join(projRegDir, 'proj-a.json'), JSON.stringify({ id: 'proj-a', name: 'ProjA', folderUri: `file://${wsA}` }));
+  fs.writeFileSync(path.join(projRegDir, 'proj-b.json'), JSON.stringify({ id: 'proj-b', name: 'ProjB', folderUri: `file://${wsB}` }));
+  process.env.TASKBOARD_PROJECTS_DIR = projRegDir;
+
+  const dbDir = fs.mkdtempSync(path.join(root, 'sess-filter-'));
+  const { db } = openBoardDb(dbDir);
+  try {
+    // Insert a deleted ghost session into session_bindings for wsA
+    db.prepare(
+      `INSERT INTO session_bindings (conversation_id, workspace_path, title, model_name, updated_at)
+       VALUES ('ghost-deleted-conv', ?, '已删除幽灵会话', '', ?)`
+    ).run(wsA, Date.now());
+
+    const projectsWithLive = discoverProjectsAndSessions(db, { liveConversations: live });
+    const projA = projectsWithLive.find((p) => p.path === wsA);
+    assert.ok(projA);
+    assert.deepEqual(projA.recentSessions.map((s) => s.id), ['conv-live-a']);
+
+    const projectsFallback = discoverProjectsAndSessions(db);
+    const projAFallback = projectsFallback.find((p) => p.path === wsA);
+    assert.equal(
+      projAFallback.recentSessions.some((s) => s.id === 'ghost-deleted-conv'),
+      false,
+      'fallback mode must not surface deleted session_bindings'
+    );
+
+    // 2b. Sidecar live_conversations_cache bridges ListConversations to MCP processes without LS env vars
+    const synced = await syncLiveConversationsCache(db, {
+      force: true,
+      env: { ANTIGRAVITY_LS_ADDRESS: 'localhost:55000', ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          conversations: [
+            {
+              id: 'conv-live-a',
+              metadata: { projectId: 'proj-a', createTime: '2026-12-17T01:00:00Z' },
+              annotations: { title: '存活会话 A' },
+              state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-17T02:00:00Z' },
+            },
+          ],
+        }),
+      }),
+    });
+    assert.equal(synced, true);
+    assert.equal(readLiveConversationsCache(db)?.length, 1);
+    const projectsFromCache = discoverProjectsAndSessions(db);
+    const projACached = projectsFromCache.find((p) => p.path === wsA);
+    assert.deepEqual(projACached.recentSessions.map((s) => s.id), ['conv-live-a']);
+
+    // 2c. Fallback mode excludes subagent conversations even when present in session_bindings + .pb on disk
+    const fakeAppData = fs.mkdtempSync(path.join(root, 'fake-appdata-'));
+    const fakeConvDir = path.join(fakeAppData, 'conversations');
+    fs.mkdirSync(fakeConvDir, { recursive: true });
+    fs.writeFileSync(path.join(fakeConvDir, 'top-conv-1.pb'), 'ok');
+    fs.writeFileSync(path.join(fakeConvDir, 'subagent-conv-1.pb'), 'ok');
+    const { DatabaseSync } = await import('node:sqlite');
+    const sumDb = new DatabaseSync(path.join(fakeAppData, 'conversation_summaries.db'));
+    sumDb.exec(`
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT,
+        step_count INTEGER,
+        last_modified_time TEXT,
+        workspace_uris TEXT,
+        project_id TEXT,
+        agent_name TEXT,
+        parent_conversation_id TEXT,
+        nesting_depth INTEGER,
+        killed INTEGER
+      );
+    `);
+    sumDb
+      .prepare(
+        `INSERT INTO conversation_summaries VALUES
+         ('top-conv-1', '主会话 1', 12, '2026-12-17 04:00:00+00:00', ?, 'proj-a', '', '', 0, 0),
+         ('subagent-conv-1', '', 88, '2026-12-17 04:05:00+00:00', ?, 'proj-a', 'code-reviewer', 'top-conv-1', 1, 0)`
+      )
+      .run(JSON.stringify([`file://${wsA}`]), JSON.stringify([`file://${wsA}`]));
+    sumDb.close();
+
+    db.prepare(
+      `INSERT INTO session_bindings (conversation_id, workspace_path, title, model_name, updated_at)
+       VALUES ('subagent-conv-1', ?, '', '', ?)`
+    ).run(wsA, Date.now());
+
+    const prevAppData = process.env.ANTIGRAVITY_USER_DATA_DIR;
+    process.env.ANTIGRAVITY_USER_DATA_DIR = fakeAppData;
+    try {
+      const projectsStrictFallback = discoverProjectsAndSessions(db, { liveConversations: false });
+      const projAStrict = projectsStrictFallback.find((p) => p.path === wsA);
+      assert.deepEqual(
+        projAStrict.recentSessions.map((s) => s.id),
+        ['top-conv-1'],
+        'fallback must exclude subagent sessions even if recorded in session_bindings'
+      );
+    } finally {
+      if (prevAppData === undefined) delete process.env.ANTIGRAVITY_USER_DATA_DIR;
+      else process.env.ANTIGRAVITY_USER_DATA_DIR = prevAppData;
+    }
+
+    // 3. projectSessionStrategy preference validation
+    assert.equal(DEFAULT_PREFERENCES.projectSessionStrategy, 'new');
+    assert.equal(savePreferences(db, { projectSessionStrategy: 'ask' }).projectSessionStrategy, 'ask');
+    assert.equal(savePreferences(db, { projectSessionStrategy: 'reuse_recent' }).projectSessionStrategy, 'reuse_recent');
+    assert.equal(savePreferences(db, { projectSessionStrategy: 'invalid' }).projectSessionStrategy, 'reuse_recent');
+
+    // 4. Triage linkedTaskDispatched transitions: not dispatched -> dispatched -> in_progress
+    const now = Date.now();
+    const task = createTask(db, { workspacePath: wsA, title: '测试工单派发状态', isolationMode: 'direct' });
+    db.prepare(
+      `INSERT INTO external_connections (id, plugin_id, name, workspace_path, config_json, enabled, created_at, updated_at)
+       VALUES ('conn-1', 'mock', 'Mock', ?, '{}', 1, ?, ?)`
+    ).run(wsA, now, now);
+    db.prepare(
+      `INSERT INTO external_items (id, connection_id, plugin_id, workspace_path, external_key, title, triage_state, linked_task_id, created_at, updated_at)
+       VALUES ('ext-1', 'conn-1', 'mock', ?, '1001', '示例 Bug', 'linked', ?, ?, ?)`
+    ).run(wsA, task.id, now, now);
+
+    const beforeDisp = getExternalItemDetail(db, dbDir, 'ext-1').item;
+    assert.equal(beforeDisp.linkedTaskDispatched, false);
+    assert.equal(beforeDisp.stageLabel, '已入看板待处理');
+
+    enqueueTaskDispatch(db, task.id, 'new_conversation', '__PROJECT_NEW__');
+    const afterDisp = listExternalItems(db, { workspacePath: wsA }).items[0];
+    assert.equal(afterDisp.linkedTaskDispatched, true);
+    assert.equal(afterDisp.stageLabel, '已派发 · 待领取');
+
+    claimTask(db, { taskId: task.id, workspacePath: wsA });
+    const afterClaim = getExternalItemDetail(db, dbDir, 'ext-1').item;
+    assert.equal(afterClaim.linkedTaskDispatched, true);
+    assert.equal(afterClaim.stageLabel, '修复中');
+  } finally {
+    db.close();
+    if (prevProjDir === undefined) delete process.env.TASKBOARD_PROJECTS_DIR;
+    else process.env.TASKBOARD_PROJECTS_DIR = prevProjDir;
+  }
+
+  const html = composeAppHtml();
+  assert.match(html, /data-pref-select="projectSessionStrategy"/);
+  assert.match(html, /chooseProjectSessionDialog/);
+  assert.match(html, /is-dispatched-btn/);
+  assert.match(html, /redispatch_choose_one/);
+});
+
+test('按项目与场景区分配置：存本机库不污染项目 Git，同一项目内修 Bug 走 direct、新功能走 worktree，且随备份还原', () => {
+  const dbDir = fs.mkdtempSync(path.join(root, 'proj-prefs-'));
+  const wsA = fs.realpathSync(fs.mkdtempSync(path.join(root, 'proj-a-')));
+  const wsB = fs.realpathSync(fs.mkdtempSync(path.join(root, 'proj-b-')));
+  const { db } = openBoardDb(dbDir);
+  try {
+    savePreferences(db, {
+      defaultIsolation: 'worktree',
+      defaultTrack: 'fast',
+      branchPreset: 'task/slug-id',
+      branchPrefix: 'feat',
+    });
+
+    // Configure Project A: bugfix -> direct + fast, feature -> worktree + slow + prefix 'feat'
+    const mapAfterSave = saveProjectPreferences(db, wsA, {
+      projectSessionStrategy: 'ask',
+      scenarios: {
+        bugfix: { isolationMode: 'direct', track: 'fast', branchPrefix: 'fix' },
+        feature: { isolationMode: 'worktree', track: 'slow', branchPrefix: 'feature' },
+      },
+    });
+    assert.ok(mapAfterSave[wsA]);
+    assert.equal(fs.existsSync(path.join(wsA, '.taskboard.json')), false, 'must NOT pollute project workspace with .taskboard.json');
+
+    // Project A bugfix task (via externalSourceId / 缺陷修复 tag) -> direct + fast
+    const bugTaskA = createTask(db, {
+      workspacePath: wsA,
+      title: '修复聊天计数延迟',
+      tags: ['外部 Bug', '缺陷修复'],
+      externalSourceId: 'mock-ext',
+      externalKey: '9001',
+    });
+    assert.equal(bugTaskA.isolationMode, 'direct');
+    assert.equal(bugTaskA.track, 'fast');
+
+    // Project A feature task -> worktree + slow + scenario branch prefix 'feature/'
+    const featTaskA = createTask(db, {
+      workspacePath: wsA,
+      title: 'Add VIP badge',
+      tags: ['UI'],
+    });
+    assert.equal(featTaskA.isolationMode, 'worktree');
+    assert.equal(featTaskA.track, 'slow');
+    assert.match(featTaskA.branchName, /^feature\//);
+
+    // Project B remains untouched (inherits global worktree + fast + task/ preset)
+    const bugTaskB = createTask(db, {
+      workspacePath: wsB,
+      title: '其他项目修复问题',
+      tags: ['缺陷修复'],
+    });
+    assert.equal(bugTaskB.isolationMode, 'worktree');
+    assert.equal(bugTaskB.track, 'fast');
+    assert.equal(resolveEffectiveProjectSettings(db, wsA).projectSessionStrategy, 'ask');
+    assert.equal(resolveEffectiveProjectSettings(db, wsB).projectSessionStrategy, 'new');
+
+    // Backup & restore preserves projectPreferences
+    const backup = exportFullBackup(db);
+    assert.ok(backup.projectPreferences?.[wsA]);
+    resetProjectPreferences(db, wsA);
+    assert.equal(getProjectPreferencesMap(db)[wsA], undefined);
+    importFullBackup(db, backup);
+    assert.equal(getProjectPreferencesMap(db)[wsA]?.scenarios?.bugfix?.isolationMode, 'direct');
+  } finally {
+    db.close();
+  }
+
+  const html = composeAppHtml();
+  assert.match(html, /id="settingsScopeSelect"/);
+  assert.match(html, /data-proj-pref-select="defaultIsolation"/);
+  assert.match(html, /data-scenario-select="/);
+  assert.match(html, /id="btnResetScopedProjectPrefs"/);
 });
 
 

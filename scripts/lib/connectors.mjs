@@ -1497,7 +1497,13 @@ function computeStageDetailLabel(row, effectiveStage) {
   }
   if (triage === 'diagnosing') return 'AI 分析中';
   if (triage === 'linked') {
-    return linkedStatus === 'in_progress' ? '修复中' : '已入看板待处理';
+    if (linkedStatus === 'in_progress') return '修复中';
+    const dispStatus = String(row.linked_task_dispatch_status || '');
+    if (dispStatus === 'pending' || dispStatus === 'processing' || dispStatus === 'done') {
+      return '已派发 · 待领取';
+    }
+    if (dispStatus === 'failed') return '派发失败';
+    return '已入看板待处理';
   }
   if (triage === 'triaged') return '已诊断';
   return '未诊断';
@@ -1534,6 +1540,15 @@ function formatExternalItemRow(row) {
     linkedTaskTitle: row.linked_task_title || '',
     linkedTaskStatus: row.linked_task_status || '',
     linkedTaskBranch: row.linked_task_branch || '',
+    linkedTaskDispatchStatus: row.linked_task_dispatch_status || '',
+    linkedTaskDispatchedAt: row.linked_task_dispatched_at ? Number(row.linked_task_dispatched_at) : null,
+    linkedTaskDispatched: Boolean(
+      row.linked_task_id &&
+        (row.linked_task_status === 'in_progress' ||
+          row.linked_task_status === 'review' ||
+          row.linked_task_status === 'done' ||
+          ['pending', 'processing', 'done'].includes(String(row.linked_task_dispatch_status || '')))
+    ),
     diagnosis,
     repairNote: row.repair_note || '',
     isHydrated: Boolean(row.is_hydrated),
@@ -1579,7 +1594,17 @@ export function listExternalItems(db, options = {}) {
               c.name AS connection_name,
               t.title AS linked_task_title,
               t.status AS linked_task_status,
-              t.branch_name AS linked_task_branch
+              t.branch_name AS linked_task_branch,
+              (SELECT dq.status FROM dispatch_queue dq
+               WHERE dq.task_id = i.linked_task_id
+                 AND dq.prompt NOT LIKE '%独立只读代码复审%'
+                 AND dq.prompt NOT LIKE '%code-reviewer%'
+               ORDER BY dq.id DESC LIMIT 1) AS linked_task_dispatch_status,
+              (SELECT dq.created_at FROM dispatch_queue dq
+               WHERE dq.task_id = i.linked_task_id
+                 AND dq.prompt NOT LIKE '%独立只读代码复审%'
+                 AND dq.prompt NOT LIKE '%code-reviewer%'
+               ORDER BY dq.id DESC LIMIT 1) AS linked_task_dispatched_at
        FROM external_items i
        LEFT JOIN external_connections c ON c.id = i.connection_id
        LEFT JOIN tasks t ON t.id = i.linked_task_id
@@ -1673,7 +1698,17 @@ export function getExternalItemDetail(db, dataDir, itemId) {
               c.users_json,
               t.title AS linked_task_title,
               t.status AS linked_task_status,
-              t.branch_name AS linked_task_branch
+              t.branch_name AS linked_task_branch,
+              (SELECT dq.status FROM dispatch_queue dq
+               WHERE dq.task_id = i.linked_task_id
+                 AND dq.prompt NOT LIKE '%独立只读代码复审%'
+                 AND dq.prompt NOT LIKE '%code-reviewer%'
+               ORDER BY dq.id DESC LIMIT 1) AS linked_task_dispatch_status,
+              (SELECT dq.created_at FROM dispatch_queue dq
+               WHERE dq.task_id = i.linked_task_id
+                 AND dq.prompt NOT LIKE '%独立只读代码复审%'
+                 AND dq.prompt NOT LIKE '%code-reviewer%'
+               ORDER BY dq.id DESC LIMIT 1) AS linked_task_dispatched_at
        FROM external_items i
        LEFT JOIN external_connections c ON c.id = i.connection_id
        LEFT JOIN tasks t ON t.id = i.linked_task_id
@@ -2065,17 +2100,20 @@ export function promoteExternalItemsToTask(db, dataDir, input = {}, helpers = {}
 
   const inferredTrack =
     input.track ||
-    (isBatch ? 'slow' : firstDiag?.fixTrack === 'slow' ? 'slow' : 'fast');
+    (isBatch ? 'slow' : firstDiag?.fixTrack === 'slow' ? 'slow' : undefined);
   const inferredPriority =
     input.priority ||
     (details.some((d) => d.item.diagnosis?.riskLevel === 'high' || /fatal|critical|严重|致命|高/i.test(d.item.severity))
       ? 'urgent'
       : 'normal');
+  const inferredScenario =
+    first.itemType === 'story' || first.itemType === 'feature' ? 'feature' : 'bugfix';
 
   const taskInput = {
     workspacePath,
     title,
     description: descSections.join('\n').trim(),
+    scenario: inferredScenario,
     track: inferredTrack,
     priority: inferredPriority,
     isolationMode: input.isolationMode || undefined,

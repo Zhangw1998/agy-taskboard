@@ -1,13 +1,62 @@
       /* =====================================================================
          Data Refresh, Live Auto-Sync Poll & Bootstrap
          ===================================================================== */
+      function checkUiVersionUpdate(nextVersion) {
+        const clean = String(nextVersion || '').trim();
+        if (!clean) return;
+        if (!state.uiVersion) {
+          state.uiVersion = clean;
+          return;
+        }
+        if (clean !== state.uiVersion) {
+          state.uiUpdateAvailable = true;
+          document.getElementById('uiHotReloadBar')?.classList.remove('hidden');
+        }
+      }
+
+      async function triggerUiHotReload() {
+        const btn = document.getElementById('btnHotReloadUiNow');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '刷新中…';
+        }
+        try {
+          const res = await callUiAction('get_ui_html', {}, 12000);
+          if (!res?.html) {
+            throw new Error('未获取到最新界面内容');
+          }
+          window.__TB_HOT_RESTORE__ = {
+            selectedProject: state.selectedProject,
+            view: state.view,
+            layout: state.layout,
+            settingsTab: state.settingsTab,
+          };
+          if (typeof window.__TB_DISPOSE_INSTANCE__ === 'function') {
+            window.__TB_DISPOSE_INSTANCE__();
+          }
+          document.open();
+          document.write(res.html);
+          document.close();
+        } catch (err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '刷新界面';
+          }
+          showToast(err?.message || '自动刷新失败，请重新打开 Taskboard 面板');
+        }
+      }
+
       async function refreshSnapshot(preserveScroll = true) {
         try {
           const snap = await callUiAction('snapshot', {});
           if (snap.digest) state.lastDigest = snap.digest;
+          checkUiVersionUpdate(snap.uiVersion);
           state.projects = snap.projects || [];
           if (snap.modelCatalog) state.modelCatalog = snap.modelCatalog;
           if (Array.isArray(snap.tagCatalog)) state.tagCatalog = snap.tagCatalog;
+          if (snap.projectPreferences && typeof snap.projectPreferences === 'object') {
+            state.projectPreferences = snap.projectPreferences;
+          }
           state.tasks = snap.tasks || [];
           state.overviewTasks = snap.overviewTasks || null;
           state.features = snap.features || [];
@@ -28,9 +77,13 @@
         );
         const snap = await callUiAction('snapshot', {}, 8000);
         if (snap.digest) state.lastDigest = snap.digest;
+        checkUiVersionUpdate(snap.uiVersion);
         state.projects = snap.projects || state.projects;
         if (snap.modelCatalog) state.modelCatalog = snap.modelCatalog;
         if (Array.isArray(snap.tagCatalog)) state.tagCatalog = snap.tagCatalog;
+        if (snap.projectPreferences && typeof snap.projectPreferences === 'object') {
+          state.projectPreferences = snap.projectPreferences;
+        }
 
         const nextTasks = snap.tasks || [];
         const changedIds = [];
@@ -90,6 +143,7 @@
         state.pollInFlight = true;
         try {
           const res = await callUiAction('poll_digest', {}, 5000);
+          checkUiVersionUpdate(res?.uiVersion);
           if (state.pointerPressed || state.dragTaskId) return;
           if (res?.digest && res.digest !== state.lastDigest) {
             await silentSyncSnapshot();
@@ -112,27 +166,27 @@
               state.pointerPressed = false;
             }, 1500);
           },
-          true
+          { capture: true, signal: tbLifecycle.signal }
         );
         const clearPointer = () => {
           state.pointerPressed = false;
           clearTimeout(pointerResetTimer);
         };
-        window.addEventListener('pointerup', clearPointer, true);
-        window.addEventListener('pointercancel', clearPointer, true);
+        window.addEventListener('pointerup', clearPointer, { capture: true, signal: tbLifecycle.signal });
+        window.addEventListener('pointercancel', clearPointer, { capture: true, signal: tbLifecycle.signal });
 
-        setInterval(pollDigestTick, LIVE_POLL_INTERVAL_MS);
+        tbTimers.add(setInterval(pollDigestTick, LIVE_POLL_INTERVAL_MS));
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             clearTimeout(focusPollTimer);
             focusPollTimer = setTimeout(pollDigestTick, 350);
           }
-        });
+        }, { signal: tbLifecycle.signal });
         window.addEventListener('focus', () => {
           // 延迟 350ms，避免首次点击面板获焦时后台重绘 DOM 吞掉 click 事件
           clearTimeout(focusPollTimer);
           focusPollTimer = setTimeout(pollDigestTick, 350);
-        });
+        }, { signal: tbLifecycle.signal });
       }
 
       async function bootstrap() {
@@ -153,7 +207,7 @@
             'ui/initialize',
             {
               protocolVersion: '2025-06-18',
-              appInfo: { name: 'Taskboard', version: '0.28.0' },
+              appInfo: { name: 'Taskboard', version: '0.29.0' },
               appCapabilities: {},
             },
             2500
@@ -175,6 +229,7 @@
           const renderT0 = performance.now();
           state.dataDir = data.dataDir || '';
           state.lastDigest = data.digest || '';
+          state.uiVersion = String(data.uiVersion || '');
           state.projects = data.projects || [];
           if (data.modelCatalog) state.modelCatalog = data.modelCatalog;
           state.tasks = data.tasks || [];
@@ -184,6 +239,9 @@
           if (data.triageSummary) state.triageSummary = data.triageSummary;
           if (Array.isArray(data.tagCatalog)) state.tagCatalog = data.tagCatalog;
           state.preferences = { ...state.preferences, ...(data.preferences || {}) };
+          if (data.projectPreferences && typeof data.projectPreferences === 'object') {
+            state.projectPreferences = data.projectPreferences;
+          }
           if (data.defaultDispatchPrompts && typeof data.defaultDispatchPrompts === 'object') {
             state.defaultDispatchPrompts = data.defaultDispatchPrompts;
           }
@@ -203,6 +261,18 @@
           state.sortBy = state.preferences.sortBy || 'priority_updated';
           if (state.projects.length === 1) {
             state.selectedProject = state.projects[0].path;
+          }
+          if (window.__TB_HOT_RESTORE__ && typeof window.__TB_HOT_RESTORE__ === 'object') {
+            const restored = window.__TB_HOT_RESTORE__;
+            delete window.__TB_HOT_RESTORE__;
+            if (restored.selectedProject) state.selectedProject = restored.selectedProject;
+            if (restored.layout && ['overview', 'kanban', 'list', 'triage'].includes(restored.layout)) {
+              state.layout = restored.layout;
+            }
+            if (restored.view === 'settings' || restored.view === 'board') {
+              state.view = restored.view;
+            }
+            if (restored.settingsTab) state.settingsTab = restored.settingsTab;
           }
           syncEffectiveTheme();
           if (loaderEl) loaderEl.classList.add('hidden');
@@ -327,7 +397,7 @@
             document.getElementById('searchInput')?.focus();
           }
         }
-      });
+      }, { signal: tbLifecycle.signal });
 
       const kanbanContainer = document.getElementById('kanbanView');
       kanbanContainer.addEventListener('dragstart', (e) => {
@@ -472,6 +542,9 @@
         renderBoardOrSettings(false);
       });
 
+      document.getElementById('btnHotReloadUiNow')?.addEventListener('click', () => {
+        triggerUiHotReload();
+      });
       document.getElementById('refreshBtn').addEventListener('click', () => {
         featureScan = null;
         refreshSnapshot(true);
@@ -1305,6 +1378,50 @@
       });
 
       document.getElementById('settingsContent').addEventListener('change', async (e) => {
+        if (e.target.id === 'settingsScopeSelect') {
+          state.settingsScope = e.target.value || '__GLOBAL__';
+          if (state.settingsScope !== '__GLOBAL__') {
+            state.projectConfigWorkspace = state.settingsScope;
+            await ensureProjectConfigLoaded(true);
+          }
+          renderSettingsPane();
+          return;
+        }
+        const projPrefKey = e.target.dataset?.projPrefSelect;
+        if (projPrefKey) {
+          const scopeWs = e.target.dataset.scopeWs || resolveSettingsScope();
+          if (scopeWs && scopeWs !== '__GLOBAL__') {
+            const val = e.target.value;
+            const res = await callUiAction('save_project_preferences', {
+              workspacePath: scopeWs,
+              patch: { [projPrefKey]: val },
+            });
+            state.projectPreferences = res.projectPreferences || {};
+            renderSettingsPane();
+            showToast('项目专属设置已保存');
+          }
+          return;
+        }
+        const scSel = e.target.dataset?.scenarioSelect || e.target.dataset?.scenarioInput;
+        if (scSel) {
+          const [scKey, field] = scSel.split('.');
+          const scopeWs = e.target.dataset.scenarioScope || resolveSettingsScope();
+          const val = e.target.value;
+          if (scKey && field) {
+            const patch = { scenarios: { [scKey]: { [field]: val } } };
+            if (scopeWs && scopeWs !== '__GLOBAL__') {
+              const res = await callUiAction('save_project_preferences', { workspacePath: scopeWs, patch });
+              state.projectPreferences = res.projectPreferences || {};
+              showToast('项目场景规则已保存');
+            } else {
+              const res = await callUiAction('save_preferences', patch);
+              state.preferences = res.preferences;
+              showToast('全局场景规则已保存');
+            }
+            renderSettingsPane();
+          }
+          return;
+        }
         if (e.target.id === 'projCfgStrict') {
           const wrap = document.getElementById('projStrictDetailsWrap');
           if (wrap) wrap.classList.toggle('is-dimmed', !e.target.checked);
@@ -1528,6 +1645,46 @@
           showToast('模板已删除');
           return;
         }
+        if (e.target.id === 'btnSaveBugfixPrefix') {
+          const scopeWs = e.target.dataset.scenarioScope || resolveSettingsScope();
+          const raw = (document.getElementById('bugfixBranchPrefixInput')?.value || '').trim();
+          const patch = { scenarios: { bugfix: { branchPrefix: raw } } };
+          if (scopeWs && scopeWs !== '__GLOBAL__') {
+            const res = await callUiAction('save_project_preferences', { workspacePath: scopeWs, patch });
+            state.projectPreferences = res.projectPreferences || {};
+            showToast(raw ? '项目缺陷修复前缀已保存' : '已恢复跟随「功能开发」前缀');
+          } else {
+            const res = await callUiAction('save_preferences', patch);
+            state.preferences = res.preferences;
+            showToast(raw ? '全局缺陷修复前缀已保存' : '已恢复跟随「功能开发」前缀');
+          }
+          renderSettingsPane();
+          return;
+        }
+        if (e.target.id === 'btnSaveScopedBranchPrefix') {
+          const scopeWs = e.target.dataset.scopeWs || resolveSettingsScope();
+          const raw = (document.getElementById('prefBranchPrefixInput')?.value || '').trim();
+          if (scopeWs && scopeWs !== '__GLOBAL__') {
+            const res = await callUiAction('save_project_preferences', {
+              workspacePath: scopeWs,
+              patch: { branchPrefix: raw },
+            });
+            state.projectPreferences = res.projectPreferences || {};
+            renderSettingsPane();
+            showToast(raw ? '项目分支前缀已保存' : '已恢复跟随全局分支前缀');
+          }
+          return;
+        }
+        if (e.target.id === 'btnResetScopedProjectPrefs') {
+          const scopeWs = e.target.dataset.scopeWs || resolveSettingsScope();
+          if (scopeWs && scopeWs !== '__GLOBAL__') {
+            const res = await callUiAction('reset_project_preferences', { workspacePath: scopeWs });
+            state.projectPreferences = res.projectPreferences || {};
+            renderSettingsPane();
+            showToast('已恢复该项目全部跟随全局默认');
+          }
+          return;
+        }
         if (e.target.id === 'btnSaveUiVerifyPrompt' || e.target.id === 'btnClearUiVerifyPrompt') {
           const val =
             e.target.id === 'btnClearUiVerifyPrompt'
@@ -1636,7 +1793,12 @@
             if (res.updateStatus) state.updateStatus = res.updateStatus;
             renderHeader();
             renderSettingsPane();
-            showToast(res.message || '插件已更新，请重载面板生效');
+            showToast(res.message || '插件已更新，后台将自动热重载');
+            if (res.changed) {
+              setTimeout(() => {
+                pollDigestTick().catch(() => {});
+              }, 1800);
+            }
           } catch (err) {
             btn.disabled = false;
             btn.textContent = '立即更新';
@@ -2217,7 +2379,7 @@
             btn.textContent = '派发复审中…';
             try {
               const wsPath = state.activeTask.workspacePath;
-              const reviewMode = state.preferences?.autoCodeReviewMode || 'same_session_subagent';
+              const reviewMode = getEffectiveProjectPrefs(wsPath).autoCodeReviewMode || 'same_session_subagent';
               const lastExecConv = String(state.activeTask?.executions?.[0]?.conversationId || '').trim();
               const proj = getProjectMetaByWorkspace(wsPath);
               const canReuseExecSession =
@@ -3011,6 +3173,9 @@
           state.settingsTab = jumpBtn.dataset.jumpSettingsTab;
           if (state.selectedProject && state.selectedProject !== '__ALL__') {
             state.projectConfigWorkspace = state.selectedProject;
+            if (state.settingsTab === 'review') {
+              state.settingsScope = state.selectedProject;
+            }
           }
           await ensureProjectConfigLoaded(false);
           renderSettingsPane();

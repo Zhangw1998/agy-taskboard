@@ -241,6 +241,7 @@ export const DEFAULT_PREFERENCES = {
   agentCompletePolicy: 'chat_confirmed', // 'ui_only' | 'chat_confirmed' | 'auto_on_pass'
   allowAgentMergeWorktree: false,
   defaultDispatchTarget: 'project', // 'project' | 'dispatcher'
+  projectSessionStrategy: 'new', // 'new' | 'ask' | 'reuse_recent'
   projectGlobalFallback: 'ask', // 'ask' | 'reuse_recent' | 'dispatcher'
   dispatchExecutionMode: 'direct', // 'direct' | 'subagent_on_reuse'
   dispatchPromptFast: '',
@@ -251,6 +252,10 @@ export const DEFAULT_PREFERENCES = {
   uiVerificationPrompt: '',
   enableAutoCodeReview: false,
   autoCodeReviewMode: 'same_session_subagent', // 'same_session_subagent' | 'new_conversation'
+  scenarios: {
+    bugfix: { isolationMode: '', track: '', branchPrefix: '', modelName: '', modelTier: '', reasoningEffort: '' },
+    feature: { isolationMode: '', track: '', branchPrefix: '', modelName: '', modelTier: '', reasoningEffort: '' },
+  },
   autoCheckUpdates: true,
   autoCaptureSessions: false,
 };

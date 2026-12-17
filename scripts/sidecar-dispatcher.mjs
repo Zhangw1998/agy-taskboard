@@ -6,9 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { probeAgentApiBinary } from './lib/config-service.mjs';
-import { createProjectConversationViaApi, hasConversationServiceEnv } from './lib/conversation-api.mjs';
+import {
+  createProjectConversationViaApi,
+  hasConversationServiceEnv,
+  listLiveConversationsViaApi,
+} from './lib/conversation-api.mjs';
 import { runDueConnectorSyncs } from './lib/connectors.mjs';
 import { openBoardDb, resolveDataDir, withTransaction } from './lib/db.mjs';
+import { watchCodeChanges } from './lib/hot-reload.mjs';
 import { getCachedCliModels, resolveAgentApiModelArg } from './lib/model-utils.mjs';
 import { loadProjectConfig } from './lib/project-config.mjs';
 import { checkDependenciesMet, enqueueTaskDispatch, getPreferences } from './lib/state-machine.mjs';
@@ -16,6 +21,7 @@ import {
   conversationExistsLocally,
   discoverProjectsAndSessions,
   resolveOfficialProjectId,
+  writeLiveConversationsCache,
 } from './lib/workspace-discovery.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -180,6 +186,7 @@ export async function processPendingDispatches(db) {
     return rows;
   });
 
+  let dispatchedAny = false;
   const availableModels = claimed.length > 0 ? getCachedCliModels(db) : [];
   for (const item of claimed) {
     try {
@@ -188,6 +195,7 @@ export async function processPendingDispatches(db) {
           .prepare('SELECT id, title, model_name, model_tier, reasoning_effort FROM tasks WHERE id = ?')
           .get(item.task_id) || null;
       await executeAgentApi(item, taskRow, { availableModels });
+      dispatchedAny = true;
       const now = Date.now();
       withTransaction(db, () => {
         db.prepare("UPDATE dispatch_queue SET status = 'done', error = NULL, updated_at = ? WHERE id = ?").run(
@@ -207,6 +215,9 @@ export async function processPendingDispatches(db) {
         item.id
       );
     }
+  }
+  if (dispatchedAny) {
+    await syncLiveConversationsCache(db, { force: true });
   }
 }
 
@@ -315,6 +326,20 @@ export function evaluateCronSchedules(db, nowDate = new Date()) {
   }
 }
 
+export async function syncLiveConversationsCache(
+  db,
+  { force = true, env = process.env, fetchImpl = globalThis.fetch } = {}
+) {
+  if (!hasConversationServiceEnv(env)) return false;
+  try {
+    const live = await listLiveConversationsViaApi({ pageSize: 100, force }, env, fetchImpl);
+    if (!Array.isArray(live)) return false;
+    return writeLiveConversationsCache(db, live);
+  } catch {
+    return false;
+  }
+}
+
 function recordDispatcherHeartbeat(db) {
   try {
     const now = Date.now();
@@ -342,7 +367,10 @@ async function startDaemon() {
   let lastHeartbeatAt = 0;
   let persistentDb = null;
   let tickRunning = false;
+  let reloadRequested = false;
   let watchDebounceTimer = null;
+  let codeWatcher = null;
+  const sidecarDir = path.dirname(fileURLToPath(import.meta.url));
 
   const ensureDb = () => {
     const dbPath = path.join(dataDir, 'taskboard.db');
@@ -371,6 +399,7 @@ async function startDaemon() {
       if (writeHeartbeat || nowMs - lastHeartbeatAt >= 15_000) {
         lastHeartbeatAt = nowMs;
         recordDispatcherHeartbeat(db);
+        await syncLiveConversationsCache(db, { force: true });
       }
       await processPendingDispatches(db);
       await processStandaloneDispatches(db);
@@ -387,6 +416,10 @@ async function startDaemon() {
       process.stderr.write(`[taskboard-sidecar] tick error: ${err}\n`);
     } finally {
       tickRunning = false;
+      if (reloadRequested) {
+        process.stderr.write('[taskboard-sidecar] code updated, restarting for hot-reload...\n');
+        shutdown();
+      }
     }
   };
 
@@ -406,6 +439,7 @@ async function startDaemon() {
 
   const shutdown = () => {
     clearTimeout(watchDebounceTimer);
+    codeWatcher?.close();
     if (persistentDb) {
       try {
         persistentDb.close();
@@ -416,6 +450,20 @@ async function startDaemon() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+
+  codeWatcher = watchCodeChanges({
+    targets: [path.join(sidecarDir, 'sidecar-dispatcher.mjs'), path.join(sidecarDir, 'lib')],
+    debounceMs: 1500,
+    pollIntervalMs: 5000,
+    minUptimeMs: 3000,
+    onChange: () => {
+      reloadRequested = true;
+      if (!tickRunning) {
+        process.stderr.write('[taskboard-sidecar] code updated, restarting for hot-reload...\n');
+        shutdown();
+      }
+    },
+  });
 
   await tick(true);
   setInterval(() => {

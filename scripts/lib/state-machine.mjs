@@ -54,6 +54,7 @@ import {
   conversationExistsLocally,
   discoverProjectsAndSessions,
   isSentinelDispatchTarget,
+  normalizeWorkspaceUri,
   resolveWorkspaceForSession,
 } from './workspace-discovery.mjs';
 import {
@@ -75,6 +76,7 @@ const VALID_CRON_POLICIES = new Set(['spawn_next', 'reset_todo']);
 const VALID_LAYOUTS = new Set(['overview', 'kanban', 'list', 'triage']);
 const VALID_BRANCH_PRESETS = new Set(['task/slug-id', 'task/id', 'prefix/slug-id', 'prefix/id']);
 const VALID_PROJECT_GLOBAL_FALLBACKS = new Set(['ask', 'reuse_recent', 'dispatcher']);
+const VALID_PROJECT_SESSION_STRATEGIES = new Set(['new', 'ask', 'reuse_recent']);
 const VALID_DISPATCH_EXECUTION_MODES = new Set(['direct', 'subagent_on_reuse']);
 const VALID_AUTO_CODE_REVIEW_MODES = new Set(['same_session_subagent', 'new_conversation']);
 const VALID_SORT_MODES = new Set([
@@ -987,14 +989,425 @@ function hasActiveWorktreeMap(rawWorktreeMap) {
   }
 }
 
+function sanitizeBranchPrefixValue(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+}
+
+function emptyScenarioRule() {
+  return {
+    isolationMode: '',
+    track: '',
+    branchPrefix: '',
+    modelName: '',
+    modelTier: '',
+    reasoningEffort: '',
+  };
+}
+
+function sanitizeScenarioRule(raw = {}, prev = {}) {
+  const base = { ...emptyScenarioRule(), ...(prev && typeof prev === 'object' ? prev : {}) };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const next = { ...base };
+
+  if ('isolationMode' in src) {
+    const v = String(src.isolationMode || '').trim();
+    next.isolationMode = VALID_ISOLATION.has(v) ? v : '';
+  }
+  if ('track' in src) {
+    const v = String(src.track || '').trim();
+    next.track = VALID_TRACKS.has(v) ? v : '';
+  }
+  if ('branchPrefix' in src) {
+    next.branchPrefix = sanitizeBranchPrefixValue(src.branchPrefix);
+  }
+  if ('modelSelect' in src || 'modelName' in src || 'reasoningEffort' in src) {
+    const rawM =
+      'modelSelect' in src
+        ? String(src.modelSelect ?? '').trim()
+        : 'modelName' in src
+          ? String(src.modelName ?? '').trim()
+          : next.modelName;
+    const rawEff = 'reasoningEffort' in src ? String(src.reasoningEffort ?? '').trim() : next.reasoningEffort;
+    if (!rawM || rawM === 'inherit' || rawM === 'auto') {
+      next.modelName = '';
+      next.modelTier = '';
+      next.reasoningEffort = rawEff && rawEff !== 'auto' ? normalizeEffortValue(rawEff) : '';
+    } else {
+      const norm = normalizeModelSelection(rawM, undefined, '', 'inherit', rawEff || 'auto', 'auto');
+      next.modelName = norm.modelName;
+      next.modelTier = norm.modelName ? norm.modelTier : '';
+      next.reasoningEffort = norm.reasoningEffort && norm.reasoningEffort !== 'auto' ? norm.reasoningEffort : '';
+    }
+  }
+  return next;
+}
+
+function sanitizeScenariosBlock(raw = {}, prev = {}) {
+  const p = prev && typeof prev === 'object' ? prev : {};
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    bugfix: sanitizeScenarioRule(s.bugfix, p.bugfix),
+    feature: sanitizeScenarioRule(s.feature, p.feature),
+  };
+}
+
+function normalizeProjectPrefKey(workspacePath) {
+  const norm = normalizeWorkspaceUri(String(workspacePath || '').trim());
+  if (norm) return norm;
+  const raw = String(workspacePath || '').trim();
+  return raw && path.isAbsolute(raw) ? path.resolve(raw) : '';
+}
+
+function sanitizeProjectOverride(patch = {}, prev = {}) {
+  const cur = prev && typeof prev === 'object' ? prev : {};
+  const next = {
+    defaultModelName: String(cur.defaultModelName || ''),
+    defaultModelTier: String(cur.defaultModelTier || ''),
+    defaultReasoningEffort: String(cur.defaultReasoningEffort || ''),
+    defaultTrack: VALID_TRACKS.has(cur.defaultTrack) ? cur.defaultTrack : '',
+    defaultIsolation: VALID_ISOLATION.has(cur.defaultIsolation) ? cur.defaultIsolation : '',
+    branchPreset: VALID_BRANCH_PRESETS.has(cur.branchPreset) ? cur.branchPreset : '',
+    branchPrefix: sanitizeBranchPrefixValue(cur.branchPrefix),
+    allowAgentMergeWorktree:
+      typeof cur.allowAgentMergeWorktree === 'boolean' ? cur.allowAgentMergeWorktree : null,
+    defaultDispatchTarget: VALID_DISPATCH_TARGETS.has(cur.defaultDispatchTarget) ? cur.defaultDispatchTarget : '',
+    defaultConversationId: String(cur.defaultConversationId || '').trim(),
+    projectSessionStrategy: VALID_PROJECT_SESSION_STRATEGIES.has(cur.projectSessionStrategy)
+      ? cur.projectSessionStrategy
+      : '',
+    projectGlobalFallback: VALID_PROJECT_GLOBAL_FALLBACKS.has(cur.projectGlobalFallback)
+      ? cur.projectGlobalFallback
+      : '',
+    dispatchExecutionMode: VALID_DISPATCH_EXECUTION_MODES.has(cur.dispatchExecutionMode)
+      ? cur.dispatchExecutionMode
+      : '',
+    agentCompletePolicy: VALID_AGENT_COMPLETE_POLICIES.has(cur.agentCompletePolicy)
+      ? cur.agentCompletePolicy
+      : '',
+    enableAutoCodeReview:
+      typeof cur.enableAutoCodeReview === 'boolean' ? cur.enableAutoCodeReview : null,
+    autoCodeReviewMode: VALID_AUTO_CODE_REVIEW_MODES.has(cur.autoCodeReviewMode)
+      ? cur.autoCodeReviewMode
+      : '',
+    scenarios: sanitizeScenariosBlock({}, cur.scenarios),
+  };
+
+  const p = patch && typeof patch === 'object' ? patch : {};
+  if ('defaultModelSelect' in p || 'defaultModelName' in p || 'defaultReasoningEffort' in p) {
+    const rawM =
+      'defaultModelSelect' in p
+        ? String(p.defaultModelSelect ?? '').trim()
+        : 'defaultModelName' in p
+          ? String(p.defaultModelName ?? '').trim()
+          : next.defaultModelName;
+    const rawEff =
+      'defaultReasoningEffort' in p ? String(p.defaultReasoningEffort ?? '').trim() : next.defaultReasoningEffort;
+    if (!rawM || rawM === 'inherit') {
+      next.defaultModelName = '';
+      next.defaultModelTier = '';
+      next.defaultReasoningEffort =
+        rawEff && rawEff !== 'inherit' ? normalizeEffortValue(rawEff) : '';
+    } else if (rawM === 'auto') {
+      next.defaultModelName = 'auto';
+      next.defaultModelTier = 'inherit';
+      next.defaultReasoningEffort =
+        rawEff && rawEff !== 'inherit' ? normalizeEffortValue(rawEff) : 'auto';
+    } else {
+      const norm = normalizeModelSelection(rawM, undefined, '', 'inherit', rawEff || 'auto', 'auto');
+      next.defaultModelName = norm.modelName;
+      next.defaultModelTier = norm.modelTier;
+      next.defaultReasoningEffort =
+        rawEff === '' || rawEff === 'inherit' ? '' : norm.reasoningEffort;
+    }
+  }
+  if ('defaultTrack' in p) {
+    const v = String(p.defaultTrack || '').trim();
+    next.defaultTrack = VALID_TRACKS.has(v) ? v : '';
+  }
+  if ('defaultIsolation' in p) {
+    const v = String(p.defaultIsolation || '').trim();
+    next.defaultIsolation = VALID_ISOLATION.has(v) ? v : '';
+  }
+  if ('branchPreset' in p) {
+    const v = String(p.branchPreset || '').trim();
+    next.branchPreset = VALID_BRANCH_PRESETS.has(v) ? v : '';
+  }
+  if ('branchPrefix' in p) {
+    next.branchPrefix = sanitizeBranchPrefixValue(p.branchPrefix);
+  }
+  if ('allowAgentMergeWorktree' in p) {
+    const v = p.allowAgentMergeWorktree;
+    next.allowAgentMergeWorktree =
+      v === true || v === 'true' ? true : v === false || v === 'false' ? false : null;
+  }
+  if ('defaultDispatchTarget' in p) {
+    const v = String(p.defaultDispatchTarget || '').trim();
+    next.defaultDispatchTarget = VALID_DISPATCH_TARGETS.has(v) ? v : '';
+  }
+  if ('defaultConversationId' in p) {
+    const v = String(p.defaultConversationId || '').trim();
+    next.defaultConversationId = v && !isSentinelDispatchTarget(v) ? v : '';
+  }
+  if ('projectSessionStrategy' in p) {
+    const v = String(p.projectSessionStrategy || '').trim();
+    next.projectSessionStrategy = VALID_PROJECT_SESSION_STRATEGIES.has(v) ? v : '';
+  }
+  if ('projectGlobalFallback' in p) {
+    const v = String(p.projectGlobalFallback || '').trim();
+    next.projectGlobalFallback = VALID_PROJECT_GLOBAL_FALLBACKS.has(v) ? v : '';
+  }
+  if ('dispatchExecutionMode' in p) {
+    const v = String(p.dispatchExecutionMode || '').trim();
+    next.dispatchExecutionMode = VALID_DISPATCH_EXECUTION_MODES.has(v) ? v : '';
+  }
+  if ('agentCompletePolicy' in p) {
+    const v = String(p.agentCompletePolicy || '').trim();
+    next.agentCompletePolicy = VALID_AGENT_COMPLETE_POLICIES.has(v) ? v : '';
+  }
+  if ('enableAutoCodeReview' in p) {
+    const v = p.enableAutoCodeReview;
+    next.enableAutoCodeReview =
+      v === true || v === 'true' ? true : v === false || v === 'false' ? false : null;
+  }
+  if ('autoCodeReviewMode' in p) {
+    const v = String(p.autoCodeReviewMode || '').trim();
+    next.autoCodeReviewMode = VALID_AUTO_CODE_REVIEW_MODES.has(v) ? v : '';
+  }
+  if ('scenarios' in p && p.scenarios && typeof p.scenarios === 'object') {
+    next.scenarios = sanitizeScenariosBlock(p.scenarios, next.scenarios);
+  }
+  return next;
+}
+
+function isScenarioRuleEmpty(rule) {
+  if (!rule || typeof rule !== 'object') return true;
+  return !(
+    rule.isolationMode ||
+    rule.track ||
+    rule.branchPrefix ||
+    rule.modelName ||
+    rule.reasoningEffort
+  );
+}
+
+function isProjectOverrideEmpty(ov) {
+  if (!ov || typeof ov !== 'object') return true;
+  return (
+    !ov.defaultModelName &&
+    !ov.defaultReasoningEffort &&
+    !ov.defaultTrack &&
+    !ov.defaultIsolation &&
+    !ov.branchPreset &&
+    !ov.branchPrefix &&
+    ov.allowAgentMergeWorktree === null &&
+    !ov.defaultDispatchTarget &&
+    !ov.defaultConversationId &&
+    !ov.projectSessionStrategy &&
+    !ov.projectGlobalFallback &&
+    !ov.dispatchExecutionMode &&
+    !ov.agentCompletePolicy &&
+    ov.enableAutoCodeReview === null &&
+    !ov.autoCodeReviewMode &&
+    isScenarioRuleEmpty(ov.scenarios?.bugfix) &&
+    isScenarioRuleEmpty(ov.scenarios?.feature)
+  );
+}
+
+export function getProjectPreferencesMap(db) {
+  try {
+    const row = db.prepare("SELECT value_json FROM board_settings WHERE key = 'project_preferences'").get();
+    if (!row?.value_json) return {};
+    const parsed = JSON.parse(String(row.value_json));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out = {};
+    for (const [ws, val] of Object.entries(parsed)) {
+      const key = normalizeProjectPrefKey(ws);
+      if (!key) continue;
+      const clean = sanitizeProjectOverride(val, {});
+      if (!isProjectOverrideEmpty(clean)) out[key] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveProjectPreferences(db, workspacePath, patch = {}) {
+  const key = normalizeProjectPrefKey(workspacePath);
+  if (!key) throw new BoardError('INVALID_WORKSPACE', '请指定有效的项目目录。');
+  const map = getProjectPreferencesMap(db);
+  const next = sanitizeProjectOverride(patch, map[key] || {});
+  if (isProjectOverrideEmpty(next)) {
+    delete map[key];
+  } else {
+    map[key] = next;
+  }
+  db.prepare(
+    `INSERT INTO board_settings (key, value_json, updated_at)
+     VALUES ('project_preferences', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+  ).run(JSON.stringify(map), Date.now());
+  return map;
+}
+
+export function resetProjectPreferences(db, workspacePath) {
+  const key = normalizeProjectPrefKey(workspacePath);
+  if (!key) throw new BoardError('INVALID_WORKSPACE', '请指定有效的项目目录。');
+  const map = getProjectPreferencesMap(db);
+  delete map[key];
+  db.prepare(
+    `INSERT INTO board_settings (key, value_json, updated_at)
+     VALUES ('project_preferences', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+  ).run(JSON.stringify(map), Date.now());
+  return map;
+}
+
+export function inferTaskScenario({ scenario = '', tags = [], templateId = '', externalSourceId = '' } = {}) {
+  const exp = String(scenario || '').trim().toLowerCase();
+  if (exp === 'bugfix' || exp === 'feature') return exp;
+  if (String(externalSourceId || '').trim()) return 'bugfix';
+  const tpl = String(templateId || '').trim().toLowerCase();
+  if (/(bug|fix|hotfix|defect)/.test(tpl)) return 'bugfix';
+  const tagList = Array.isArray(tags) ? tags : parseTagsJson(tags);
+  for (const t of tagList) {
+    const k = String(t || '').trim().toLowerCase();
+    if (
+      k === '缺陷修复' ||
+      k === '外部 bug' ||
+      k === 'bug' ||
+      k === 'bugfix' ||
+      k === 'hotfix' ||
+      k.includes('缺陷') ||
+      k.includes('bug')
+    ) {
+      return 'bugfix';
+    }
+  }
+  return 'feature';
+}
+
+export function resolveEffectiveProjectSettings(db, workspacePath, scenarioHint = '') {
+  const globalPrefs = getPreferences(db);
+  const key = normalizeProjectPrefKey(workspacePath);
+  const projMap = getProjectPreferencesMap(db);
+  const localOv = (key && projMap[key]) || {};
+  const projectConfig = workspacePath ? loadProjectConfig(String(workspacePath)) : { exists: false };
+
+  const scenarioKey = scenarioHint === 'bugfix' || scenarioHint === 'feature' ? scenarioHint : '';
+  const globalSc = scenarioKey ? globalPrefs.scenarios?.[scenarioKey] || {} : {};
+  const projSc = scenarioKey ? localOv.scenarios?.[scenarioKey] || {} : {};
+
+  const effModelName =
+    projSc.modelName ||
+    globalSc.modelName ||
+    (localOv.defaultModelName === 'auto' ? '' : localOv.defaultModelName) ||
+    (localOv.defaultModelName === 'auto' ? '' : globalPrefs.defaultModelName) ||
+    '';
+  const effModelTier =
+    projSc.modelTier ||
+    globalSc.modelTier ||
+    (localOv.defaultModelName ? localOv.defaultModelTier : '') ||
+    globalPrefs.defaultModelTier ||
+    'inherit';
+  const effEffort =
+    projSc.reasoningEffort ||
+    globalSc.reasoningEffort ||
+    localOv.defaultReasoningEffort ||
+    globalPrefs.defaultReasoningEffort ||
+    'auto';
+
+  const basePreset = localOv.branchPreset || globalPrefs.branchPreset || 'task/slug-id';
+  const basePrefix = localOv.branchPrefix || globalPrefs.branchPrefix || 'feat';
+  const scenarioPrefix = projSc.branchPrefix || globalSc.branchPrefix || '';
+  const effBranchPrefix = scenarioPrefix || basePrefix;
+  const effBranchPreset = scenarioPrefix
+    ? basePreset.endsWith('/id')
+      ? 'prefix/id'
+      : 'prefix/slug-id'
+    : basePreset;
+
+  return {
+    scenario: scenarioKey,
+    defaultModelName: effModelName,
+    defaultModelTier: effModelTier,
+    defaultReasoningEffort: effEffort,
+    defaultTrack:
+      projSc.track ||
+      globalSc.track ||
+      localOv.defaultTrack ||
+      projectConfig.defaultTrack ||
+      globalPrefs.defaultTrack ||
+      'fast',
+    defaultIsolation:
+      projSc.isolationMode ||
+      globalSc.isolationMode ||
+      localOv.defaultIsolation ||
+      projectConfig.defaultIsolation ||
+      globalPrefs.defaultIsolation ||
+      'worktree',
+    branchPreset: effBranchPreset,
+    branchPrefix: effBranchPrefix,
+    allowAgentMergeWorktree:
+      projectConfig.parseError
+        ? false
+        : localOv.allowAgentMergeWorktree !== null && localOv.allowAgentMergeWorktree !== undefined
+          ? localOv.allowAgentMergeWorktree
+          : projectConfig.exists && typeof projectConfig.allowAgentMergeWorktree === 'boolean'
+            ? projectConfig.allowAgentMergeWorktree
+            : Boolean(globalPrefs.allowAgentMergeWorktree),
+    defaultDispatchTarget:
+      localOv.defaultDispatchTarget ||
+      projectConfig.defaultDispatchTarget ||
+      globalPrefs.defaultDispatchTarget ||
+      'project',
+    defaultConversationId:
+      localOv.defaultConversationId || projectConfig.defaultConversationId || '',
+    projectSessionStrategy:
+      localOv.projectSessionStrategy || globalPrefs.projectSessionStrategy || 'new',
+    projectGlobalFallback:
+      localOv.projectGlobalFallback || globalPrefs.projectGlobalFallback || 'ask',
+    dispatchExecutionMode:
+      localOv.dispatchExecutionMode || globalPrefs.dispatchExecutionMode || 'direct',
+    agentCompletePolicy:
+      projectConfig.parseError
+        ? 'ui_only'
+        : localOv.agentCompletePolicy ||
+          (projectConfig.exists && projectConfig.agentCompletePolicy) ||
+          globalPrefs.agentCompletePolicy ||
+          'chat_confirmed',
+    enableAutoCodeReview:
+      localOv.enableAutoCodeReview !== null && localOv.enableAutoCodeReview !== undefined
+        ? localOv.enableAutoCodeReview
+        : Boolean(globalPrefs.enableAutoCodeReview),
+    autoCodeReviewMode:
+      localOv.autoCodeReviewMode || globalPrefs.autoCodeReviewMode || 'same_session_subagent',
+    hasScenarioIsolationOverride: Boolean(projSc.isolationMode || globalSc.isolationMode),
+    hasScenarioTrackOverride: Boolean(projSc.track || globalSc.track),
+    hasScenarioModelOverride: Boolean(projSc.modelName || globalSc.modelName),
+  };
+}
+
 export function getPreferences(db) {
   try {
     const row = db.prepare("SELECT value_json FROM board_settings WHERE key = 'preferences'").get();
     if (row?.value_json) {
-      return { ...DEFAULT_PREFERENCES, ...JSON.parse(String(row.value_json)) };
+      const parsed = JSON.parse(String(row.value_json));
+      return {
+        ...DEFAULT_PREFERENCES,
+        ...parsed,
+        scenarios: sanitizeScenariosBlock(parsed?.scenarios, DEFAULT_PREFERENCES.scenarios),
+      };
     }
   } catch {}
-  return { ...DEFAULT_PREFERENCES };
+  return {
+    ...DEFAULT_PREFERENCES,
+    scenarios: sanitizeScenariosBlock({}, DEFAULT_PREFERENCES.scenarios),
+  };
 }
 
 export function savePreferences(db, patch = {}) {
@@ -1034,6 +1447,11 @@ export function savePreferences(db, patch = {}) {
     merged.projectGlobalFallback = VALID_PROJECT_GLOBAL_FALLBACKS.has(current.projectGlobalFallback)
       ? current.projectGlobalFallback
       : DEFAULT_PREFERENCES.projectGlobalFallback;
+  }
+  if (!VALID_PROJECT_SESSION_STRATEGIES.has(merged.projectSessionStrategy)) {
+    merged.projectSessionStrategy = VALID_PROJECT_SESSION_STRATEGIES.has(current.projectSessionStrategy)
+      ? current.projectSessionStrategy
+      : DEFAULT_PREFERENCES.projectSessionStrategy;
   }
   if (!VALID_DISPATCH_EXECUTION_MODES.has(merged.dispatchExecutionMode)) {
     merged.dispatchExecutionMode = VALID_DISPATCH_EXECUTION_MODES.has(current.dispatchExecutionMode)
@@ -1077,6 +1495,7 @@ export function savePreferences(db, patch = {}) {
       : DEFAULT_PREFERENCES.autoCodeReviewMode;
   }
   merged.autoCheckUpdates = merged.autoCheckUpdates !== false;
+  merged.scenarios = sanitizeScenariosBlock(nextPatch.scenarios ?? merged.scenarios, current.scenarios);
   delete merged.tapdAutoSyncMinutes;
   delete merged.tapdAutoTriage;
   delete merged.tapdMappings;
@@ -1487,54 +1906,6 @@ export function createTask(db, input, inventoryRef = null) {
     specPath = specInfo.defaultSpecPath;
   }
 
-  const projectConfig = loadProjectConfig(workspacePath);
-  const track = input.track || tpl?.track || projectConfig.defaultTrack || prefs.defaultTrack || 'fast';
-  if (!VALID_TRACKS.has(track)) {
-    throw new BoardError('INVALID_INPUT', `不支持的执行方式：${track}`);
-  }
-
-  const rawModelArg = input.model ?? input.modelSelect ?? input.modelName;
-  const rawEffortArg = input.reasoningEffort ?? input.effort;
-  const fallbackModelName = tpl?.model_name || prefs.defaultModelName || '';
-  const fallbackTier = tpl?.model_tier || prefs.defaultModelTier || 'inherit';
-  const fallbackEffort = tpl?.reasoning_effort || prefs.defaultReasoningEffort || 'auto';
-  const { modelName, modelTier, reasoningEffort } = normalizeModelSelection(
-    rawModelArg,
-    input.modelTier,
-    fallbackModelName,
-    fallbackTier,
-    rawEffortArg,
-    fallbackEffort
-  );
-  if (!VALID_MODEL_TIERS.has(modelTier)) {
-    throw new BoardError('INVALID_INPUT', `不支持的模型档位：${modelTier}`);
-  }
-
-  const priority = input.priority || tpl?.priority || 'normal';
-  if (!VALID_PRIORITIES.has(priority)) {
-    throw new BoardError('INVALID_INPUT', `不支持的优先级：${priority}`);
-  }
-  const isolationMode =
-    input.isolationMode || tpl?.isolation_mode || projectConfig.defaultIsolation || prefs.defaultIsolation || 'worktree';
-  if (!VALID_ISOLATION.has(isolationMode)) {
-    throw new BoardError('INVALID_INPUT', `不支持的代码目录策略：${isolationMode}`);
-  }
-  const initialStatus = input.status ? normalizeTaskStatus(input.status, '') : 'pending';
-  if (initialStatus !== 'pending') {
-    throw new BoardError('INVALID_INPUT', '新建任务的初始状态仅支持 pending（兼容旧别名 todo / backlog）。');
-  }
-  const cronPolicy = input.cronPolicy || 'spawn_next';
-  if (!VALID_CRON_POLICIES.has(cronPolicy)) {
-    throw new BoardError('INVALID_INPUT', `不支持的定时任务策略：${cronPolicy}`);
-  }
-
-  const baseChecklist =
-    input.checklist !== undefined
-      ? input.checklist
-      : tpl?.dod_json
-        ? JSON.parse(String(tpl.dod_json))
-        : [];
-  const checklist = normalizeChecklist(baseChecklist);
   const explicitFiles = Array.isArray(input.files)
     ? input.files.map((f) => String(f || '').trim()).filter(Boolean)
     : [];
@@ -1554,6 +1925,83 @@ export function createTask(db, input, inventoryRef = null) {
     rawExplicitTags.length > 0
       ? rawExplicitTags
       : normalizeTags(inferTagsFromContext(title, descriptionText, codeAnchors));
+
+  const scenario = inferTaskScenario({
+    scenario: input.scenario,
+    tags,
+    templateId: tpl?.id || input.templateId || '',
+    externalSourceId: input.externalSourceId || '',
+  });
+  const effSettings = resolveEffectiveProjectSettings(db, workspacePath, scenario);
+
+  const track =
+    input.track ||
+    (effSettings.hasScenarioTrackOverride ? effSettings.defaultTrack : '') ||
+    tpl?.track ||
+    effSettings.defaultTrack ||
+    'fast';
+  if (!VALID_TRACKS.has(track)) {
+    throw new BoardError('INVALID_INPUT', `不支持的执行方式：${track}`);
+  }
+
+  const rawModelArg = input.model ?? input.modelSelect ?? input.modelName;
+  const rawEffortArg = input.reasoningEffort ?? input.effort;
+  const fallbackModelName =
+    (effSettings.hasScenarioModelOverride ? effSettings.defaultModelName : '') ||
+    tpl?.model_name ||
+    effSettings.defaultModelName ||
+    '';
+  const fallbackTier =
+    (effSettings.hasScenarioModelOverride ? effSettings.defaultModelTier : '') ||
+    tpl?.model_tier ||
+    effSettings.defaultModelTier ||
+    'inherit';
+  const fallbackEffort =
+    (effSettings.hasScenarioModelOverride ? effSettings.defaultReasoningEffort : '') ||
+    tpl?.reasoning_effort ||
+    effSettings.defaultReasoningEffort ||
+    'auto';
+  const { modelName, modelTier, reasoningEffort } = normalizeModelSelection(
+    rawModelArg,
+    input.modelTier,
+    fallbackModelName,
+    fallbackTier,
+    rawEffortArg,
+    fallbackEffort
+  );
+  if (!VALID_MODEL_TIERS.has(modelTier)) {
+    throw new BoardError('INVALID_INPUT', `不支持的模型档位：${modelTier}`);
+  }
+
+  const priority = input.priority || tpl?.priority || 'normal';
+  if (!VALID_PRIORITIES.has(priority)) {
+    throw new BoardError('INVALID_INPUT', `不支持的优先级：${priority}`);
+  }
+  const isolationMode =
+    input.isolationMode ||
+    (effSettings.hasScenarioIsolationOverride ? effSettings.defaultIsolation : '') ||
+    tpl?.isolation_mode ||
+    effSettings.defaultIsolation ||
+    'worktree';
+  if (!VALID_ISOLATION.has(isolationMode)) {
+    throw new BoardError('INVALID_INPUT', `不支持的代码目录策略：${isolationMode}`);
+  }
+  const initialStatus = input.status ? normalizeTaskStatus(input.status, '') : 'pending';
+  if (initialStatus !== 'pending') {
+    throw new BoardError('INVALID_INPUT', '新建任务的初始状态仅支持 pending（兼容旧别名 todo / backlog）。');
+  }
+  const cronPolicy = input.cronPolicy || 'spawn_next';
+  if (!VALID_CRON_POLICIES.has(cronPolicy)) {
+    throw new BoardError('INVALID_INPUT', `不支持的定时任务策略：${cronPolicy}`);
+  }
+
+  const baseChecklist =
+    input.checklist !== undefined
+      ? input.checklist
+      : tpl?.dod_json
+        ? JSON.parse(String(tpl.dod_json))
+        : [];
+  const checklist = normalizeChecklist(baseChecklist);
   const now = Date.now();
 
   const inferredAnchorMod = inferModuleFromAnchors(title, codeAnchors);
@@ -1806,9 +2254,14 @@ export function listTasks(db, filter = {}) {
       briefExcerpt = extractBriefExcerpt(String(row.description), 74);
     }
 
+    const rowScenario = inferTaskScenario({
+      tags: parseTagsJson(row.tags_json),
+      externalSourceId: row.external_source_id || '',
+    });
+    const effRowBranch = resolveEffectiveProjectSettings(db, row.workspace_path, rowScenario);
     const derivedPreviewBranch = deriveBranchName(row, {
-      preset: prefs.branchPreset,
-      prefix: prefs.branchPrefix,
+      preset: effRowBranch.branchPreset,
+      prefix: effRowBranch.branchPrefix,
     });
     const modelMeta = resolveTaskModelDisplay(row);
     const storedDiffSummary = (() => {
@@ -1934,9 +2387,14 @@ export function getTaskDetail(db, taskId) {
     String(row.workspace_path),
     parsedWorktreeMap?.rootWorktreeDir || ''
   );
+  const detailScenario = inferTaskScenario({
+    tags: parseTagsJson(row.tags_json),
+    externalSourceId: row.external_source_id || '',
+  });
+  const effDetailBranch = resolveEffectiveProjectSettings(db, row.workspace_path, detailScenario);
   const previewBranch = deriveBranchName(row, {
-    preset: prefs.branchPreset,
-    prefix: prefs.branchPrefix,
+    preset: effDetailBranch.branchPreset,
+    prefix: effDetailBranch.branchPrefix,
   });
 
   return {
@@ -2430,9 +2888,14 @@ export function claimTask(db, input, automaticRunId = null) {
     let worktreeMapJson = row.worktree_map_json ? String(row.worktree_map_json) : null;
 
     if (!needsPlanFirst && row.isolation_mode === 'worktree') {
+      const claimScenario = inferTaskScenario({
+        tags: parseTagsJson(row.tags_json),
+        externalSourceId: row.external_source_id || '',
+      });
+      const effClaimBranch = resolveEffectiveProjectSettings(db, taskWorkspace, claimScenario);
       const { mirrorMap, pinnedBranch } = ensureWorktreeIsolation(taskWorkspace, row, {
-        preset: prefs.branchPreset,
-        prefix: prefs.branchPrefix,
+        preset: effClaimBranch.branchPreset,
+        prefix: effClaimBranch.branchPrefix,
       });
       worktreeMapJson = JSON.stringify(mirrorMap);
       if (!branchName && pinnedBranch) {
@@ -2899,10 +3362,10 @@ export function submitExecutionReport(db, input, options = {}) {
 
   // Only trigger auto code review if the task actually remains in `review`
   // (do not trigger redundant code review when `autoComplete` already moved it to `done`).
-  const prefsAfter = getPreferences(db);
-  if (prefsAfter.enableAutoCodeReview && finalResult.task?.status === 'review') {
-    const reviewMode = VALID_AUTO_CODE_REVIEW_MODES.has(prefsAfter.autoCodeReviewMode)
-      ? prefsAfter.autoCodeReviewMode
+  const effReviewSettings = resolveEffectiveProjectSettings(db, finalResult.task?.workspacePath || '');
+  if (effReviewSettings.enableAutoCodeReview && finalResult.task?.status === 'review') {
+    const reviewMode = VALID_AUTO_CODE_REVIEW_MODES.has(effReviewSettings.autoCodeReviewMode)
+      ? effReviewSettings.autoCodeReviewMode
       : 'same_session_subagent';
     if (reviewMode === 'same_session_subagent') {
       const taskRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
@@ -3126,7 +3589,11 @@ export function uiCompleteTask(db, input, options = {}) {
 }
 
 export function getAgentPolicy(db, workspacePath) {
-  return resolveAgentPolicy(getPreferences(db), loadProjectConfig(workspacePath));
+  const eff = resolveEffectiveProjectSettings(db, workspacePath);
+  return {
+    agentCompletePolicy: eff.agentCompletePolicy,
+    allowAgentMergeWorktree: eff.allowAgentMergeWorktree,
+  };
 }
 
 function agentDecision(db, taskId) {
@@ -3651,10 +4118,12 @@ export function enqueueCodeReviewDispatch(db, taskId, options = {}) {
   // so auto code review opens inside the target project rather than leaking to dispatcher.
   if (!rawOptTarget) {
     const projectConfig = loadProjectConfig(ws);
-    const effTarget = projectConfig.defaultDispatchTarget || prefs.defaultDispatchTarget || 'project';
+    const effReviewDispatch = resolveEffectiveProjectSettings(db, ws);
+    const effTarget = effReviewDispatch.defaultDispatchTarget || 'project';
     if (effTarget === 'project') {
-      if (projectConfig.defaultConversationId && conversationExistsLocally(projectConfig.defaultConversationId)) {
-        effectiveTarget = String(projectConfig.defaultConversationId);
+      const defConv = effReviewDispatch.defaultConversationId || projectConfig.defaultConversationId;
+      if (defConv && conversationExistsLocally(defConv)) {
+        effectiveTarget = String(defConv);
       } else {
         wantsProjectNew = true;
       }
@@ -4039,6 +4508,7 @@ export function exportFullBackup(db, options = {}) {
     features: db.prepare('SELECT * FROM feature_records').all(),
     exportedAt: Date.now(),
     preferences: getPreferences(db),
+    projectPreferences: getProjectPreferencesMap(db),
     tagCatalog: getTagCatalog(db),
     templates: db.prepare('SELECT * FROM task_templates WHERE builtin = 0 OR customized = 1').all(),
     tasks: db.prepare('SELECT * FROM tasks ORDER BY created_at ASC').all(),
@@ -4074,6 +4544,15 @@ export function importFullBackup(db, payload, options = {}) {
   return withTransaction(db, () => {
     if (payload.preferences && typeof payload.preferences === 'object') {
       savePreferences(db, payload.preferences);
+    }
+    if (payload.projectPreferences && typeof payload.projectPreferences === 'object' && !Array.isArray(payload.projectPreferences)) {
+      for (const [ws, ov] of Object.entries(payload.projectPreferences)) {
+        if (ws && ov && typeof ov === 'object') {
+          try {
+            saveProjectPreferences(db, ws, ov);
+          } catch {}
+        }
+      }
     }
     if (Array.isArray(payload.tagCatalog)) {
       const cleaned = [];
@@ -4269,11 +4748,12 @@ export function enqueueTaskDispatch(
       (strictTags.length === 0 ||
         rowTags.some((t) => strictTags.some((st) => String(st).toLowerCase() === String(t).toLowerCase())))
   );
+  const effDispatch = resolveEffectiveProjectSettings(db, String(row.workspace_path || ''));
   const dispatchPrompt =
     customPrompt ||
     buildTaskDispatchPrompt(row, extraContext, {
       uiVerificationPrompt: uiPrompt,
-      executionMode: prefs.dispatchExecutionMode || 'direct',
+      executionMode: effDispatch.dispatchExecutionMode || 'direct',
       isReusingSession: Boolean(effectiveTarget),
       strictAcceptance,
       dispatchPromptFast: prefs.dispatchPromptFast || '',

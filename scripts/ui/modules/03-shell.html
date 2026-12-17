@@ -112,6 +112,12 @@
       </div>
     </header>
 
+    <!-- Hot-Reload Notice Strip -->
+    <div id="uiHotReloadBar" class="ui-hot-reload-bar hidden">
+      <span>插件界面已更新，后台服务已自动热重载</span>
+      <button id="btnHotReloadUiNow" type="button" class="btn btn-primary btn-xs">刷新界面</button>
+    </div>
+
     <!-- Active Filters Summary Strip -->
     <div id="activeFilterBar" class="active-filter-strip hidden"></div>
 
@@ -146,21 +152,20 @@
       <div id="settingsView" class="settings-layout hidden">
         <nav class="settings-nav" id="settingsNav">
           <button type="button" data-tab="general" class="active"><span>通用与外观</span></button>
-          <button type="button" data-tab="execution"><span>AI 与分支</span></button>
-          <button type="button" data-tab="automation"><span>派发与验收</span></button>
+          <div class="settings-nav-group">研发流程</div>
+          <button type="button" data-tab="dispatch"><span>派发与会话</span></button>
+          <button type="button" data-tab="develop"><span>功能开发</span></button>
+          <button type="button" data-tab="bugfix"><span>缺陷修复</span></button>
+          <button type="button" data-tab="review"><span>复审与验收</span></button>
+          <div class="settings-nav-group">扩展与定制</div>
           <button type="button" data-tab="prompts">
             <span>派发提示词</span>
             <span id="settingsNavPromptBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
-          </button>
-          <button type="button" data-tab="project">
-            <span>项目规则</span>
-            <span id="settingsNavProjectBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">定制</span>
           </button>
           <button type="button" data-tab="connectors">
             <span>外部连接器</span>
             <span id="settingsNavConnBadge" class="tag hidden" style="font-size:10.5px;padding:0 6px;">0</span>
           </button>
-          <div class="settings-nav-divider"></div>
           <button type="button" id="settingsOpenCatalogShortcut">
             <span>模板与标签…</span>
           </button>

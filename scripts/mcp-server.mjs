@@ -27,6 +27,7 @@ import {
   getAgentPolicy,
   getModelCatalog,
   getPreferences,
+  getProjectPreferencesMap,
   getTagCatalog,
   getTaskDetail,
   importFullBackup,
@@ -39,9 +40,11 @@ import {
   readReportArtifactsPreview,
   readTaskDiff,
   readWorkspaceSpec,
+  resetProjectPreferences,
   resetTagCatalog,
   resetTemplate,
   savePreferences,
+  saveProjectPreferences,
   saveTemplate,
   scanWorktreeHealth,
   submitCodeReview,
@@ -83,7 +86,11 @@ import { loadProjectConfig } from './lib/project-config.mjs';
 import { createProjectConversationViaApi, hasConversationServiceEnv } from './lib/conversation-api.mjs';
 import { getCachedCliModels, resolveAgentApiModelArg } from './lib/model-utils.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getCachedUpdateStatus } from './lib/updater.mjs';
-import { discoverProjectsAndSessions, resolveOfficialProjectId } from './lib/workspace-discovery.mjs';
+import {
+  discoverProjectsAndSessions,
+  discoverProjectsAndSessionsAsync,
+  resolveOfficialProjectId,
+} from './lib/workspace-discovery.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -197,15 +204,21 @@ function loadExternalMdExtensions() {
 let cachedUiHtmlKey = '';
 let cachedUiHtmlValue = '';
 
-export function assembleUiHtml() {
-  const safeMtime = (p) => {
+export function getUiBuildVersion() {
+  ensureMdExtensionsDir();
+  const safeStatKey = (p) => {
     try {
-      return fs.statSync(p).mtimeMs;
+      const st = fs.statSync(p);
+      return `${Math.trunc(st.mtimeMs)}-${st.size}`;
     } catch {
-      return 0;
+      return '0';
     }
   };
-  const cacheKey = `${safeMtime(UI_HTML_PATH)}:${safeMtime(UI_VENDOR_MD_PATH)}:${safeMtime(MD_EXTENSIONS_DIR)}`;
+  return `${safeStatKey(UI_HTML_PATH)}:${safeStatKey(UI_VENDOR_MD_PATH)}:${safeStatKey(MD_EXTENSIONS_DIR)}`;
+}
+
+export function assembleUiHtml() {
+  const cacheKey = getUiBuildVersion();
   if (cachedUiHtmlValue && cachedUiHtmlKey === cacheKey) {
     return cachedUiHtmlValue;
   }
@@ -817,6 +830,7 @@ export const TOOL_DEFINITIONS = [
           enum: [
             'bootstrap',
             'poll_digest',
+            'get_ui_html',
             'snapshot',
             'inventory',
             'create_inventory_task',
@@ -847,6 +861,8 @@ export const TOOL_DEFINITIONS = [
             'append_spec_lesson',
             'pin_workspace',
             'save_preferences',
+            'save_project_preferences',
+            'reset_project_preferences',
             'save_template',
             'delete_template',
             'reset_template',
@@ -1188,11 +1204,13 @@ export async function handleToolCall(name, args = {}) {
       const p = { ...args, ...(args.payload && typeof args.payload === 'object' ? args.payload : {}) };
       switch (args.action) {
         case 'poll_digest':
-          return textResult(JSON.stringify(overviewDigest(db)));
+          return textResult(JSON.stringify({ ...overviewDigest(db), uiVersion: getUiBuildVersion() }));
+        case 'get_ui_html':
+          return textResult(JSON.stringify({ html: assembleUiHtml(), uiVersion: getUiBuildVersion() }));
         case 'bootstrap': {
           const dig = overviewDigest(db);
           const prefs = getPreferences(db);
-          const projects = discoverProjectsAndSessions(db);
+          const projects = await discoverProjectsAndSessionsAsync(db);
           const updateStatus = getCachedUpdateStatus(db, PLUGIN_ROOT);
           if (prefs.autoCheckUpdates !== false) {
             checkForPluginUpdate(db, PLUGIN_ROOT, { force: false }).catch(() => {});
@@ -1202,6 +1220,7 @@ export async function handleToolCall(name, args = {}) {
             JSON.stringify({
               dataDir: DATA_DIR,
               digest: dig.digest,
+              uiVersion: getUiBuildVersion(),
               projects,
               modelCatalog: getModelCatalog(db),
               tasks: listTasks(db, p),
@@ -1210,6 +1229,7 @@ export async function handleToolCall(name, args = {}) {
               templates: listTemplates(db),
               tagCatalog: getTagCatalog(db),
               preferences: prefs,
+              projectPreferences: getProjectPreferencesMap(db),
               defaultDispatchPrompts: DEFAULT_DISPATCH_PROMPT_TEMPLATES,
               dispatchPromptPlaceholders: DISPATCH_PROMPT_PLACEHOLDERS,
               updateStatus,
@@ -1230,9 +1250,11 @@ export async function handleToolCall(name, args = {}) {
           return textResult(
             JSON.stringify({
               digest: dig.digest,
-              projects: discoverProjectsAndSessions(db),
+              uiVersion: getUiBuildVersion(),
+              projects: await discoverProjectsAndSessionsAsync(db),
               modelCatalog: getModelCatalog(db),
               tagCatalog: getTagCatalog(db),
+              projectPreferences: getProjectPreferencesMap(db),
               tasks: listTasks(db, p),
               overviewTasks: listOverviewTasks(db, p),
               features: listFeatures(db, p),
@@ -1357,6 +1379,14 @@ export async function handleToolCall(name, args = {}) {
                 model: modelArg,
                 prompt: prep.dispatchPrompt,
               });
+              // Record completed dispatch in dispatch_queue so triage/task UI accurately knows this task was dispatched.
+              try {
+                const now = Date.now();
+                db.prepare(
+                  `INSERT INTO dispatch_queue (action, task_id, workspace_path, target_conversation_id, prompt, status, created_at, updated_at)
+                   VALUES ('new_conversation', ?, ?, ?, ?, 'done', ?, ?)`
+                ).run(String(p.taskId), String(taskRow.workspace_path || ''), created.conversationId || '__PROJECT_NEW__', prep.dispatchPrompt, now, now);
+              } catch {}
               return textResult(
                 JSON.stringify({
                   queued: false,
@@ -1452,6 +1482,22 @@ export async function handleToolCall(name, args = {}) {
           return textResult(JSON.stringify({ projects: pinWorkspace(db, String(p.workspacePath || '')) }));
         case 'save_preferences':
           return textResult(JSON.stringify({ preferences: savePreferences(db, p.preferences || p) }));
+        case 'save_project_preferences':
+          return textResult(
+            JSON.stringify({
+              projectPreferences: saveProjectPreferences(
+                db,
+                String(p.workspacePath || ''),
+                p.patch && typeof p.patch === 'object' ? p.patch : p
+              ),
+            })
+          );
+        case 'reset_project_preferences':
+          return textResult(
+            JSON.stringify({
+              projectPreferences: resetProjectPreferences(db, String(p.workspacePath || '')),
+            })
+          );
         case 'save_template':
           return textResult(JSON.stringify({ templates: saveTemplate(db, p) }));
         case 'delete_template':
@@ -1630,7 +1676,7 @@ async function handleJsonRpc(msg) {
           },
           serverInfo: {
             name: 'taskboard',
-            version: '0.28.0',
+            version: '0.29.0',
           },
         },
       };

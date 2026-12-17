@@ -365,7 +365,7 @@ export async function applyPluginUpdate(db, pluginRoot, options = {}) {
     restartRecommended: true,
     updateStatus: nextStatus,
     message: changed
-      ? `已更新至 v${localAfter.currentVersion}${localAfter.currentSha ? ` (${localAfter.currentSha})` : ''}，请重新打开面板或在插件管理页重载使其完全生效。`
+      ? `已更新至 v${localAfter.currentVersion}${localAfter.currentSha ? ` (${localAfter.currentSha})` : ''}，后台服务将自动热重载，点击顶部「刷新界面」即可应用新页面。`
       : `当前已是最新版本 v${localAfter.currentVersion}${localAfter.currentSha ? ` (${localAfter.currentSha})` : ''}。`,
   };
 }

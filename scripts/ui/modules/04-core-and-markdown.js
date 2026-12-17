@@ -108,6 +108,7 @@
           agentCompletePolicy: 'chat_confirmed',
           allowAgentMergeWorktree: false,
           defaultDispatchTarget: 'project',
+          projectSessionStrategy: 'new',
           projectGlobalFallback: 'ask',
           dispatchExecutionMode: 'direct',
           dispatchPromptFast: '',
@@ -118,9 +119,15 @@
           uiVerificationPrompt: '',
           enableAutoCodeReview: false,
           autoCodeReviewMode: 'same_session_subagent',
+          scenarios: {
+            bugfix: { isolationMode: '', track: '', branchPrefix: '', modelName: '', modelTier: '', reasoningEffort: '' },
+            feature: { isolationMode: '', track: '', branchPrefix: '', modelName: '', modelTier: '', reasoningEffort: '' },
+          },
           autoCheckUpdates: true,
           autoCaptureSessions: false,
         },
+        projectPreferences: {},
+        settingsScope: '__GLOBAL__',
         defaultDispatchPrompts: null,
         dispatchPromptPlaceholders: [],
         lastFocusedPromptInputId: '',
@@ -148,6 +155,7 @@
           sort: 'modified_desc',
           batchMode: false,
           selectedIds: new Set(),
+          dispatchedItemIds: new Set(),
           selectedItemId: '',
           activeDetail: null,
           editingConn: null,
@@ -209,6 +217,21 @@
         projectConfigWorkspace: '',
         projectConfigInfo: null,
         projectConfigDraft: null,
+        uiVersion: '',
+        uiUpdateAvailable: false,
+      };
+
+      const tbLifecycle = new AbortController();
+      const tbTimers = new Set();
+      window.__TB_DISPOSE_INSTANCE__ = () => {
+        try {
+          tbLifecycle.abort();
+        } catch {}
+        for (const t of tbTimers) {
+          clearInterval(t);
+          clearTimeout(t);
+        }
+        tbTimers.clear();
       };
 
       /* =====================================================================
@@ -338,7 +361,7 @@
             refreshSnapshot(true);
           }
         }
-      });
+      }, { signal: tbLifecycle.signal });
 
       async function callUiAction(action, payload = {}, timeoutMs = 25000) {
         const res = await sendRpc(
@@ -581,19 +604,46 @@
         return (state.projects || []).find((p) => p.path === workspacePath) || null;
       }
 
-      function getEffectiveDispatchTargetForWorkspace(workspacePath) {
+      function getProjectLocalPrefs(workspacePath) {
+        if (!workspacePath) return {};
+        return (state.projectPreferences && state.projectPreferences[workspacePath]) || {};
+      }
+
+      function getEffectiveProjectPrefs(workspacePath) {
+        const g = state.preferences || {};
+        const ov = getProjectLocalPrefs(workspacePath);
         const proj = getProjectMetaByWorkspace(workspacePath);
-        if (proj?.defaultDispatchTarget === 'project' || proj?.defaultDispatchTarget === 'dispatcher') {
-          return proj.defaultDispatchTarget;
-        }
-        if (state.projectConfigInfo?.workspacePath === workspacePath) {
-          const cfgTarget = state.projectConfigInfo?.config?.defaultDispatchTarget;
-          if (cfgTarget === 'project' || cfgTarget === 'dispatcher') return cfgTarget;
-        }
-        return state.preferences?.defaultDispatchTarget === 'dispatcher' ? 'dispatcher' : 'project';
+        return {
+          defaultDispatchTarget:
+            ov.defaultDispatchTarget ||
+            (proj?.defaultDispatchTarget === 'project' || proj?.defaultDispatchTarget === 'dispatcher'
+              ? proj.defaultDispatchTarget
+              : '') ||
+            (state.projectConfigInfo?.workspacePath === workspacePath
+              ? state.projectConfigInfo?.config?.defaultDispatchTarget || ''
+              : '') ||
+            (g.defaultDispatchTarget === 'dispatcher' ? 'dispatcher' : 'project'),
+          projectSessionStrategy: ov.projectSessionStrategy || g.projectSessionStrategy || 'new',
+          projectGlobalFallback: ov.projectGlobalFallback || g.projectGlobalFallback || 'ask',
+          dispatchExecutionMode: ov.dispatchExecutionMode || g.dispatchExecutionMode || 'direct',
+          agentCompletePolicy: ov.agentCompletePolicy || g.agentCompletePolicy || 'chat_confirmed',
+          enableAutoCodeReview:
+            typeof ov.enableAutoCodeReview === 'boolean' ? ov.enableAutoCodeReview : Boolean(g.enableAutoCodeReview),
+          autoCodeReviewMode: ov.autoCodeReviewMode || g.autoCodeReviewMode || 'same_session_subagent',
+          defaultIsolation: ov.defaultIsolation || g.defaultIsolation || 'worktree',
+          defaultTrack: ov.defaultTrack || g.defaultTrack || 'fast',
+          branchPreset: ov.branchPreset || g.branchPreset || 'task/slug-id',
+          branchPrefix: ov.branchPrefix || g.branchPrefix || 'feat',
+        };
+      }
+
+      function getEffectiveDispatchTargetForWorkspace(workspacePath) {
+        return getEffectiveProjectPrefs(workspacePath).defaultDispatchTarget === 'dispatcher' ? 'dispatcher' : 'project';
       }
 
       function getProjectDefaultConversationId(workspacePath) {
+        const localOv = getProjectLocalPrefs(workspacePath);
+        if (localOv?.defaultConversationId) return localOv.defaultConversationId;
         const proj = getProjectMetaByWorkspace(workspacePath);
         if (proj?.defaultConversationId) return proj.defaultConversationId;
         if (state.projectConfigInfo?.workspacePath === workspacePath) {
@@ -699,7 +749,7 @@
       async function fallbackProjectDispatchWhenHostUnavailable(taskId, workspacePath, customPrompt = '') {
         const proj = getProjectMetaByWorkspace(workspacePath);
         const sessions = proj?.recentSessions || [];
-        const fallback = state.preferences?.projectGlobalFallback || 'ask';
+        const fallback = getEffectiveProjectPrefs(workspacePath).projectGlobalFallback || 'ask';
         const projTitle = proj?.name || (workspacePath ? workspacePath.split('/').pop() : '目标项目');
 
         if (fallback === 'reuse_recent' && sessions.length > 0) {
@@ -773,8 +823,60 @@
         };
       }
 
-      async function dispatchTaskWithRouting({ taskId, workspacePath, targetSelection = '' }) {
-        const plan = resolveDispatchPlan(workspacePath, targetSelection);
+      async function chooseProjectSessionDialog({ workspacePath, title = '', allowDispatcher = true, message = '' }) {
+        const proj = getProjectMetaByWorkspace(workspacePath);
+        const sessions = proj?.recentSessions || [];
+        const projTitle = proj?.name || (workspacePath ? workspacePath.split('/').pop() : '目标项目');
+        const canNewInProj =
+          canCreateProjectConversationViaApi(workspacePath) || canHostCreateProjectConversation(workspacePath);
+        const selectOptions = [
+          ...(canNewInProj
+            ? [{ value: DISPATCH_TARGET_PROJECT_NEW, label: `✨ 在项目「${projTitle}」中新开会话` }]
+            : []),
+          ...sessions.map((s) => ({
+            value: s.id,
+            label: `${s.runState === 'RUN_STATE_RUNNING' ? '[运行中] ' : ''}${s.title}`,
+          })),
+        ];
+        if (selectOptions.length === 0) {
+          return { kind: 'dispatcher', conversationId: '' };
+        }
+        const dlg = await openAppDialog({
+          mode: 'confirm',
+          title: title || `选择执行会话 · ${projTitle}`,
+          message:
+            message ||
+            (canNewInProj
+              ? `选择在项目「${projTitle}」中新开会话，或投递到当前活跃会话继续执行：`
+              : `选择投递到项目「${projTitle}」的已有会话，或改用后台空间新开：`),
+          select: {
+            label: `项目「${projTitle}」会话`,
+            value: selectOptions[0].value,
+            options: selectOptions,
+          },
+          confirmText: '开始执行',
+          altText: allowDispatcher ? '改用 taskboard/dispatcher 新开' : '',
+          cancelText: '取消',
+        });
+        if (dlg.action === 'confirm') {
+          const chosen = dlg.selectValue || selectOptions[0].value;
+          if (chosen === DISPATCH_TARGET_PROJECT_NEW) {
+            return { kind: 'project_new', conversationId: '' };
+          }
+          return { kind: 'project_session', conversationId: chosen };
+        }
+        if (dlg.action === 'alt') {
+          return { kind: 'dispatcher', conversationId: '' };
+        }
+        return { kind: 'cancel', conversationId: '' };
+      }
+
+      async function dispatchTaskWithRouting({ taskId, workspacePath, targetSelection = '', forceAsk = false }) {
+        const plan = forceAsk
+          ? { kind: 'project_new', conversationId: '' }
+          : resolveDispatchPlan(workspacePath, targetSelection);
+        const explicitNew = String(targetSelection || '').trim() === DISPATCH_TARGET_PROJECT_NEW;
+
         if (plan.kind === 'project_session') {
           await callUiAction('dispatch_now', {
             taskId,
@@ -791,6 +893,32 @@
           await callUiAction('dispatch_now', { taskId });
           return { launched: true, toast: `已在 taskboard/dispatcher 启动执行：${taskId}` };
         }
+
+        const effPrefs = getEffectiveProjectPrefs(workspacePath);
+        const strategy = forceAsk ? 'ask' : explicitNew ? 'new' : effPrefs.projectSessionStrategy || 'new';
+        const proj = getProjectMetaByWorkspace(workspacePath);
+        const sessions = proj?.recentSessions || [];
+
+        if (strategy === 'ask') {
+          const choice = await chooseProjectSessionDialog({ workspacePath });
+          if (choice.kind === 'cancel') return { launched: false, canceled: true, toast: '' };
+          if (choice.kind === 'dispatcher') {
+            await callUiAction('dispatch_now', { taskId });
+            return { launched: true, toast: `已在 taskboard/dispatcher 启动执行：${taskId}` };
+          }
+          if (choice.kind === 'project_session' && choice.conversationId) {
+            await callUiAction('dispatch_now', { taskId, targetConversationId: choice.conversationId });
+            const sessTitle = sessions.find((s) => s.id === choice.conversationId)?.title;
+            return {
+              launched: true,
+              toast: sessTitle ? `已投递至项目会话「${sessTitle}」` : `已投递至指定项目会话：${taskId}`,
+            };
+          }
+        } else if (strategy === 'reuse_recent' && sessions.length > 0) {
+          await callUiAction('dispatch_now', { taskId, targetConversationId: sessions[0].id });
+          return { launched: true, toast: `已投递至项目会话「${sessions[0].title}」` };
+        }
+
         const apiCreated = await tryCreateProjectNewConversation(taskId, workspacePath);
         if (apiCreated) return apiCreated;
 
@@ -798,7 +926,6 @@
           const prep = await callUiAction('dispatch_now', { taskId, skipQueue: true });
           const ok = await launchBackgroundConversation(prep.dispatchPrompt);
           if (ok) {
-            const proj = getProjectMetaByWorkspace(workspacePath);
             return {
               launched: true,
               toast: proj?.name ? `已在项目「${proj.name}」中新开会话执行：${taskId}` : `已在对应项目中新开会话执行：${taskId}`,

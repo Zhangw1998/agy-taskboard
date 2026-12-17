@@ -3,7 +3,7 @@
     "board": {
       "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/scripts/mcp-server.mjs",
+        "${PLUGIN_ROOT}/scripts/mcp-supervisor.mjs",
         "--data-dir",
         "${PLUGIN_DATA}"
       ]
